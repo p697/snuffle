@@ -19,9 +19,12 @@ struct AskView: View {
     @Environment(\.keyboardShown) private var keyboardShown
     @Environment(\.displayScale) private var scale
     @Environment(\.pageShown) private var shown
+    @Environment(\.adaptive) private var adaptive
     @State private var flight = AskFlight()
     @State private var path: [AskRoute] = []
     @State private var text = ""
+    /// Persistent history sidebar visibility on iPhone Duo inner landscape.
+    @State private var sidebarShown = true
     private var dictation: AskDictation { ask.dictation }
     @Environment(\.scenePhase) private var scenePhase
     @State private var photos: [AskPhoto] = []
@@ -67,8 +70,9 @@ struct AskView: View {
         guard centered, keyboardShown, let slotTop else { return false }
         return composerEdge.top - spotTop + lead < slotTop - 1
     }
-    private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
+    private var canOpenDrawer: Bool { shown && !adaptive.usesDualPane && path.isEmpty && !ask.conversations.isEmpty }
     private var canDismissKeyboard: Bool { shown && focused && !drawer.visible }
+    private var showsPersistentSidebar: Bool { adaptive.usesDualPane && sidebarShown && !ask.conversations.isEmpty }
 
     private func syncSlotHeight(centered: Bool? = nil) {
         slotHeight = AskHomeSlot.height(
@@ -162,7 +166,19 @@ struct AskView: View {
 
     var body: some View {
         @Bindable var ask = ask
-        followingPages(layers)
+        HStack(spacing: 0) {
+            if showsPersistentSidebar {
+                AskHistoryDrawer(sidebarMode: true) {
+                    focusOnHomeArrival = true
+                    ask.goHome()
+                }
+                .frame(width: 268)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            followingPages(layers)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .animation(.snappy(duration: 0.28), value: showsPersistentSidebar)
             // Something attached, here or on another tab: type the question about it.
             // On first showing, old and new are the same count.
             .onChange(of: ask.attached.count, initial: true) { old, count in
@@ -257,7 +273,11 @@ struct AskView: View {
 
     private func openDrawer() {
         focused = false
-        drawer.open()
+        if adaptive.usesDualPane {
+            withAnimation(.snappy(duration: 0.28)) { sidebarShown.toggle() }
+        } else {
+            drawer.open()
+        }
     }
 
     // MARK: Home
@@ -369,7 +389,22 @@ struct AskView: View {
     /// first question; and a new question, asked from the home.
     private func conversationHeader(_ conversation: AskConversation) -> some View {
         HStack(spacing: 10) {
-            AskBackButton(unread: ask.conversations.contains { $0.unread && $0.id != conversation.id })
+            if adaptive.usesDualPane, !ask.conversations.isEmpty {
+                RoundIconButton(label: String(localized: "全部对话"), action: openDrawer) {
+                    HistoryLines()
+                        .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .frame(width: 22, height: 22)
+                        .flipsForRightToLeftLayoutDirection(true)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if !sidebarShown, ask.conversations.contains(where: { $0.unread && $0.id != conversation.id }) {
+                        UnreadDot()
+                    }
+                }
+                .accessibilityIdentifier("askAll")
+            } else {
+                AskBackButton(unread: ask.conversations.contains { $0.unread && $0.id != conversation.id })
+            }
             title(of: conversation)
                 .frame(maxWidth: .infinity)
             RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
@@ -446,6 +481,7 @@ struct AskView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height.onPixels(scale) } action: { cardHeight = $0 }
         .modifier(ComposerPerch(voice: dictation, text: $text, resting: centered && !focused && text.isEmpty ? restingGaze : nil))
+        .readableWidth(AdaptiveMetrics.readableMaxWidth, active: adaptive.isRegularWidth)
         .padding(.horizontal, 12)
         // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here. On whole
         // pixels, as the home's slot is: the two place each other, and rounding noise between them would never settle.

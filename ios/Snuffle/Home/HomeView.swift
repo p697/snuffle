@@ -12,15 +12,29 @@ struct HomeView: View {
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
     @State private var settingsSheet: SettingsSheet?
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
     @State private var editingToDos = false
-    /// The project pages open on top of the overview.
+    /// The project pages open on top of the overview (compact / single-column modes).
     @State private var path: [UUID] = []
+    /// Active project displayed in the right detail pane on iPhone Duo inner landscape.
+    @State private var selectedProjectId: UUID?
+    /// Expands the right detail pane across the full inner display for multi-chart dashboard inspection.
+    @State private var detailFullWidth = false
     @State private var searchStore = GlobalSearchStore()
     @Namespace private var searchMorph
     @FocusState private var searchFocused: Bool
+
+    /// Resolves the project shown in the right detail pane on dual-pane layouts.
+    private var activeDetailProject: Project? {
+        let unlocked = model.projects.filter { !model.isLocked($0) }
+        if let selectedProjectId, let match = unlocked.first(where: { $0.id == selectedProjectId }) {
+            return match
+        }
+        return unlocked.first
+    }
 
     var body: some View {
         // 待你处理 where the person put it, while it has something to show (`ToDoLayout.shows`).
@@ -40,48 +54,49 @@ struct HomeView: View {
                             openProject: { project, board in
                                 closeSearch()
                                 model.openBoards[project.id] = board
-                                path = [project.id]
+                                if adaptive.usesDualPane {
+                                    selectedProjectId = project.id
+                                } else {
+                                    path = [project.id]
+                                }
                             },
                             dismissSearch: closeSearch
                         )
                         .transition(.opacity.combined(with: .offset(y: 10)))
                     }
+                    .readableWidth(720, active: adaptive.isRegularWidth)
                     .background(Palette.paper)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 12) {
-                            HomeHeader(searchMorph: searchMorph, openSearch: openSearch) { settingsSheet = .settings }
-                            ForEach(cards, id: \.self) { card in
-                                switch card {
-                                case .toDos:
-                                    HomeToDoRow(todos: todos)
-                                        .contextMenu {
-                                            if !model.settings.demoMode {
-                                                toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
-                                            }
-                                        }
-                                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                                case .project(let id):
-                                    if let project = projects[id] { projectCard(project, canReorder: canReorder) }
-                                }
-                            }
-                            if model.projects.isEmpty {
-                                EmptyProjects()
-                            }
+                } else if adaptive.usesDualPane, let detailProject = activeDetailProject {
+                    if detailFullWidth {
+                        NavigationStack {
+                            ProjectDetailView(project: detailProject, embedded: true, fullWidth: $detailFullWidth)
+                                .id(detailProject.id)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        // Leave a gap above the floating refresh button at the end of the overview.
-                        .padding(.bottom, 24)
-                        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
+                        .background(Palette.paper)
+                        .transition(.opacity)
+                    } else {
+                        let masterWidth = min(392, max(340, adaptive.contentWidth * 0.44))
+                        HStack(spacing: 0) {
+                            overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
+                                .frame(width: masterWidth)
+                            Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
+                            if adaptive.paneGap > 0 {
+                                Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
+                            }
+                            NavigationStack {
+                                ProjectDetailView(project: detailProject, embedded: true, fullWidth: $detailFullWidth)
+                                    .id(detailProject.id)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .background(Palette.paper)
                     }
-                    .scrollIndicators(.hidden)
-                    .clearsTabBar()
-                    .background(Palette.paper)
-                    .refreshable { await model.refreshAll() }
+                } else {
+                    overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: false, activeId: nil)
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0), value: searching)
+            .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.28), value: detailFullWidth)
             .navigationDestination(for: UUID.self) { id in
                 if let project = model.projects.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project)
@@ -97,6 +112,17 @@ struct HomeView: View {
             .onChange(of: model.settings.demoMode) {
                 searchStore.resetForModeChange()
                 if sheets.homeSearching { sheets.homeSearching = false }
+                selectedProjectId = nil
+                detailFullWidth = false
+            }
+            // Seamless fold ↔ unfold continuity: preserve the open project when expanding into Master-Detail.
+            .onChange(of: adaptive.usesDualPane) { _, dual in
+                if dual, let pushed = path.last {
+                    selectedProjectId = pushed
+                    path.removeAll()
+                } else if !dual {
+                    detailFullWidth = false
+                }
             }
         }
         #if DEBUG
@@ -104,9 +130,59 @@ struct HomeView: View {
         .task {
             guard let name = UserDefaults.standard.string(forKey: "openProject") else { return }
             try? await Task.sleep(for: .seconds(1))
-            if let project = model.projects.first(where: { $0.name == name }) { path = [project.id] }
+            if let project = model.projects.first(where: { $0.name == name }) {
+                if adaptive.usesDualPane {
+                    selectedProjectId = project.id
+                } else {
+                    path = [project.id]
+                }
+            }
         }
         #endif
+    }
+
+    private func overviewList(
+        cards: [HomeCard],
+        todos: [ToDo],
+        showsToDos: Bool,
+        canReorder: Bool,
+        projects: [UUID: Project],
+        dualPane: Bool,
+        activeId: UUID?
+    ) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                HomeHeader(searchMorph: searchMorph, openSearch: openSearch) { settingsSheet = .settings }
+                ForEach(cards, id: \.self) { card in
+                    switch card {
+                    case .toDos:
+                        HomeToDoRow(todos: todos)
+                            .contextMenu {
+                                if !model.settings.demoMode {
+                                    toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
+                                }
+                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    case .project(let id):
+                        if let project = projects[id] {
+                            projectCard(project, canReorder: canReorder, dualPane: dualPane, selected: dualPane && activeId == project.id)
+                        }
+                    }
+                }
+                if model.projects.isEmpty {
+                    EmptyProjects()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            // Leave a gap above the floating refresh button at the end of the overview.
+            .padding(.bottom, 24)
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
+        }
+        .scrollIndicators(.hidden)
+        .clearsTabBar()
+        .background(Palette.paper)
+        .refreshable { await model.refreshAll() }
     }
 
     private func openSearch() {
@@ -184,17 +260,27 @@ struct HomeView: View {
         .padding(.bottom, 6)
     }
 
-    private func projectCard(_ project: Project, canReorder: Bool) -> some View {
-        Group {
+    private func projectCard(_ project: Project, canReorder: Bool, dualPane: Bool, selected: Bool) -> some View {
+        let wide = !dualPane && adaptive.usesWideSingleColumn
+        return Group {
             if model.isLocked(project) {
                 Button {
                     sheets.openPaywall(.projects)
                 } label: {
-                    ProjectCard(project: project)
+                    ProjectCard(project: project, wideLayout: wide)
+                }
+            } else if dualPane {
+                Button {
+                    model.feedback.select()
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.24)) {
+                        selectedProjectId = project.id
+                    }
+                } label: {
+                    ProjectCard(project: project, wideLayout: false, selected: selected)
                 }
             } else {
                 NavigationLink(value: project.id) {
-                    ProjectCard(project: project)
+                    ProjectCard(project: project, wideLayout: wide)
                 }
             }
         }

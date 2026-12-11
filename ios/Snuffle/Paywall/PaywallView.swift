@@ -12,6 +12,7 @@ struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.adaptive) private var adaptive
     /// The cat plays on the panel here, so home shows none while this is up.
     @Environment(CatDirector.self) private var director: CatDirector?
     /// Until the person picks one: yearly, or lifetime for a subscriber.
@@ -24,11 +25,13 @@ struct PaywallView: View {
     @State private var restoring = false
     @State private var message: String?
     @State private var cat = CatState()
+    @State private var sheetWidth: CGFloat = 0
     private let focus: ProPerk?
     private let reason: PaywallReason
 
-    /// Room above the panel for the cat's head once it is out.
-    private static let catHeadroom: CGFloat = 84
+    /// Room above the panel for the cat's head once it is out; sized so the compact cat's ears sit cleanly
+    /// below the last perk row on short screens such as iPhone Duo's outer display.
+    private var catHeadroom: CGFloat { adaptive.isShortHeight ? 66 : 84 }
 
     init(reason: PaywallReason) {
         self.reason = reason
@@ -36,18 +39,56 @@ struct PaywallView: View {
     }
 
     private var colors: PosterColors { PosterColors(accent: accent, scheme: colorScheme) }
+    /// Splits into two columns only when the sheet itself is wide enough (e.g. full-width on Duo inner landscape),
+    /// keeping narrower system page sheets in a clean vertical layout.
+    private var usesSplitLayout: Bool { adaptive.usesDualPane && (sheetWidth == 0 ? adaptive.contentWidth : sheetWidth) >= 740 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            GeometryReader { geometry in
-                poster(height: geometry.size.height)
+        Group {
+            if usesSplitLayout {
+                HStack(spacing: max(20, adaptive.paneGap)) {
+                    VStack(spacing: 0) {
+                        header(showsClose: false)
+                        GeometryReader { geometry in
+                            poster(height: geometry.size.height)
+                        }
+                        .padding(.top, 12)
+                        .padding(.bottom, 20)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    VStack(spacing: 0) {
+                        HStack {
+                            Spacer()
+                            closeButton
+                        }
+                        .foregroundStyle(colors.ink)
+                        .padding(.top, 16)
+                        .padding(.trailing, 24)
+
+                        Spacer(minLength: 62)
+                        panel(floatingCard: true)
+                            .frame(maxWidth: 420)
+                        Spacer(minLength: 20)
+                    }
+                    .padding(.trailing, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header(showsClose: true)
+                    GeometryReader { geometry in
+                        poster(height: geometry.size.height)
+                    }
+                    .padding(.top, adaptive.isShortHeight ? 4 : 8)
+                    .padding(.bottom, catHeadroom)
+                    panel(floatingCard: false)
+                }
             }
-            .padding(.top, 8)
-            .padding(.bottom, Self.catHeadroom)
-            panel
         }
         .background(colors.fill.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sheetWidth = $0 }
+        .disableVerticalToolbarIfAvailable()
         .presentationDragIndicator(.visible)
         .onAppear {
             Analytics.paywallViewed(reason)
@@ -74,7 +115,7 @@ struct PaywallView: View {
 
     // MARK: Poster
 
-    private var header: some View {
+    private func header(showsClose: Bool) -> some View {
         HStack(spacing: 8) {
             Circle()
                 .fill(colors.ink)
@@ -85,31 +126,38 @@ struct PaywallView: View {
                 .font(.system(size: 17, weight: .heavy))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.navIcon)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(TactilePressStyle(scale: 0.9, dim: 0.7))
-            .padding(.trailing, -14)
-            .accessibilityLabel("关闭")
-            .accessibilityIdentifier("closePaywall")
+            if showsClose { closeButton }
         }
         .foregroundStyle(colors.ink)
         .padding(.horizontal, 24)
-        .padding(.top, 16)
+        .padding(.top, adaptive.isShortHeight ? 10 : 16)
+    }
+
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.navIcon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TactilePressStyle(scale: 0.9, dim: 0.7))
+        .padding(.trailing, -14)
+        .accessibilityLabel("关闭")
+        .accessibilityIdentifier("closePaywall")
     }
 
     /// One ruled row per perk, their figures as large as the height allows.
     private func poster(height: CGFloat) -> some View {
         let perks = ProPerk.ordered(first: focus)
-        let size = min(96, max(36, (height - 2) / CGFloat(perks.count) - 18))
+        let perRow = max(24, (height - 2) / CGFloat(perks.count))
+        let tight = perRow < 42
+        let size = min(96, max(22, perRow - (tight ? 8 : perRow < 56 ? 12 : 18)))
         return VStack(spacing: 0) {
             ForEach(perks, id: \.self) { perk in
-                row(perk, size: size)
+                row(perk, size: size, tight: tight)
+                    .frame(maxHeight: tight ? perRow : nil)
             }
             Rectangle().fill(colors.ink).frame(height: 2)
         }
@@ -117,7 +165,7 @@ struct PaywallView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func row(_ perk: ProPerk, size: CGFloat) -> some View {
+    private func row(_ perk: ProPerk, size: CGFloat, tight: Bool) -> some View {
         let focused = perk == focus
         let terms = ask.proTerms
         return HStack(alignment: .bottom, spacing: 12) {
@@ -132,18 +180,18 @@ struct PaywallView: View {
             // The line box of a figure this large is mostly air; the row only keeps the digits' height.
             .frame(height: size * 0.84)
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: tight ? 0 : 1) {
                 Text(perk.label)
-                    .font(.system(size: min(19, max(15, size * 0.2)), weight: .heavy))
+                    .font(.system(size: tight ? 12.5 : min(19, max(13.5, size * 0.2)), weight: .heavy))
                 Text(perk.note(terms))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: tight ? 10.5 : size < 42 ? 11.5 : 13, weight: .semibold))
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.bottom, size * 0.06)
+            .minimumScaleFactor(0.75)
+            .padding(.bottom, tight ? 1 : size * 0.06)
         }
-        // Small phones shrink the figures; the rows tighten with them.
-        .padding(.vertical, size < 60 ? 4 : 8)
+        // Small or short screens shrink the figures; the rows tighten with them.
+        .padding(.vertical, tight ? 2 : size < 44 ? 3 : size < 60 ? 4 : 8)
         .padding(.horizontal, focused ? 12 : 0)
         .foregroundStyle(focused ? colors.fill : colors.ink)
         .background(focused ? colors.ink : .clear)
@@ -163,25 +211,27 @@ struct PaywallView: View {
 
     private var selected: String { isLifetime ? ProStore.lifetime : (picked ?? (current == nil ? ProStore.yearly : ProStore.lifetime)) }
 
-    private var panel: some View {
-        VStack(spacing: 0) {
+    private func panel(floatingCard: Bool) -> some View {
+        let short = adaptive.isShortHeight && !floatingCard
+        return VStack(spacing: 0) {
             if current == nil {
                 Text("刷新永远免费。上面这些，开了 Pro 就有。")
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
-                    .padding(.bottom, 22)
+                    .padding(.bottom, short ? 14 : 22)
             }
             plans
-            purchaseButton.padding(.top, 14)
-            footnote.padding(.top, 8)
+            purchaseButton.padding(.top, short ? 10 : 14)
+            footnote.padding(.top, short ? 6 : 8)
             links
         }
+        .readableWidth(520, active: !floatingCard && adaptive.isRegularWidth)
         .padding(.horizontal, 20)
-        .padding(.top, 30)
-        .padding(.bottom, 4)
-        .catPanel(cat)
+        .padding(.top, short ? 20 : 30)
+        .padding(.bottom, floatingCard ? 12 : 4)
+        .catPanel(cat, compact: short, floatingCard: floatingCard)
     }
 
     private var plans: some View {
@@ -195,6 +245,7 @@ struct PaywallView: View {
     private func plan(_ id: String, title: String, unit: String, badge: String? = nil) -> some View {
         let isSelected = selected == id
         let isCurrent = current == id
+        let short = adaptive.isShortHeight && !usesSplitLayout
         let badge = isCurrent ? String(localized: "当前", comment: "Badge on the paywall's card of the plan the person is subscribed to.") : badge
         return Button {
             guard selected != id else { return }
@@ -202,17 +253,17 @@ struct PaywallView: View {
             message = nil
             model.feedback.select()
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: short ? 2 : 4) {
                 Text(title).font(.system(size: 13, weight: .bold))
                 Text(model.pro.product(id)?.displayPrice ?? "—")
-                    .font(Typeface.number(28))
+                    .font(Typeface.number(short ? 24 : 28))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(unit).font(.system(size: 11.5)).foregroundStyle(Palette.ink2).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 92)
+            .frame(maxWidth: .infinity, minHeight: short ? 76 : 92)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isSelected ? Palette.ink : Palette.line, lineWidth: isSelected ? 2 : 1))
             .animation(.snappy(duration: 0.22), value: isSelected)
@@ -439,8 +490,8 @@ enum ProPerk: String, CaseIterable {
         case .tasks: String(terms.proTasks)
         case .projects: nil
         case .history: "30"
-        // The widget families in SnuffleWidgets.swift: two on the home screen, two on the lock screen.
-        case .widgets: "4"
+        // The widget families in SnuffleWidgets.swift: three on the home screen (small, medium, large), two on the lock screen.
+        case .widgets: "5"
         case .cat: "20+"
         }
     }
@@ -463,7 +514,7 @@ enum ProPerk: String, CaseIterable {
         case .tasks: String(localized: "能定时提问，免费版 \(terms.freeTasks) 个", comment: "Pro can ask the AI a question on a schedule; the free version keeps this many scheduled tasks.")
         case .projects: String(localized: "免费版最多 \(AppModel.freeProjectLimit) 个", comment: "Projects in the free version.")
         case .history: String(localized: "免费版看 7 天")
-        case .widgets: String(localized: "桌面、锁屏各 2 款，免费版没有")
+        case .widgets: String(localized: "桌面 3 款、锁屏 2 款，免费版没有")
         case .cat: String(localized: "金渐层、布偶、缅因、稀有瞳色与配饰")
         }
     }
@@ -474,7 +525,7 @@ enum ProPerk: String, CaseIterable {
         case .tasks: String(localized: "\(terms.proTasks) 个定时任务")
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
-        case .widgets: String(localized: "4 款小组件")
+        case .widgets: String(localized: "5 款小组件")
         case .cat: String(localized: "20 种以上猫猫与装扮")
         }
     }

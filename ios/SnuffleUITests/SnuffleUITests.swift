@@ -3415,7 +3415,15 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "bottom-today-after-return")
         let last = app.buttons["card-Quiet Atlas"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
-        XCTAssertLessThan(last.frame.maxY, app.buttons["tab-today"].frame.minY)
+        let tabToday = app.buttons["tab-today"].frame
+        let tabAsk = app.buttons["tab-ask"].frame
+        if abs(tabToday.minX - tabAsk.minX) < 1 {
+            // Side rail (iPhone Duo): the card sits beside the rail and inside the viewport height.
+            XCTAssertFalse(last.frame.intersects(tabToday))
+            XCTAssertLessThanOrEqual(last.frame.maxY, app.frame.maxY)
+        } else {
+            XCTAssertLessThan(last.frame.maxY, tabToday.minY)
+        }
         last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)).tap()
         XCTAssertTrue(app.buttons["boardChip-overview"].waitForExistence(timeout: 5))
     }
@@ -3457,8 +3465,18 @@ final class SnuffleUITests: XCTestCase {
             attach(app, name: "\(language)-\(tab)")
         }
         if language == "ar" {
-            // Right to left: the first tab sits on the right.
-            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
+            let today = app.buttons["tab-today"].frame
+            let ask = app.buttons["tab-ask"].frame
+            if abs(today.minX - ask.minX) < 1 {
+                // Vertical side rail (iPhone Duo): tabs stack top-to-bottom; verify RTL via the top header controls.
+                XCTAssertLessThan(today.minY, ask.minY)
+                app.buttons["tab-today"].tap()
+                XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
+                XCTAssertLessThan(app.buttons["settings"].frame.minX, app.buttons["leaveDemo"].frame.minX)
+            } else {
+                // Right to left: the first tab sits on the right.
+                XCTAssertGreaterThan(today.minX, ask.minX)
+            }
         }
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()

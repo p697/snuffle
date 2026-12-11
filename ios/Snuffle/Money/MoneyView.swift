@@ -9,6 +9,7 @@ struct MoneyView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.pageShown) private var shown
     @Environment(\.accent) private var accent
+    @Environment(\.adaptive) private var adaptive
     @AppStorage(RevenuePeriod.storageKey) private var period: RevenuePeriod = .month
     /// A day picked on the chart (0 is today): it stands in for the period until cleared.
     @State private var day: Int?
@@ -61,47 +62,108 @@ struct MoneyView: View {
         let page = MoneyPage(model: model, period: period, day: day, picked: picked)
         let target = EmptyTabTarget.resolve(picked: emptyTarget, recent: model.recentProjectId, in: model.projects)
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ScreenTitle(title: String(localized: "收入")) {
-                        if !page.earning.isEmpty, !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
-                    }
-                    if page.earning.count > 1 {
-                        ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
-                            picked = id
-                            scrubDay = nil
-                            allOrders = false
+            Group {
+                if adaptive.usesDualPane, !page.earning.isEmpty {
+                    let leftWidth = min(460, max(380, adaptive.contentWidth * 0.51))
+                    HStack(spacing: 0) {
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                ScreenTitle(title: String(localized: "收入")) {
+                                    if !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
+                                }
+                                if page.earning.count > 1 {
+                                    ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
+                                        picked = id
+                                        scrubDay = nil
+                                        allOrders = false
+                                    }
+                                }
+                                hero(page)
+                                breakdown(page)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 24)
                         }
+                        .scrollIndicators(.hidden)
+                        .refreshable { await model.refreshAll() }
+                        .frame(width: leftWidth)
+
+                        Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
+                        if adaptive.paneGap > 0 {
+                            Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
+                        }
+
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                subscriptions(page)
+                                orders(page)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                            .padding(.bottom, 24)
+                        }
+                        .scrollIndicators(.hidden)
+                        .refreshable { await model.refreshAll() }
+                        .frame(maxWidth: .infinity)
                     }
-                    if page.earning.isEmpty {
-                        MoneyEmptyView(
-                            projects: model.projects,
-                            target: target,
-                            pick: { emptyTarget = $0 },
-                            enable: enableRevenue,
-                            connect: connectRevenue
-                        )
-                    } else {
-                        hero(page)
-                        orders(page)
-                        breakdown(page)
+                    .background(Palette.paper)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            ScreenTitle(title: String(localized: "收入")) {
+                                if !page.earning.isEmpty, !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
+                            }
+                            if page.earning.count > 1 {
+                                ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
+                                    picked = id
+                                    scrubDay = nil
+                                    allOrders = false
+                                }
+                            }
+                            if page.earning.isEmpty {
+                                MoneyEmptyView(
+                                    projects: model.projects,
+                                    target: target,
+                                    pick: { emptyTarget = $0 },
+                                    enable: enableRevenue,
+                                    connect: connectRevenue
+                                )
+                                .readableWidth(560, active: adaptive.isRegularWidth)
+                            } else {
+                                hero(page)
+                                if adaptive.usesWideSingleColumn, hasBreakdown(page), hasSubscriptions(page) {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        breakdown(page).frame(maxWidth: .infinity, alignment: .topLeading)
+                                        VStack(spacing: 12) { subscriptions(page) }.frame(maxWidth: .infinity, alignment: .topLeading)
+                                    }
+                                    orders(page)
+                                } else {
+                                    orders(page)
+                                    breakdown(page)
+                                    subscriptions(page)
+                                }
+                            }
+                            if page.earning.isEmpty {
+                                subscriptions(page)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
                     }
-                    subscriptions(page)
+                    .scrollIndicators(.hidden)
+                    .clearsTabBar()
+                    .background(Palette.paper)
+                    .refreshable { await model.refreshAll() }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
             }
-            .scrollIndicators(.hidden)
-            .clearsTabBar()
-            .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             // The detail costs several reads per project: only while the tab is in front, and again after a refresh or source change.
             .task(id: shown ? revenueLoadKey : nil) {
                 guard shown else { return }
                 await model.readRevenueDetails()
             }
-            .refreshable { await model.refreshAll() }
             .onChange(of: shown) { _, visible in
                 if !visible { scrubDay = nil }
             }
@@ -483,6 +545,16 @@ struct MoneyView: View {
         }
         .font(.system(size: 14))
         .padding(.vertical, 16)
+    }
+
+    private func hasBreakdown(_ page: MoneyPage) -> Bool {
+        page.complete && (page.orders ?? 0) >= 2 && !page.splits.isEmpty
+    }
+
+    private func hasSubscriptions(_ page: MoneyPage) -> Bool {
+        !page.subscribed.isEmpty || model.moneyProjects.contains {
+            (page.scope == nil || $0.id == page.scope) && page.details[$0.id]?.stripeSubscriptions != nil
+        }
     }
 
     // MARK: Where the money came from

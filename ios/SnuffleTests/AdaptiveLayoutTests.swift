@@ -1,0 +1,158 @@
+import SwiftUI
+import XCTest
+@testable import Snuffle
+
+@MainActor
+final class AdaptiveLayoutTests: XCTestCase {
+    func testStandardSlabIPhoneUsesBottomBar() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .compact,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 402, height: 874),
+            safeAreaInsets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .bottomBar)
+        XCTAssertEqual(metrics.contentWidth, 402, accuracy: 0.5)
+        XCTAssertFalse(metrics.isRegularWidth)
+        XCTAssertFalse(metrics.usesDualPane)
+        XCTAssertFalse(metrics.usesWideSingleColumn)
+        XCTAssertFalse(metrics.isShortHeight)
+        XCTAssertFalse(metrics.hasOuterRail)
+        XCTAssertFalse(metrics.usesSideRail)
+        XCTAssertEqual(metrics.paneGap, 0)
+    }
+
+    func testDuoOuterDisplayUsesTrailingOuterRailFromEnvironmentTrait() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .compact,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 466, height: 678),
+            safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: 84),
+            verticalToolbarEdge: .trailing,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .outerRail(.trailing))
+        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertEqual(metrics.contentWidth, 382, accuracy: 0.5)
+        XCTAssertTrue(metrics.hasOuterRail)
+        XCTAssertTrue(metrics.usesSideRail)
+        XCTAssertTrue(metrics.isShortHeight)
+        XCTAssertFalse(metrics.isRegularWidth)
+        XCTAssertFalse(metrics.usesDualPane)
+        XCTAssertFalse(metrics.usesWideSingleColumn)
+    }
+
+    func testDuoOuterDisplayFallsBackToAsymmetricSafeAreaInset() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .compact,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 466, height: 678),
+            safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: 84),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .outerRail(.trailing))
+        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertTrue(metrics.isShortHeight)
+    }
+
+    func testDuoOuterDisplayLeadingEdgeForRTL() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .compact,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 466, height: 678),
+            safeAreaInsets: EdgeInsets(top: 12, leading: 84, bottom: 20, trailing: 0),
+            verticalToolbarEdge: .leading,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .outerRail(.leading))
+        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertEqual(metrics.contentWidth, 382, accuracy: 0.5)
+        XCTAssertTrue(metrics.hasOuterRail)
+    }
+
+    func testDuoInnerLandscapeUsesLeadingRailAndDualPane() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .regular,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 951, height: 669),
+            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .leadingRail)
+        XCTAssertEqual(metrics.contentWidth, 951 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
+        XCTAssertTrue(metrics.isRegularWidth)
+        XCTAssertTrue(metrics.usesDualPane)
+        XCTAssertFalse(metrics.usesWideSingleColumn)
+        XCTAssertTrue(metrics.isShortHeight)
+        XCTAssertTrue(metrics.usesSideRail)
+        XCTAssertFalse(metrics.hasOuterRail)
+        XCTAssertEqual(metrics.paneGap, 0)
+    }
+
+    func testDuoInnerLandscapePartiallyFoldedWidensHingeGap() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .regular,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 951, height: 669),
+            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: true
+        )
+
+        XCTAssertTrue(metrics.usesDualPane)
+        XCTAssertTrue(metrics.isPartiallyFolded)
+        XCTAssertEqual(metrics.paneGap, 24)
+    }
+
+    func testDuoInnerPortraitUsesLeadingRailAndWideSingleColumn() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .regular,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 669, height: 951),
+            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .leadingRail)
+        XCTAssertEqual(metrics.contentWidth, 669 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
+        XCTAssertTrue(metrics.isRegularWidth)
+        XCTAssertFalse(metrics.usesDualPane)
+        XCTAssertTrue(metrics.usesWideSingleColumn)
+        XCTAssertFalse(metrics.isShortHeight)
+    }
+
+    func testSplitViewHalfScreenFallsBackToBottomBar() {
+        let metrics = AdaptiveMetrics.resolve(
+            horizontalSizeClass: .compact,
+            verticalSizeClass: .regular,
+            windowSize: CGSize(width: 465, height: 669),
+            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+            verticalToolbarEdge: nil,
+            hingePartiallyOpen: false
+        )
+
+        XCTAssertEqual(metrics.chrome, .bottomBar)
+        XCTAssertFalse(metrics.isRegularWidth)
+        XCTAssertFalse(metrics.usesDualPane)
+        XCTAssertFalse(metrics.usesSideRail)
+        XCTAssertTrue(metrics.isShortHeight)
+    }
+
+    func testToDoCardColumnsExpandOnWideCanvas() {
+        XCTAssertEqual(ToDoCard.columns(for: 1, wide: false), 1)
+        XCTAssertEqual(ToDoCard.columns(for: 4, wide: false), 2)
+        XCTAssertEqual(ToDoCard.columns(for: 4, wide: true), 4)
+        XCTAssertEqual(ToDoCard.columns(for: 5, wide: true), 3)
+        XCTAssertEqual(ToDoCard.columns(for: 6, wide: true), 3)
+    }
+}

@@ -26,6 +26,7 @@ struct AskHome: View {
     @Environment(TaskStore.self) private var tasks
     @Environment(RootSheets.self) private var sheets
     @Environment(\.displayScale) private var scale
+    @Environment(\.adaptive) private var adaptive
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
 
     /// The home's whole page, header and all, whose top is the input layer's (`ComposerSpot`). Not the screen: UIKit
@@ -95,6 +96,7 @@ struct AskHome: View {
                 suggestionsSection(suggestions, stale: stale)
             }
         }
+        .readableWidth(AdaptiveMetrics.readableMaxWidth, active: adaptive.isRegularWidth)
     }
 
     /// Quick-action modifiers directly below the input: @ charts & dashboards, project scope, and the 8:00 brief.

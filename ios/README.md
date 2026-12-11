@@ -266,8 +266,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
   `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.
-- `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button. They also build
-  `Snuffle/Design/CatGeometry.swift` and `CatFace.swift`, so the cat in their corner is the app's own.
+- `SnuffleWidgets/` — home (`systemSmall`, `systemMedium`, `systemLarge`) and lock screen widgets with an in-widget
+  refresh button. They also build `Snuffle/Design/CatGeometry.swift` and `CatFace.swift`, so the cat in their corner
+  is the app's own.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
 - `scripts/render-icon.swift` — draws the icon (light, dark and tinted) with the app's own cat
@@ -308,6 +309,70 @@ SpeechAnalyzer transcribes on device as audio arrives, preferring SpeechTranscri
 where it covers additional devices or languages. First use may download the language asset. On iOS 18 the
 app requests on-device recognition from SFSpeechRecognizer. Device and language support vary. Audio stays
 in memory and the normal Ask consent applies to sending the text.
+
+## iPhone Duo & Adaptive Layout
+
+Every screen and new feature must work cleanly across standard slab iPhones, iPhone Duo (outer display, unfolded inner
+portrait, unfolded inner landscape, partially folded postures) and Split View multitasking. Never check device model
+names or hardcode fixed screen dimensions; read `@Environment(\.adaptive)` (`Design/AdaptiveLayout.swift`), published
+by `AdaptiveLayoutHost` at `RootView`.
+
+### Chrome modes (`AdaptiveMetrics.Chrome`)
+
+- **Standard slab iPhone & Split View (`bottomBar`)**: floating bottom `TabBar` with centered `76 pt` yellow
+  `RefreshButton`. Scrolling pages pad their bottom with `.clearsTabBar()`.
+- **iPhone Duo outer display (`466 × 678 pt`, `.outerRail(edge)`)**: detected via iOS 27.1+
+  `@Environment(\.toolbarVerticalEdge)` (with an asymmetric safe-area fallback). Removes the bottom tab bar to reclaim
+  vertical height and hosts `OuterSideRail` inside the system's trailing (or RTL leading) vertical strip below the top
+  `224 pt` clearance reserved for the camera hole, vertical clock, status ring, and pushed `<` back button. Houses the
+  4 compact tabs and a `62 pt` yellow `RefreshButton` with the peeking cat.
+- **iPhone Duo unfolded inner display (`669 × 951 pt` portrait / `951 × 669 pt` landscape, `.leadingRail`)**: activated
+  when `horizontalSizeClass == .regular` and `width >= 600`. Renders an `84 pt` `LeadingNavRail` along the leading edge
+  with the Snuffle mark, 4 vertical tabs, and the `72 pt` yellow `RefreshButton` + peeking cat in the bottom-left thumb
+  pedestal, completely clear of the center fold crease.
+
+### Screen & component guidelines
+
+- **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 720`)**:
+  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (`~44%` project list + live `ProjectDetailView` on the
+    right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
+    pushed navigation stack and `selectedProjectId`.
+  - **收入 (`MoneyView`)**: left pane (`~51%`) holds hero + breakdown; right pane (`~49%`) holds subscriptions + orders.
+  - **商店 (`StoreView`)**: left pane (`~45%`) holds ratings, KPI tiles and filters; right pane (`~55%`) holds the
+    independent scrollable reviews workbench.
+  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible `268 pt` persistent history sidebar;
+    transcript and composer stay centered at `readableWidth(580)`.
+  - **Posters (`WelcomeView`, `PaywallView`)**: 50/50 horizontal split with a floating elevated `CatPanel` when the
+    container width is `>= 740 pt` (narrower system page sheets remain single-column).
+  - **Partially folded posture (`DeviceHinge.Status.partiallyOpen`)**: `adaptive.paneGap` expands to `24 pt` around the
+    center hinge so interactive controls never straddle the physical crease.
+- **Wide single-column inner portrait (`adaptive.usesWideSingleColumn`, `500–719 pt`)**: `ProjectCard` switches to a
+  horizontal 2-column card (hero + surfaces left, `TrafficCurveSection` right), `ToDoCard` expands up to 4 columns per
+  row, `StoreView` lays out `ReviewCard`s in a 2-column grid, and `MoneyView` pairs breakdown and subscriptions side by
+  side.
+- **Container-width grids (`ProjectDetailView`, `DashboardBoard`)**: measure their own container width (`>= 680 pt` /
+  `>= 660 pt`) to switch to 4-column `NumberTile` rows and 2-column chart grids when full-width.
+- **Full-bleed posters, modals & outer-display safety**:
+  - Call `.disableVerticalToolbarIfAvailable()` (`toolbarVerticalBehavior(.disabled)` on iOS 27.1+) on full-bleed
+    posters and modal sheets (`WelcomeView`, `PaywallView`, `SettingsView`, `AwardCertificate`, `ShareSheet`,
+    `TasksView`, `CardEditor`, and `View.sheetPage()`) so they span edge-to-edge without an empty trailing gutter on
+    the outer display.
+  - Tighten top/bottom clearances when `adaptive.isShortHeight` (`sceneHeight < 710`) so `CatPanel` ears never overlap
+    content above them.
+  - Never apply negative horizontal bleed (`padding(.horizontal, -16)`) to horizontal scroll strips (`ProjectPicker`,
+    `boardChips`) when `adaptive.hasOuterRail`; keep them `.clipped()` inside the safe area so chips never slide behind
+    the clock or `<` back button.
+  - Keep `CatStage` and `CatPlayLayer` on `.ignoresSafeArea()` and clamp floating cards (`CatGiftCard`, `AwardCard`,
+    `StreakPaws`) inside the active viewport so side-rail interactions never clip off-screen.
+
+### iPhone Duo QA checklist (for any UI change)
+
+1. Run `AdaptiveLayoutTests` alongside the normal unit tests.
+2. Boot an `iPhone Duo` (`iPhone19,4`, iOS 27.2+) simulator and visually verify the changed screen on the outer display
+   (Light + Dark mode): no clipped bottom chrome, no trailing gutter on posters/sheets, no horizontal chip bleed under
+   the clock or `<` back button, and clean `OuterSideRail` clearance.
+3. Verify regular-width layouts (`usesWideSingleColumn` and `usesDualPane`) and RTL (`testLanguage_ar`) + long strings
+   (`testLanguage_de`) whenever adding or reshaping screens.
 
 ## Build and test
 

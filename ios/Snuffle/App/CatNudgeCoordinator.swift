@@ -298,6 +298,7 @@ struct CatNudgeBubble: View {
     var dismiss: () -> Void
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
     @State private var dragOffset: CGFloat = 0
 
     var body: some View {
@@ -346,15 +347,18 @@ struct CatNudgeBubble: View {
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line))
             .shadow(color: Palette.shadow.opacity(0.14), radius: 14, y: 6)
 
-            // Centered tail pointing straight down to the cat behind the refresh button.
-            BubbleTail()
-                .fill(Palette.card)
-                .overlay {
-                    BubbleTailStroke()
-                        .stroke(Palette.line, style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                }
-                .frame(width: 16, height: 8)
-                .offset(y: -1)
+            // Centered tail pointing straight down to the cat behind the bottom-center refresh button.
+            // Hidden when the refresh button lives in a side rail so the pointer never aims at empty space.
+            if !adaptive.usesSideRail {
+                BubbleTail()
+                    .fill(Palette.card)
+                    .overlay {
+                        BubbleTailStroke()
+                            .stroke(Palette.line, style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                    }
+                    .frame(width: 16, height: 8)
+                    .offset(y: -1)
+            }
         }
         .offset(y: max(0, dragOffset))
         .opacity(max(0.25, 1 - Double(max(0, dragOffset)) / 90))

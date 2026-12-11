@@ -8,12 +8,18 @@ import SwiftUI
 /// (核心数据) and the project's PostHog dashboards, each read as it is (`DashboardBoard`).
 struct ProjectDetailView: View {
     var project: Project
+    /// True when rendered inside HomeView's Master-Detail right pane on iPhone Duo inner landscape.
+    var embedded = false
+    /// Optional toggle binding to expand the embedded detail pane across the full inner display.
+    var fullWidth: Binding<Bool>? = nil
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var askStore
     @Environment(RootSheets.self) private var sheets
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.pageTab) private var pageTab
+    @Environment(\.adaptive) private var adaptive
+    @State private var containerWidth: CGFloat = 393
     /// The range picked; until then 30 days with Pro, 7 without.
     @State private var picked: Int?
     @State private var loading = false
@@ -63,9 +69,13 @@ struct ProjectDetailView: View {
         }
         .clearsTabBar()
         .background(Palette.paper)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(containerWidth - width) > 1 { containerWidth = width }
+        }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(embedded ? .hidden : .visible, for: .navigationBar)
         .toolbar {
-            if pageTab != nil, !model.isLocked(current) {
+            if !embedded, pageTab != nil, !model.isLocked(current) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         askStore.openHome(scope: current.id)
@@ -78,7 +88,7 @@ struct ProjectDetailView: View {
                     .accessibilityIdentifier("projectAsk")
                 }
             }
-            if !demo {
+            if !embedded, !demo {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
         }
@@ -153,6 +163,7 @@ struct ProjectDetailView: View {
     private var boardChips: some View {
         let shelf = model.shelf(for: current) ?? []
         let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
+        let clipToBounds = adaptive.hasOuterRail
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 FilterChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
@@ -167,10 +178,10 @@ struct ProjectDetailView: View {
                 ) { showingAll = true }
                     .accessibilityIdentifier("boardChip-all")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, clipToBounds ? 2 : 16)
         }
-        .scrollClipDisabled()
-        .padding(.horizontal, -16)
+        .padding(.horizontal, clipToBounds ? 0 : -16)
+        .clipped()
     }
 
     private func open(_ ref: DashboardRef, from entry: Analytics.DashboardEntry) {
@@ -227,6 +238,59 @@ struct ProjectDetailView: View {
                     .foregroundStyle(Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 8)
+            if embedded {
+                HStack(spacing: 8) {
+                    if pageTab != nil, !model.isLocked(current) {
+                        Button {
+                            askStore.openHome(scope: current.id)
+                        } label: {
+                            HStack(spacing: 5) {
+                                AskIcon(size: 15)
+                                Text("问问").font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .background(Palette.card, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.line))
+                        }
+                        .buttonStyle(TactilePressStyle(scale: 0.94))
+                        .accessibilityIdentifier("projectAsk")
+                    }
+                    if let fullWidth {
+                        RoundIconButton(
+                            systemName: fullWidth.wrappedValue ? "rectangle.split.2x1" : "arrow.up.left.and.arrow.down.right",
+                            label: fullWidth.wrappedValue ? String(localized: "恢复双栏") : String(localized: "全宽看板")
+                        ) {
+                            model.feedback.select()
+                            fullWidth.wrappedValue.toggle()
+                        }
+                        .accessibilityIdentifier("projectToggleFullWidth")
+                    }
+                    if !demo {
+                        Menu {
+                            Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = true }
+                                .accessibilityIdentifier("editCard")
+                            if current.posthog != nil {
+                                Button("口径", systemImage: "function") { editingCounting = true }
+                                    .accessibilityIdentifier("editCounting")
+                            }
+                            Divider()
+                            Button("项目设置", systemImage: "gearshape") { editing = true }
+                                .accessibilityIdentifier("projectSettings")
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.navIcon)
+                                .foregroundStyle(Palette.ink)
+                                .frame(width: 44, height: 44)
+                                .glassBackground(in: Circle())
+                        }
+                        .accessibilityLabel("更多")
+                        .accessibilityIdentifier("projectMenu")
+                    }
+                }
+            }
         }
     }
 
@@ -252,8 +316,14 @@ struct ProjectDetailView: View {
         return people.isEmpty ? Array(current.card.visible(in: current).metrics.prefix(4)) : people
     }
 
+    private var isWideBoard: Bool { containerWidth >= 680 }
+
+    private var tileColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 10), count: isWideBoard ? 4 : 2)
+    }
+
     private var heroes: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: tileColumns, spacing: 10) {
             ForEach(heroMetrics, id: \.self) { metric in
                 Button { sheetMetric = metric } label: {
                     NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric], menu: !model.isLocked(current))
@@ -311,57 +381,60 @@ struct ProjectDetailView: View {
             let zone = current.zone
             let style = PlatformStyle(current)
             let day = { (date: Date) in StackedChart.Bar.Day(label: Format.day(date, in: zone), iso: AskAttachment.day(date, in: zone)) }
-            if board.days.contains(where: { !$0.total.isEmpty }) {
+            let chartCols = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: isWideBoard ? 2 : 1)
+            LazyVGrid(columns: chartCols, spacing: 12) {
+                if board.days.contains(where: { !$0.total.isEmpty }) {
+                    StackedChart(
+                        title: String(localized: "累计 · 按平台"),
+                        note: String(localized: "每天结束时一共有多少，今天到现在为止"),
+                        bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.total) },
+                        platforms: board.platforms,
+                        names: style.names,
+                        colors: style.colors,
+                        ask: ask("total", about: "Everyone counted up to the end of each day (today so far), by platform: total_users day by day.")
+                    )
+                }
                 StackedChart(
-                    title: String(localized: "累计 · 按平台"),
-                    note: String(localized: "每天结束时一共有多少，今天到现在为止"),
-                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.total) },
+                    title: String(localized: "每日活跃 · 按平台"),
+                    note: Metric.activeToday.explanation(in: current),
+                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.active) },
                     platforms: board.platforms,
                     names: style.names,
                     colors: style.colors,
-                    ask: ask("total", about: "Everyone counted up to the end of each day (today so far), by platform: total_users day by day.")
+                    ask: ask("active", about: "People active each day, by platform: active_today day by day.")
                 )
-            }
-            StackedChart(
-                title: String(localized: "每日活跃 · 按平台"),
-                note: Metric.activeToday.explanation(in: current),
-                bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.active) },
-                platforms: board.platforms,
-                names: style.names,
-                colors: style.colors,
-                ask: ask("active", about: "People active each day, by platform: active_today day by day.")
-            )
-            StackedChart(
-                title: String(localized: "每日新增 · 按平台"),
-                note: Metric.newUsers.explanation(in: current),
-                bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.new) },
-                platforms: board.platforms,
-                names: style.names,
-                colors: style.colors,
-                ask: ask("new", about: "New users each day, by platform: new_users day by day.")
-            )
-            if !board.weeks.isEmpty {
                 StackedChart(
-                    title: String(localized: "每周活跃 · 新 / 老"),
-                    note: String(localized: "每周用过的里面，第一次来的和回来的；这周还没过完"),
-                    bars: board.weeks.map { StackedChart.Bar(day: day($0.start), parts: ["new": $0.new, "returning": $0.returning]) },
-                    platforms: ["returning", "new"],
-                    names: ["new": String(localized: "新"), "returning": String(localized: "老")],
-                    colors: ["new": Palette.ink, "returning": Color(light: 0x8A8A80, dark: 0x6E6E66)],
-                    ask: ask("weeks", about: "People active each week (days are the weeks' first days), split into new (first seen that week) and returning; the last week is not over.", split: false)
+                    title: String(localized: "每日新增 · 按平台"),
+                    note: Metric.newUsers.explanation(in: current),
+                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.new) },
+                    platforms: board.platforms,
+                    names: style.names,
+                    colors: style.colors,
+                    ask: ask("new", about: "New users each day, by platform: new_users day by day.")
                 )
-            }
-            if board.hasRevenue {
-                StackedChart(
-                    title: String(localized: "每日收入"),
-                    note: Metric.revenue.explanation(in: current),
-                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: ["revenue": Int(($0.revenue ?? 0).rounded())]) },
-                    platforms: ["revenue"],
-                    names: ["revenue": Metric.revenue.title],
-                    colors: ["revenue": Palette.up],
-                    money: true, currency: current.revenueCurrency,
-                    ask: ask("revenue", about: "Revenue each day, rounded to whole units, as the project's counting takes revenue.", split: false)
-                )
+                if !board.weeks.isEmpty {
+                    StackedChart(
+                        title: String(localized: "每周活跃 · 新 / 老"),
+                        note: String(localized: "每周用过的里面，第一次来的和回来的；这周还没过完"),
+                        bars: board.weeks.map { StackedChart.Bar(day: day($0.start), parts: ["new": $0.new, "returning": $0.returning]) },
+                        platforms: ["returning", "new"],
+                        names: ["new": String(localized: "新"), "returning": String(localized: "老")],
+                        colors: ["new": Palette.ink, "returning": Color(light: 0x8A8A80, dark: 0x6E6E66)],
+                        ask: ask("weeks", about: "People active each week (days are the weeks' first days), split into new (first seen that week) and returning; the last week is not over.", split: false)
+                    )
+                }
+                if board.hasRevenue {
+                    StackedChart(
+                        title: String(localized: "每日收入"),
+                        note: Metric.revenue.explanation(in: current),
+                        bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: ["revenue": Int(($0.revenue ?? 0).rounded())]) },
+                        platforms: ["revenue"],
+                        names: ["revenue": Metric.revenue.title],
+                        colors: ["revenue": Palette.up],
+                        money: true, currency: current.revenueCurrency,
+                        ask: ask("revenue", about: "Revenue each day, rounded to whole units, as the project's counting takes revenue.", split: false)
+                    )
+                }
             }
         } else if loading {
             ProgressView().frame(maxWidth: .infinity, minHeight: 160)
@@ -411,7 +484,7 @@ struct ProjectDetailView: View {
         if !otherMetrics.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(String(localized: "其他"))
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: tileColumns, spacing: 10) {
                     ForEach(otherMetrics, id: \.self) { metric in
                         Button { sheetMetric = metric } label: {
                             NumberTile(project: current, metric: metric, snapshot: snapshot, compact: true, menu: !model.isLocked(current))

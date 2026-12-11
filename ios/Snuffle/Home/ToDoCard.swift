@@ -15,18 +15,28 @@ struct ToDoCard: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.openURL) private var openURL
     @Environment(\.accent) private var accent
+    @Environment(\.adaptive) private var adaptive
 
-    /// Cells a row for `count` cells: as many as there are up to three, four as two rows of two, more three a row.
-    static func columns(for count: Int) -> Int {
-        switch count {
-        case ...3: max(count, 1)
-        case 4: 2
-        default: 3
+    /// Cells a row for `count` cells: up to four in one row on wide single-column screens (iPhone Duo inner portrait,
+    /// with 5–6 balanced into two rows of three), otherwise up to three (four as two rows of two).
+    static func columns(for count: Int, wide: Bool = false) -> Int {
+        if wide {
+            switch count {
+            case ...4: max(count, 1)
+            case 5, 6: 3
+            default: 4
+            }
+        } else {
+            switch count {
+            case ...3: max(count, 1)
+            case 4: 2
+            default: 3
+            }
         }
     }
 
     var body: some View {
-        let columns = Self.columns(for: todos.count)
+        let columns = Self.columns(for: todos.count, wide: !preview && adaptive.usesWideSingleColumn)
         let rows = stride(from: 0, to: todos.count, by: columns).map { Array(todos[$0..<min($0 + columns, todos.count)]) }
         VStack(alignment: .leading, spacing: 0) {
             Text("待你处理")

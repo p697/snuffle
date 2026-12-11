@@ -115,7 +115,7 @@ struct TodayWidget: Widget {
         }
         .configurationDisplayName("今日")
         .description("选一个数，看全部项目加起来或单个项目，按一下就刷新。")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -144,6 +144,8 @@ struct TodayWidgetView: View {
                 .foregroundStyle(WidgetPalette.ink2)
         } else if family == .systemSmall {
             small
+        } else if family == .systemLarge {
+            large
         } else {
             medium
         }
@@ -173,6 +175,10 @@ struct TodayWidgetView: View {
 
     private var medium: some View {
         TodayMediumFace(entry: entry) { refreshButton }
+    }
+
+    private var large: some View {
+        TodayLargeFace(entry: entry) { refreshButton }
     }
 }
 

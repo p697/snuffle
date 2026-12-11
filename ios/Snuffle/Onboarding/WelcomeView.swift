@@ -8,6 +8,7 @@ struct WelcomeView: View {
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
     @State private var adding = false
     @State private var cat = CatState()
     /// Which rows have rolled up to their number; until then they show a little less.
@@ -22,22 +23,49 @@ struct WelcomeView: View {
     }
 
     /// Room above the panel for the cat's head once it is out.
-    private static let catHeadroom: CGFloat = 104
+    private var catHeadroom: CGFloat { adaptive.isShortHeight ? 72 : 104 }
 
     private var colors: PosterColors { PosterColors(accent: accent, scheme: colorScheme) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding(.top, 10)
-            GeometryReader { geometry in
-                poster(height: geometry.size.height)
+        Group {
+            if adaptive.usesDualPane {
+                HStack(spacing: max(20, adaptive.paneGap)) {
+                    VStack(spacing: 0) {
+                        header
+                            .padding(.top, 16)
+                        GeometryReader { geometry in
+                            poster(height: geometry.size.height)
+                        }
+                        .padding(.top, 28)
+                        .padding(.bottom, 20)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    VStack {
+                        Spacer(minLength: 82)
+                        panel(floatingCard: true)
+                            .frame(maxWidth: 420)
+                        Spacer(minLength: 24)
+                    }
+                    .padding(.trailing, 28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header
+                        .padding(.top, 10)
+                    GeometryReader { geometry in
+                        poster(height: geometry.size.height)
+                    }
+                    .padding(.top, adaptive.isShortHeight ? 14 : 22)
+                    .padding(.bottom, catHeadroom)
+                    panel(floatingCard: false)
+                }
             }
-            .padding(.top, 22)
-            .padding(.bottom, Self.catHeadroom)
-            panel
         }
         .background(colors.fill.ignoresSafeArea())
+        .disableVerticalToolbarIfAvailable()
         .overlay {
             if adding {
                 Rectangle()
@@ -107,10 +135,10 @@ struct WelcomeView: View {
         .accessibilityLabel("示例：新增 48 位用户，收入 300 美元，7 条评论待回复")
     }
 
-    private var panel: some View {
+    private func panel(floatingCard: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("按一下，\n看看今天涨了多少")
-                .font(Typeface.title(30))
+                .font(Typeface.title(adaptive.isShortHeight && !floatingCard ? 26 : 30))
                 .foregroundStyle(Palette.ink)
             Text("你所有产品的新增用户、收入和商店评论，一个按钮全部刷新。")
                 .font(.system(size: 15))
@@ -123,7 +151,7 @@ struct WelcomeView: View {
             }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("startConnecting")
-                .padding(.top, 28)
+                .padding(.top, adaptive.isShortHeight && !floatingCard ? 20 : 28)
             Button {
                 model.feedback.tap()
                 model.update { $0.demoMode = true }
@@ -138,11 +166,12 @@ struct WelcomeView: View {
             .accessibilityIdentifier("tryDemo")
             .padding(.top, 4)
         }
+        .readableWidth(520, active: !floatingCard && adaptive.isRegularWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
-        .padding(.top, 34)
-        .padding(.bottom, 8)
-        .catPanel(cat)
+        .padding(.top, adaptive.isShortHeight && !floatingCard ? 26 : 34)
+        .padding(.bottom, floatingCard ? 20 : 8)
+        .catPanel(cat, compact: adaptive.isShortHeight && !floatingCard, floatingCard: floatingCard)
     }
 
     /// Only its ears show at first; the right one flicks, it comes up for a sniff, and each row rolls up to its number

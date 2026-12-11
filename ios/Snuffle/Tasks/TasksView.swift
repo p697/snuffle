@@ -9,6 +9,7 @@ struct TasksView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.adaptive) private var adaptive
     @State private var paywall = false
     /// Notifications are turned off for Snuffle: tasks only catch up when the app is opened.
     @State private var muted = false
@@ -34,10 +35,12 @@ struct TasksView: View {
                     templates
                 }
                 .padding(16)
+                .readableWidth(640, active: adaptive.isRegularWidth)
             }
             .scrollIndicators(.hidden)
             .background(Palette.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .disableVerticalToolbarIfAvailable()
             .navigationDestination(for: UUID.self) { id in
                 TaskEditView(id: id).toolbar(.hidden, for: .navigationBar).swipesBack()
             }

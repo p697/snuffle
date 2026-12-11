@@ -568,6 +568,12 @@ struct CatPlayLayer: View {
         @Bindable var play = play
         GeometryReader { proxy in
             let origin = proxy.frame(in: .named(CatPlay.space)).origin
+            let rawX = play.button.midX - origin.x
+            let cardMargin: CGFloat = 152
+            let clampedX = proxy.size.width > cardMargin * 2 ? min(max(rawX, cardMargin), proxy.size.width - cardMargin) : proxy.size.width / 2
+            let rawY = CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y
+            let clampedY = max(140, rawY)
+            let pawOffset: CGFloat = rawX < 110 ? 62 : -62
             ZStack(alignment: .topLeading) {
                 Color.clear.allowsHitTesting(false)
                 LaserOverlay(origin: origin)
@@ -584,19 +590,19 @@ struct CatPlayLayer: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
                     // Its foot clear of the cat's ears over the button.
                     .frame(width: 280, height: 240, alignment: .bottom)
-                    .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
+                    .position(x: clampedX, y: clampedY)
                 }
                 if let award = play.award {
                     AwardCard(award: award, project: model.projects.first { $0.id == award.projectId }, open: play.openAward, close: play.dismissAward)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
                         .frame(width: 280, height: 240, alignment: .bottom)
-                        .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
+                        .position(x: clampedX, y: clampedY)
                 }
                 if play.paws {
                     StreakPaws(reduceMotion: reduceMotion, stamp: play.stamped)
                         .transition(.opacity)
-                        // Beside the cat's head on the left of the button.
-                        .position(x: play.button.midX - 62 - origin.x, y: play.button.minY - 14 - origin.y)
+                        // Beside the cat's head on the inward side of the button so paws stay on screen from either rail.
+                        .position(x: rawX + pawOffset, y: play.button.minY - 14 - origin.y)
                         .allowsHitTesting(false)
                 }
             }
