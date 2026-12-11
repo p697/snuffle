@@ -65,7 +65,9 @@ struct ProjectDetailView: View {
                     overview
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, embedded ? adaptive.paneTopPadding : 16)
+            .padding(.bottom, 24)
         }
         .clearsTabBar()
         .background(Palette.paper)
@@ -163,7 +165,7 @@ struct ProjectDetailView: View {
     private var boardChips: some View {
         let shelf = model.shelf(for: current) ?? []
         let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
-        let clipToBounds = adaptive.hasOuterRail
+        let clipToBounds = adaptive.hasHorizontalSafeAreaStrip || embedded
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 FilterChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
@@ -229,65 +231,83 @@ struct ProjectDetailView: View {
     // MARK: Header and numbers
 
     private var header: some View {
-        HStack(spacing: 12) {
-            ProjectBadge(project: current, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(current.name).font(Typeface.title(24))
-                Text(statusLine)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+        Group {
             if embedded {
-                HStack(spacing: 8) {
-                    if pageTab != nil, !model.isLocked(current) {
-                        Button {
-                            askStore.openHome(scope: current.id)
-                        } label: {
-                            HStack(spacing: 5) {
-                                AskIcon(size: 15)
-                                Text("问问").font(.system(size: 13, weight: .bold))
-                            }
+                // Two-row header matching HomeHeader's exact 44pt top button row baseline and full-width status line,
+                // keeping title and subtitle crisp on one line with uniform 44×44 glass circular controls.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 10) {
+                        ProjectBadge(project: current, size: 38)
+                        Text(current.name)
+                            .font(Typeface.title(24))
                             .foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 12)
-                            .frame(height: 36)
-                            .background(Palette.card, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line))
-                        }
-                        .buttonStyle(TactilePressStyle(scale: 0.94))
-                        .accessibilityIdentifier("projectAsk")
-                    }
-                    if let fullWidth {
-                        RoundIconButton(
-                            systemName: fullWidth.wrappedValue ? "rectangle.split.2x1" : "arrow.up.left.and.arrow.down.right",
-                            label: fullWidth.wrappedValue ? String(localized: "恢复双栏") : String(localized: "全宽看板")
-                        ) {
-                            model.feedback.select()
-                            fullWidth.wrappedValue.toggle()
-                        }
-                        .accessibilityIdentifier("projectToggleFullWidth")
-                    }
-                    if !demo {
-                        Menu {
-                            Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = true }
-                                .accessibilityIdentifier("editCard")
-                            if current.posthog != nil {
-                                Button("口径", systemImage: "function") { editingCounting = true }
-                                    .accessibilityIdentifier("editCounting")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                        Spacer(minLength: 6)
+                        HStack(spacing: 8) {
+                            if pageTab != nil, !model.isLocked(current) {
+                                RoundIconButton(label: String(localized: "问问")) {
+                                    askStore.openHome(scope: current.id)
+                                } icon: {
+                                    AskIcon(size: 19)
+                                }
+                                .accessibilityIdentifier("projectAsk")
                             }
-                            Divider()
-                            Button("项目设置", systemImage: "gearshape") { editing = true }
-                                .accessibilityIdentifier("projectSettings")
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.navIcon)
-                                .foregroundStyle(Palette.ink)
-                                .frame(width: 44, height: 44)
-                                .glassBackground(in: Circle())
+                            if let fullWidth {
+                                RoundIconButton(
+                                    systemName: fullWidth.wrappedValue ? "rectangle.split.2x1" : "arrow.up.left.and.arrow.down.right",
+                                    label: fullWidth.wrappedValue ? String(localized: "恢复双栏") : String(localized: "全宽看板")
+                                ) {
+                                    model.feedback.select()
+                                    fullWidth.wrappedValue.toggle()
+                                }
+                                .accessibilityIdentifier("projectToggleFullWidth")
+                            }
+                            if !demo {
+                                Menu {
+                                    Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = true }
+                                        .accessibilityIdentifier("editCard")
+                                    if current.posthog != nil {
+                                        Button("口径", systemImage: "function") { editingCounting = true }
+                                            .accessibilityIdentifier("editCounting")
+                                    }
+                                    Divider()
+                                    Button("项目设置", systemImage: "gearshape") { editing = true }
+                                        .accessibilityIdentifier("projectSettings")
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.navIcon)
+                                        .foregroundStyle(Palette.ink)
+                                        .frame(width: 44, height: 44)
+                                        .glassBackground(in: Circle())
+                                }
+                                .accessibilityLabel("更多")
+                                .accessibilityIdentifier("projectMenu")
+                            }
                         }
-                        .accessibilityLabel("更多")
-                        .accessibilityIdentifier("projectMenu")
+                    }
+                    .frame(minHeight: 44)
+
+                    Text(statusLine)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .padding(.leading, 2)
+                }
+                .padding(.horizontal, 4)
+            } else {
+                HStack(spacing: 12) {
+                    ProjectBadge(project: current, size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(current.name)
+                            .font(Typeface.title(24))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text(statusLine)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink2)
+                            .lineLimit(2)
                     }
                 }
             }

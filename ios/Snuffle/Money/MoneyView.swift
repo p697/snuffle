@@ -64,7 +64,7 @@ struct MoneyView: View {
         NavigationStack {
             Group {
                 if adaptive.usesDualPane, !page.earning.isEmpty {
-                    let leftWidth = min(460, max(380, adaptive.contentWidth * 0.51))
+                    let leftWidth = min(408, max(340, adaptive.contentWidth * 0.50))
                     HStack(spacing: 0) {
                         ScrollView {
                             VStack(spacing: 12) {
@@ -82,7 +82,7 @@ struct MoneyView: View {
                                 breakdown(page)
                             }
                             .padding(.horizontal, 16)
-                            .padding(.top, 8)
+                            .padding(.top, adaptive.paneTopPadding)
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)
@@ -100,7 +100,7 @@ struct MoneyView: View {
                                 orders(page)
                             }
                             .padding(.horizontal, 16)
-                            .padding(.top, 12)
+                            .padding(.top, adaptive.paneTopPadding)
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)
@@ -132,24 +132,16 @@ struct MoneyView: View {
                                 .readableWidth(560, active: adaptive.isRegularWidth)
                             } else {
                                 hero(page)
-                                if adaptive.usesWideSingleColumn, hasBreakdown(page), hasSubscriptions(page) {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        breakdown(page).frame(maxWidth: .infinity, alignment: .topLeading)
-                                        VStack(spacing: 12) { subscriptions(page) }.frame(maxWidth: .infinity, alignment: .topLeading)
-                                    }
-                                    orders(page)
-                                } else {
-                                    orders(page)
-                                    breakdown(page)
-                                    subscriptions(page)
-                                }
+                                orders(page)
+                                breakdown(page)
+                                subscriptions(page)
                             }
                             if page.earning.isEmpty {
                                 subscriptions(page)
                             }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.top, 8)
+                        .padding(.top, adaptive.paneTopPadding)
                         .padding(.bottom, 24)
                     }
                     .scrollIndicators(.hidden)

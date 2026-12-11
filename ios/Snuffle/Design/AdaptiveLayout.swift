@@ -15,7 +15,8 @@ struct AdaptiveMetrics: Equatable, Sendable {
     }
 
     var chrome: Chrome = .bottomBar
-    /// Available content width after subtracting the leading rail or the outer display's vertical rail strip.
+    /// Available content width after subtracting the leading rail (or outer rail) and any horizontal system safe area
+    /// (such as iPhone Duo's trailing clock/signal strip on both outer display and inner landscape).
     var contentWidth: CGFloat = 393
     /// Full scene height (including top/bottom safe areas) used to detect short canvases such as the 678pt outer display.
     var sceneHeight: CGFloat = 852
@@ -25,10 +26,13 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var isPartiallyFolded = false
     /// Measured width of the system's asymmetric side safe area on the outer display; 0 elsewhere.
     var outerRailWidth: CGFloat = 0
+    /// True when the system reserves a vertical side strip (camera/clock/status ring) on either horizontal edge,
+    /// including iPhone Duo's outer display and unfolded inner landscape display.
+    var hasHorizontalSafeAreaStrip = false
 
-    /// True when content has room for a hinge-aligned two-pane workspace (e.g., iPhone Duo inner landscape ~867pt).
-    var usesDualPane: Bool { isRegularWidth && contentWidth >= 720 }
-    /// True when content is a wide single column (e.g., iPhone Duo inner portrait ~585pt) suited to horizontal cards and 2-up grids.
+    /// True when content has room for a hinge-aligned two-pane workspace (e.g., iPhone Duo inner landscape ~787pt).
+    var usesDualPane: Bool { isRegularWidth && contentWidth >= 680 }
+    /// True when content is a wide single column (e.g., iPhone Duo inner portrait ~585pt).
     var usesWideSingleColumn: Bool { isRegularWidth && !usesDualPane && contentWidth >= 500 }
     /// True on shorter displays like iPhone Duo's 678pt outer screen or compact landscape heights.
     var isShortHeight: Bool { sceneHeight < 710 }
@@ -40,6 +44,8 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var usesSideRail: Bool { chrome != .bottomBar }
     /// Spacing between dual panes; widens slightly when partially folded so controls stay clear of the hinge crease.
     var paneGap: CGFloat { isPartiallyFolded ? 24 : 0 }
+    /// Unified top padding for every top-level tab and dual-pane header so left and right panes align to one baseline.
+    var paneTopPadding: CGFloat { isRegularWidth ? 14 : 8 }
 
     /// Leading navigation rail width on regular-width screens.
     static let leadingRailWidth: CGFloat = 84
@@ -67,13 +73,15 @@ struct AdaptiveMetrics: Equatable, Sendable {
 
         // Regular-width canvas (iPhone Duo unfolded inner display, portrait or landscape).
         if horizontalSizeClass == .regular, width >= 600 {
+            let sideInsets = safeAreaInsets.leading + safeAreaInsets.trailing
             return AdaptiveMetrics(
                 chrome: .leadingRail,
-                contentWidth: max(0, width - leadingRailWidth),
+                contentWidth: max(0, width - sideInsets - leadingRailWidth),
                 sceneHeight: height,
                 isRegularWidth: true,
                 isPartiallyFolded: hingePartiallyOpen,
-                outerRailWidth: 0
+                outerRailWidth: 0,
+                hasHorizontalSafeAreaStrip: safeAreaInsets.leading >= 44 || safeAreaInsets.trailing >= 44
             )
         }
 
@@ -97,7 +105,8 @@ struct AdaptiveMetrics: Equatable, Sendable {
                 sceneHeight: height,
                 isRegularWidth: false,
                 isPartiallyFolded: hingePartiallyOpen,
-                outerRailWidth: railWidth
+                outerRailWidth: railWidth,
+                hasHorizontalSafeAreaStrip: true
             )
         }
 
@@ -108,7 +117,8 @@ struct AdaptiveMetrics: Equatable, Sendable {
             sceneHeight: height,
             isRegularWidth: false,
             isPartiallyFolded: hingePartiallyOpen,
-            outerRailWidth: 0
+            outerRailWidth: 0,
+            hasHorizontalSafeAreaStrip: false
         )
     }
 }

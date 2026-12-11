@@ -17,7 +17,7 @@ struct ProjectPicker<Extra: View>: View {
     @Environment(\.adaptive) private var adaptive
 
     var body: some View {
-        let clipToBounds = adaptive.hasOuterRail
+        let clipToBounds = adaptive.hasHorizontalSafeAreaStrip || adaptive.usesDualPane
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
