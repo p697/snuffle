@@ -461,12 +461,17 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
+    // The center can hit a nested traffic button. Target the same header in either layout direction.
+    private func projectHeader(_ app: XCUIApplication) -> XCUICoordinate {
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        return card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+    }
+
     /// A project card's menu opens the share panel for that project and lets the person switch to every project.
     func testShareCardFromProjectMenu() {
         let app = launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         let share = app.buttons["shareCard"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
@@ -482,9 +487,7 @@ final class SnuffleUITests: XCTestCase {
     /// Tapping 存到相册 saves the share card to Photos and shows the saved toast without crashing.
     func testShareCardSavesToPhotos() {
         let app = launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         let share = app.buttons["shareCard"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
@@ -527,9 +530,7 @@ final class SnuffleUITests: XCTestCase {
     private func checkSharePanel(_ language: String) {
         let app = makeApp(["-resetState", "-demo"], language: language)
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         let share = app.buttons["shareCard"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
@@ -1134,10 +1135,7 @@ final class SnuffleUITests: XCTestCase {
     func testDashboardChipsAndAllBoards() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        // Tap the card header rather than the vertical midpoint, where the inline traffic metric buttons sit before refresh.
-        card.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.12)).tap()
+        projectHeader(app).tap()
         let web = app.buttons["boardChip-103"]
         XCTAssertTrue(web.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["boardChip-101"].exists, "the main dashboard comes first")
@@ -1176,10 +1174,7 @@ final class SnuffleUITests: XCTestCase {
     func testScrollToRetentionOnARefreshingDashboard() async throws {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
-        let project = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(project.waitForExistence(timeout: 5))
-        // The header: the middle of the card picks a traffic number.
-        project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        projectHeader(app).tap()
         let board = app.buttons["boardChip-101"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
@@ -1216,10 +1211,7 @@ final class SnuffleUITests: XCTestCase {
     private func checkRetention(_ language: String, average: String?, latest: String?) {
         let app = makeApp(["-resetState", "-sampleWorkspace"], language: language)
         app.launch()
-        let project = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(project.waitForExistence(timeout: 5))
-        // The header: the middle of the card picks a traffic number.
-        project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        projectHeader(app).tap()
         let board = app.buttons["boardChip-101"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
@@ -1257,9 +1249,7 @@ final class SnuffleUITests: XCTestCase {
     func testPinAChartToTheCard() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
+        projectHeader(app).tap()
         let main = app.buttons["boardChip-101"]
         XCTAssertTrue(main.waitForExistence(timeout: 10))
         main.tap()
@@ -1280,12 +1270,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(name.waitForNonExistence(timeout: 5))
 
         app.buttons["返回"].firstMatch.tap()
+        let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "label CONTAINS 'Daily active'"), evaluatedWith: card)
         waitForExpectations(timeout: 10)
         attach(app, name: "pin-card")
 
-        card.tap()
+        projectHeader(app).tap()
         XCTAssertTrue(chart.waitForExistence(timeout: 10))
         chart.tap()
         app.buttons["放到总览"].tap()
@@ -1343,9 +1334,7 @@ final class SnuffleUITests: XCTestCase {
     private func checkHomeCardReorderMenu(language: String, reorder: String, removed: [String]) -> XCUIApplication {
         let app = makeApp(["-resetState", "-sampleWorkspace"], language: language)
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         let action = app.buttons[reorder]
         XCTAssertTrue(action.waitForExistence(timeout: 5))
         for label in removed {
@@ -1362,9 +1351,7 @@ final class SnuffleUITests: XCTestCase {
     func testCardNumbersDragAcrossRows() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
@@ -1389,6 +1376,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "card-editor-two-rows")
 
         app.buttons["saveCard"].tap()
+        let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.label.contains("今日活跃"), card.label)
         attach(app, name: "home-two-rows")
@@ -1402,9 +1390,7 @@ final class SnuffleUITests: XCTestCase {
         app.launch()
         // Read once, so the card knows which surfaces people used and gives them rows.
         refresh(app)
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
@@ -1492,6 +1478,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["countingDone"].tap()
         attach(app, name: "card-editor")
         app.buttons["saveCard"].tap()
+        let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.label.contains("访客 7 日"), card.label)
         XCTAssertTrue(card.label.contains("累计读者"), card.label)
@@ -2974,7 +2961,7 @@ final class SnuffleUITests: XCTestCase {
         add.tap()
         XCTAssertFalse(app.buttons["拍照"].isEnabled)
         XCTAssertFalse(app.buttons["从相册选"].isEnabled)
-        app.buttons["附上图表或数字"].tap()
+        app.buttons["askAttach"].tap()
         let closePicker = app.buttons["askAttachClose"]
         XCTAssertTrue(closePicker.waitForExistence(timeout: 5))
         closePicker.tap()
@@ -3166,9 +3153,7 @@ final class SnuffleUITests: XCTestCase {
     func testAskAboutANumber() {
         let app = launch()
         refresh(app)
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.press(forDuration: 1.2)
+        projectHeader(app).press(forDuration: 1.2)
         let menu = app.buttons["问问这个数"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
@@ -3188,9 +3173,7 @@ final class SnuffleUITests: XCTestCase {
     func testAskFromEveryChart() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
+        projectHeader(app).tap()
         func chip(_ prefix: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachment-\(prefix)")).firstMatch
         }
@@ -3251,9 +3234,7 @@ final class SnuffleUITests: XCTestCase {
     func testAskAboutADashboardChart() {
         let app = makeApp(["-resetState", "-sampleWorkspace", "-askConsented", "-askServer", "http://127.0.0.1:1"])
         app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
+        projectHeader(app).tap()
         let board = app.buttons["boardChip-101"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
