@@ -22,6 +22,7 @@ struct AskTranscript: View {
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(AskFlight.self) private var flight
+    @Environment(\.adaptive) private var adaptive
     @State private var position = ScrollPosition(idType: UUID.self)
     @State private var shownCard: ShownCard?
     @State private var geometry = Geometry()
@@ -130,6 +131,7 @@ struct AskTranscript: View {
                 }
             }
             .scrollTargetLayout()
+            .readableWidth(AdaptiveMetrics.readableMaxWidth, active: adaptive.isRegularWidth)
             .padding(.horizontal, 20)
             .padding(.top, Self.topInset)
             .padding(.bottom, bottomInset)

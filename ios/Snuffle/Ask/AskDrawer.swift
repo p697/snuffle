@@ -74,14 +74,16 @@ struct AskDrawerHost<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(AskDrawer.self) private var drawer
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.adaptive) private var adaptive
 
     var body: some View {
-        let progress = drawer.progress
+        let usesPersistentSidebar = adaptive.usesDualPane
+        let progress = usesPersistentSidebar ? 0 : drawer.progress
         let clamped = min(1, max(0, progress))
         let width = drawer.width
         content
             .overlay {
-                if drawer.mounted {
+                if !usesPersistentSidebar, drawer.mounted {
                     Color.black.opacity(0.28 * clamped)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
@@ -91,10 +93,10 @@ struct AskDrawerHost<Content: View>: View {
                         .accessibilityHidden(true)
                 }
             }
-            .accessibilityHidden(drawer.shown)
+            .accessibilityHidden(!usesPersistentSidebar && drawer.shown)
             .offset(x: width * progress)
             .overlay(alignment: .leading) {
-                if drawer.mounted {
+                if !usesPersistentSidebar, drawer.mounted {
                     EquatableDrawer()
                         .equatable()
                         .frame(width: width)
@@ -103,10 +105,13 @@ struct AskDrawerHost<Content: View>: View {
                         .accessibilityHidden(!drawer.shown)
                 }
             }
-            .gesture(DrawerPan(opens: false, forward: drawer.forward, enabled: drawer.visible,
+            .gesture(DrawerPan(opens: false, forward: drawer.forward, enabled: !usesPersistentSidebar && drawer.visible,
                                began: drawer.hold, moved: drawer.drag, ended: drawer.release))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawer.width = AskDrawer.width(on: $0) }
             .onChange(of: direction, initial: true) { _, direction in drawer.forward = direction == .rightToLeft ? -1 : 1 }
+            .onChange(of: usesPersistentSidebar) { _, persistent in
+                if persistent, drawer.visible { drawer.close() }
+            }
     }
 }
 
@@ -174,11 +179,15 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
 /// Isolates `AskHistoryDrawer` from 120Hz `drawer.progress` updates while the finger drags the drawer.
 private struct EquatableDrawer: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { true }
-    var body: some View { AskHistoryDrawer() }
+    var body: some View { AskHistoryDrawer(sidebarMode: false) }
 }
 
 /// Every conversation on this phone, today's first, found by what was asked or answered; holding one deletes it.
-private struct AskHistoryDrawer: View {
+/// Used both as the slide-out drawer on compact screens and as the persistent collapsible sidebar on iPhone Duo
+/// inner landscape.
+struct AskHistoryDrawer: View {
+    var sidebarMode = false
+    var onNewChat: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
@@ -190,6 +199,21 @@ private struct AskHistoryDrawer: View {
         let found = matches
         let (today, yesterday, earlier) = Self.grouped(found)
         VStack(spacing: 0) {
+            if sidebarMode {
+                HStack(spacing: 8) {
+                    Text("全部对话")
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(Palette.ink)
+                    Spacer(minLength: 4)
+                    if let onNewChat {
+                        RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话"), action: onNewChat)
+                            .accessibilityIdentifier("askSidebarNew")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+            }
             searchField
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -304,18 +328,19 @@ private struct AskHistoryDrawer: View {
     private func section(_ title: String, _ conversations: [AskConversation], offset: Int) -> some View {
         Section {
             ForEach(Array(conversations.enumerated()), id: \.element.id) { index, conversation in
+                let active = sidebarMode && ask.openId == conversation.id
                 Button {
                     model.feedback.tap()
                     searching = false
                     Analytics.askConversationOpened(from: .list)
                     ask.open(conversation.id)
-                    drawer.close()
+                    if !sidebarMode { drawer.close() }
                 } label: {
                     AskHistoryRow(conversation: conversation)
                 }
                 .buttonStyle(TactilePressStyle(scale: 0.98))
                 .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
-                .listRowBackground(Palette.card)
+                .listRowBackground(active ? Palette.track : Palette.card)
                 .listRowSeparatorTint(Palette.line)
                 // A swipe to the left puts the drawer away, so deleting is held.
                 .contextMenu {

@@ -10434,114 +10434,114 @@
         }
       }
     },
-    "4 款小组件" : {
+    "5 款小组件" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 أدوات"
+            "value" : "5 أدوات"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 Widgets"
+            "value" : "5 Widgets"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 विजेट"
+            "value" : "5 विजेट"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widget"
+            "value" : "5 widget"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4種類のウィジェット"
+            "value" : "5種類のウィジェット"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "위젯 4종"
+            "value" : "위젯 5종"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 widgets"
+            "value" : "5 widgets"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 виджета"
+            "value" : "5 виджетов"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "วิดเจ็ต 4 แบบ"
+            "value" : "วิดเจ็ต 5 แบบ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 araç takımı"
+            "value" : "5 araç takımı"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 віджети"
+            "value" : "5 віджетів"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 tiện ích"
+            "value" : "5 tiện ích"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4 款小工具"
+            "value" : "5 款小工具"
           }
         }
       }
@@ -33489,6 +33489,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "免費試用 %lld 天"
+          }
+        }
+      }
+    },
+    "全宽看板" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لوحة بعرض كامل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vollbild-Board"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full-width board"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panel a ancho completo"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panel a ancho completo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableau pleine largeur"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "फ़ुल-विड्थ बोर्ड"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacheca a tutta larghezza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全幅ボード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 너비 보드"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painel em largura total"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painel a toda a largura"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Во всю ширину"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บอร์ดเต็มความกว้าง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam genişlik pano"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На всю ширину"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bảng toàn chiều rộng"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全寬看板"
           }
         }
       }
@@ -70233,6 +70345,118 @@
         }
       }
     },
+    "恢复双栏" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعادة العرض المقسّم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geteilte Ansicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split view"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a dos columnas"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a dos columnas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vue scindée"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दो-कॉलम व्यू"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Torna a due colonne"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2カラムに戻す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분할 보기로 복원"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltar a duas colunas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repor duas colunas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Две колонки"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กลับสู่มุมมองสองคอลัมน์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki sütuna dön"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дві колонки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khôi phục hai cột"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復雙欄"
+          }
+        }
+      }
+    },
     "恢复购买" : {
       "localizations" : {
         "ar" : {
@@ -99164,114 +99388,114 @@
         }
       }
     },
-    "桌面、锁屏各 2 款，免费版没有" : {
+    "桌面 3 款、锁屏 2 款，免费版没有" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 للرئيسية و2 للقفل؛ المجاني: لا شيء"
+            "value" : "3 للرئيسية و2 للقفل؛ المجاني: لا شيء"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 Home-, 2 Sperrbildschirm; nicht gratis"
+            "value" : "3 Home-, 2 Sperrbildschirm; nicht gratis"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 for Home Screen, 2 for Lock Screen; none in Free"
+            "value" : "3 for Home Screen, 2 for Lock Screen; none in Free"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 de inicio, 2 de bloqueo; Gratis: ninguno"
+            "value" : "3 de inicio, 2 de bloqueo; Gratis: ninguno"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 de inicio, 2 de bloqueo; Gratis: ninguno"
+            "value" : "3 de inicio, 2 de bloqueo; Gratis: ninguno"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 accueil, 2 verrouillage ; Gratuit : aucun"
+            "value" : "3 accueil, 2 verrouillage ; Gratuit : aucun"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "होम 2, लॉक स्क्रीन 2; फ़्री में नहीं"
+            "value" : "होम 3, लॉक स्क्रीन 2; फ़्री में नहीं"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 per Home, 2 per blocco; Gratis: nessuno"
+            "value" : "3 per Home, 2 per blocco; Gratis: nessuno"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ホーム画面用2種・ロック画面用2種。無料版にはなし"
+            "value" : "ホーム画面用3種・ロック画面用2種。無料版にはなし"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "홈 화면 2종, 잠금 화면 2종. 무료 버전 미포함"
+            "value" : "홈 화면 3종, 잠금 화면 2종. 무료 버전 미포함"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 Início, 2 Bloqueio; Grátis: nenhum"
+            "value" : "3 Início, 2 Bloqueio; Grátis: nenhum"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 principal, 2 bloqueado; Gratuito: nenhum"
+            "value" : "3 principal, 2 bloqueado; Gratuito: nenhum"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 «Домой», 2 блокировки; Бесплатно: нет"
+            "value" : "3 «Домой», 2 блокировки; Бесплатно: нет"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "หน้าจอโฮม 2 แบบ หน้าจอล็อค 2 แบบ เวอร์ชันฟรีไม่มี"
+            "value" : "หน้าจอโฮม 3 แบบ หน้าจอล็อค 2 แบบ เวอร์ชันฟรีไม่มี"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ana Ekran 2, Kilit Ekranı 2; Ücretsiz: yok"
+            "value" : "Ana Ekran 3, Kilit Ekranı 2; Ücretsiz: yok"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2 «Початок», 2 блокування; Безкоштовно: немає"
+            "value" : "3 «Початок», 2 блокування; Безкоштовно: немає"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Màn hình chính 2, khóa 2; Miễn phí: không"
+            "value" : "Màn hình chính 3, khóa 2; Miễn phí: không"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "主畫面、鎖定畫面各 2 款，免費版沒有"
+            "value" : "主畫面 3 款、鎖定畫面 2 款，免費版沒有"
           }
         }
       }

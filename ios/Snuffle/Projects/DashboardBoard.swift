@@ -11,6 +11,9 @@ struct DashboardBoard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var opened: InsightTile?
+    @State private var boardWidth: CGFloat = 393
+
+    private var isWideBoard: Bool { boardWidth >= 660 }
 
     /// Dashboards with more charts than this open in 速览.
     static let skimFrom = 20
@@ -35,6 +38,9 @@ struct DashboardBoard: View {
                 chartList
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(boardWidth - width) > 1 { boardWidth = width }
+        }
         .sheet(item: $opened) { tile in
             TileSheet(project: project, tile: tile, name: run.name(of: tile), run: run)
         }
@@ -42,46 +48,63 @@ struct DashboardBoard: View {
 
     // MARK: 图表
 
-    /// The tiles with runs of single numbers grouped three to a row and text cards as headings.
+    /// The tiles with runs of single numbers grouped (4 per row on wide inner canvases, 3 on compact),
+    /// runs of charts grouped into 2-column grids when wide, and text cards as headings.
     private enum Item: Identifiable {
-        case tile(InsightTile)
+        case charts([InsightTile])
         case numbers([InsightTile])
         case heading(Int, String)
 
         var id: Int {
             switch self {
-            case .tile(let tile): tile.id
+            case .charts(let tiles): tiles[0].id
             case .numbers(let tiles): tiles[0].id
             case .heading(let id, _): id
             }
         }
     }
 
+    private var numberColumns: Int { isWideBoard ? 4 : 3 }
+
     private var items: [Item] {
         var items: [Item] = []
         var numbers: [InsightTile] = []
-        func flush() {
-            for start in stride(from: 0, to: numbers.count, by: 3) { items.append(.numbers(Array(numbers[start..<min(start + 3, numbers.count)]))) }
+        var charts: [InsightTile] = []
+        let perRow = numberColumns
+        func flushNumbers() {
+            for start in stride(from: 0, to: numbers.count, by: perRow) {
+                items.append(.numbers(Array(numbers[start..<min(start + perRow, numbers.count)])))
+            }
             numbers = []
+        }
+        func flushCharts() {
+            guard !charts.isEmpty else { return }
+            items.append(.charts(charts))
+            charts = []
         }
         for tile in run.tiles {
             if tile.display == "BoldNumber", tile.canDraw {
+                flushCharts()
                 numbers.append(tile)
                 continue
             }
-            flush()
+            flushNumbers()
             if tile.kind != .text {
-                items.append(.tile(tile))
+                charts.append(tile)
             } else if let heading = Self.heading(tile.text) {
+                flushCharts()
                 items.append(.heading(tile.id, heading))
             }
         }
-        flush()
+        flushNumbers()
+        flushCharts()
         return items
     }
 
     private var chartList: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
+        let perRow = numberColumns
+        let chartCols = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: isWideBoard ? 2 : 1)
+        return LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
                 switch item {
                 case .heading(_, let text):
@@ -93,11 +116,14 @@ struct DashboardBoard: View {
                                 .contextMenu { tileMenu(tile) }
                                 .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
                         }
-                        // Keep each number a third wide in a short last row.
-                        ForEach(tiles.count..<3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
+                        ForEach(tiles.count..<perRow, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
                     }
-                case .tile(let tile):
-                    chart(tile)
+                case .charts(let tiles):
+                    LazyVGrid(columns: chartCols, spacing: 12) {
+                        ForEach(tiles) { tile in
+                            chart(tile)
+                        }
+                    }
                 }
             }
         }

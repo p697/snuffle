@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.adaptive) private var adaptive
     @State private var paywall = false
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
@@ -87,9 +88,11 @@ struct SettingsView: View {
 
                 links.padding(.top, 28).padding(.bottom, 8)
             }
+            .readableWidth(600, active: adaptive.isRegularWidth)
             .padding(16)
         }
         .background(Palette.paper.ignoresSafeArea())
+        .disableVerticalToolbarIfAvailable()
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
         .askPanel(isPresented: $askShown)
         .task {

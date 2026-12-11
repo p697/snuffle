@@ -13,6 +13,7 @@ struct ShareSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.adaptive) private var adaptive
     @AppStorage(Keys.background) private var background = ShareBackground.accent
     @AppStorage(Keys.masked) private var masked = false
     @AppStorage(Keys.style) private var lastStyle = ShareStyle.big
@@ -46,14 +47,21 @@ struct ShareSheet: View {
                     .accessibilityIdentifier("shareClose")
             }
             .padding(.horizontal, 16)
-            if request.moment.isNumbers { choices }
+            if request.moment.isNumbers {
+                choices.readableWidth(540, active: adaptive.isRegularWidth)
+            }
             cards
-            options.padding(.horizontal, 20)
-            actions.padding(.horizontal, 20)
+            options
+                .padding(.horizontal, 20)
+                .readableWidth(540, active: adaptive.isRegularWidth)
+            actions
+                .padding(.horizontal, 20)
+                .readableWidth(540, active: adaptive.isRegularWidth)
         }
-        .padding(.top, 12)
+        .padding(.top, adaptive.isShortHeight ? 8 : 12)
         .padding(.bottom, 8)
         .background(Palette.paper.ignoresSafeArea())
+        .disableVerticalToolbarIfAvailable()
         .overlay(alignment: .bottom) { toast }
         .alert("无法保存照片", isPresented: $permissionDenied) {
             Button("设置") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -149,7 +157,7 @@ struct ShareSheet: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .frame(minHeight: 300)
+        .frame(minHeight: adaptive.isShortHeight ? 220 : 300)
         .overlay(alignment: .bottom) { if styles.count > 1 { dots.offset(y: 16) } }
         .padding(.bottom, styles.count > 1 ? 14 : 0)
     }

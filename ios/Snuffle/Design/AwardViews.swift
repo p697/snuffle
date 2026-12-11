@@ -118,6 +118,7 @@ struct AwardCertificate: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
     @Environment(AppModel.self) private var model
     @Environment(CatDirector.self) private var director: CatDirector?
     @State private var shown = false
@@ -143,12 +144,12 @@ struct AwardCertificate: View {
             accent.ignoresSafeArea()
             Confetti(shown: shown || reduceMotion)
             VStack(spacing: 0) {
-                Spacer(minLength: 24)
+                Spacer(minLength: adaptive.isShortHeight ? 12 : 24)
                 certificate(text)
-                    .padding(.top, Self.catWidth * 0.72)
+                    .padding(.top, Self.catWidth * (adaptive.isShortHeight ? 0.6 : 0.72))
                     .scaleEffect(shown || reduceMotion ? 1 : 0.86)
                     .opacity(shown || reduceMotion ? 1 : 0)
-                Spacer(minLength: 24)
+                Spacer(minLength: adaptive.isShortHeight ? 12 : 24)
                 HStack(spacing: 10) {
                     Button { share = ShareRequest(moment: .award(award), entry: .milestone) } label: {
                         Label("晒一晒", systemImage: "square.and.arrow.up")
@@ -160,9 +161,11 @@ struct AwardCertificate: View {
                         .accessibilityIdentifier("awardTake")
                 }
             }
+            .readableWidth(520, active: adaptive.isRegularWidth)
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
         }
+        .disableVerticalToolbarIfAvailable()
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("awardCertificate")

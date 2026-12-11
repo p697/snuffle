@@ -14,8 +14,10 @@ struct ProjectPicker<Extra: View>: View {
     @ViewBuilder var extra: (Project) -> Extra
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
 
     var body: some View {
+        let clipToBounds = adaptive.hasOuterRail
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
@@ -42,10 +44,11 @@ struct ProjectPicker<Extra: View>: View {
                         .id(Optional(project.id))
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, clipToBounds ? 2 : 16)
             }
             .scrollIndicators(.hidden)
-            .padding(.horizontal, -16)
+            .padding(.horizontal, clipToBounds ? 0 : -16)
+            .clipped()
             // The picked chip may sit past the edge, as when a project is picked from 全部.
             .onChange(of: picked) { _, id in
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.28)) {

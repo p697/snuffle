@@ -140,6 +140,7 @@ extension View {
     func sheetPage() -> some View {
         background(Palette.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .disableVerticalToolbarIfAvailable()
             .swipesBack()
     }
 }

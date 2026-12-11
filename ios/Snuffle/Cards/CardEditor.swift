@@ -8,6 +8,7 @@ import SwiftUI
 struct CardEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.adaptive) private var adaptive
     private let original: Project
     /// The whole project: the counting, its surfaces and a source connected from the library change more than the card.
     @State private var draft: Project
@@ -66,8 +67,10 @@ struct CardEditor: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             .padding(16)
+            .readableWidth(640, active: adaptive.isRegularWidth)
         }
         .background(Palette.paper.ignoresSafeArea())
+        .disableVerticalToolbarIfAvailable()
         .task(id: MeasureKey(counting: draft.metrics.inEffect, metrics: wanted)) { await measure() }
         .sheet(item: $editing.picking) { slot in
             CardMetricPicker(project: $draft, measured: $measured, slot: slot, layout: editing.layout) { pick in

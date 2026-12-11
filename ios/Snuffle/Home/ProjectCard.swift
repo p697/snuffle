@@ -15,6 +15,10 @@ struct ProjectCard: View {
     /// Set by the card editor: every number and surface row becomes a button that opens its sheet, and a number can be
     /// dragged onto another.
     var editing: CardEditing?
+    /// Horizontal wide layout for inner-display portrait (~585pt): hero + surfaces on the left, traffic curve on the right.
+    var wideLayout = false
+    /// Highlighted as the active project in dual-pane Master-Detail on iPhone Duo inner landscape.
+    var selected = false
 
     var body: some View {
         let isPreview = preview != nil || previewLoading || editing != nil
@@ -22,6 +26,8 @@ struct ProjectCard: View {
         let fade = model.replayingOverview ? model.replayFade : model.markFade
         CardContent(
             project: project, editing: editing, isPreview: isPreview,
+            wideLayout: wideLayout && editing == nil,
+            selected: selected,
             snapshot: preview ?? model.snapshot(project.id),
             loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
             change: change,
@@ -50,6 +56,8 @@ private struct CardContent: View, Equatable {
     let project: Project
     let editing: CardEditing?
     let isPreview: Bool
+    let wideLayout: Bool
+    let selected: Bool
     let snapshot: ProjectSnapshot?
     let loading: Bool
     let change: SnapshotChange?
@@ -70,6 +78,8 @@ private struct CardContent: View, Equatable {
         if lhs.editing != nil || rhs.editing != nil { return false }
         return lhs.project == rhs.project
             && lhs.isPreview == rhs.isPreview
+            && lhs.wideLayout == rhs.wideLayout
+            && lhs.selected == rhs.selected
             && lhs.snapshot == rhs.snapshot
             && lhs.loading == rhs.loading
             && lhs.change == rhs.change
@@ -113,33 +123,68 @@ private struct CardContent: View, Equatable {
         let whySuggestions = layout.metrics.compactMap { whysByMetric[$0] }
         VStack(alignment: .leading, spacing: 12) {
             header
-            heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
-            if showsTraffic {
-                TrafficCurveSection(
-                    project: project,
-                    traffic: effectiveTraffic,
-                    month: trafficMonth,
-                    monthLoading: trafficMonthLoading,
-                    monthError: trafficMonthError,
-                    selectedSurface: selectedSurface,
-                    metric: $trafficMetric,
-                    range: $trafficRange,
-                    canSeeMonth: canSeeMonth,
-                    compactHeight: !rows.isEmpty,
-                    stale: staleMark(.activeToday, size: 11),
-                    mark: mark,
-                    fading: fading,
-                    isEditing: editing != nil,
-                    isPreview: isPreview,
-                    onSelectRange: selectTrafficRange,
-                    onClearSurface: { selectedSurfaceId = nil },
-                    onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
-                )
-            }
-            if !rows.isEmpty {
-                // The curve's axis already closes it off; a rule would only add a line.
-                if !showsTraffic { Rectangle().fill(Palette.line).frame(height: 1) }
-                surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
+            if wideLayout, showsTraffic {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
+                        if !rows.isEmpty {
+                            Rectangle().fill(Palette.line).frame(height: 1)
+                            surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Rectangle().fill(Palette.line).frame(width: 1)
+                    TrafficCurveSection(
+                        project: project,
+                        traffic: effectiveTraffic,
+                        month: trafficMonth,
+                        monthLoading: trafficMonthLoading,
+                        monthError: trafficMonthError,
+                        selectedSurface: selectedSurface,
+                        metric: $trafficMetric,
+                        range: $trafficRange,
+                        canSeeMonth: canSeeMonth,
+                        compactHeight: false,
+                        stale: staleMark(.activeToday, size: 11),
+                        mark: mark,
+                        fading: fading,
+                        isEditing: editing != nil,
+                        isPreview: isPreview,
+                        onSelectRange: selectTrafficRange,
+                        onClearSurface: { selectedSurfaceId = nil },
+                        onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
+                if showsTraffic {
+                    TrafficCurveSection(
+                        project: project,
+                        traffic: effectiveTraffic,
+                        month: trafficMonth,
+                        monthLoading: trafficMonthLoading,
+                        monthError: trafficMonthError,
+                        selectedSurface: selectedSurface,
+                        metric: $trafficMetric,
+                        range: $trafficRange,
+                        canSeeMonth: canSeeMonth,
+                        compactHeight: !rows.isEmpty,
+                        stale: staleMark(.activeToday, size: 11),
+                        mark: mark,
+                        fading: fading,
+                        isEditing: editing != nil,
+                        isPreview: isPreview,
+                        onSelectRange: selectTrafficRange,
+                        onClearSurface: { selectedSurfaceId = nil },
+                        onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
+                    )
+                }
+                if !rows.isEmpty {
+                    // The curve's axis already closes it off; a rule would only add a line.
+                    if !showsTraffic { Rectangle().fill(Palette.line).frame(height: 1) }
+                    surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
+                }
             }
             if let editing, let hidden = hiddenLine {
                 Button { editing.counting = true } label: {
@@ -163,6 +208,13 @@ private struct CardContent: View, Equatable {
         .padding(.top, 14)
         .padding(.bottom, 16)
         .refreshLift(loading ? .loading : .rest, cornerRadius: 24)
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Palette.ink, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay {
             if locked { LockedOverlay() }
         }

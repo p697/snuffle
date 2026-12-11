@@ -147,27 +147,38 @@ struct CatPaws: View {
 
 /// A paper panel rising from the bottom of a poster, with the cat peeking over its top trailing corner: the welcome
 /// screen and the paywall, which play their own cat while the one at home ducks (`CatDirector.panels`). The cat sits
-/// behind the panel, so only what rises above its edge shows; leave it about 80 pt of headroom.
+/// behind the panel, so only what rises above its edge shows; leave it about 80 pt of headroom (or ~56 pt on short
+/// displays such as iPhone Duo's outer screen).
 private struct CatPanel: ViewModifier {
     var cat: CatState
-    /// A face about 94 pt wide, 70 pt above the edge.
-    private static let width: CGFloat = 112
+    var compact: Bool = false
+    /// When true, renders as a floating elevated card (used in iPhone Duo inner landscape split layout).
+    var floatingCard: Bool = false
+
+    private var width: CGFloat { compact ? 86 : 112 }
 
     func body(content: Content) -> some View {
+        let headWidth = width
         content
             .background(alignment: .topTrailing) {
                 ZStack(alignment: .topTrailing) {
-                    PeekingCat(state: cat, width: Self.width, touchable: true)
-                        .padding(.trailing, 20)
-                    UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
-                        .fill(Palette.paper)
-                        .ignoresSafeArea(edges: .bottom)
+                    PeekingCat(state: cat, width: headWidth, touchable: true)
+                        .padding(.trailing, floatingCard ? 24 : 20)
+                    if floatingCard {
+                        RoundedRectangle(cornerRadius: 32, style: .continuous)
+                            .fill(Palette.paper)
+                            .shadow(color: Palette.shadow.opacity(0.18), radius: 24, y: 12)
+                    } else {
+                        UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
+                            .fill(Palette.paper)
+                            .ignoresSafeArea(edges: [.bottom, .horizontal])
+                    }
                 }
             }
             .overlay(alignment: .topTrailing) {
-                CatPaws(out: cat.out, width: Self.width)
-                    .offset(y: -Self.width * CatPaws.flatDrop)
-                    .padding(.trailing, 20)
+                CatPaws(out: cat.out, width: headWidth)
+                    .offset(y: -headWidth * CatPaws.flatDrop)
+                    .padding(.trailing, floatingCard ? 24 : 20)
             }
     }
 }
@@ -180,7 +191,9 @@ extension CatPaws {
 }
 
 extension View {
-    func catPanel(_ cat: CatState) -> some View { modifier(CatPanel(cat: cat)) }
+    func catPanel(_ cat: CatState, compact: Bool = false, floatingCard: Bool = false) -> some View {
+        modifier(CatPanel(cat: cat, compact: compact, floatingCard: floatingCard))
+    }
 }
 
 /// How a jump moves the head, on top of its state's own pose.

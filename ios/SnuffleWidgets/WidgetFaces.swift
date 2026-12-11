@@ -273,6 +273,103 @@ struct TodayMediumFace<Refresh: View>: View {
     }
 }
 
+/// systemLarge: built for spacious canvases like iPhone Duo's unfolded home screen — combined hero total,
+/// up to five projects with primary & secondary metrics, peeking cat, and one-tap refresh.
+struct TodayLargeFace<Refresh: View>: View {
+    var entry: TodayEntry
+    @ViewBuilder var refresh: Refresh
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.heading)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.ink2)
+                        .lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(entry.totalText(entry.primary) ?? "–")
+                            .font(.system(size: 52, weight: .heavy).width(.compressed))
+                            .foregroundStyle(WidgetPalette.ink)
+                            .minimumScaleFactor(0.55)
+                            .lineLimit(1)
+                            .contentTransition(.numericText())
+                        if let secondary = entry.secondary, let text = entry.totalText(secondary) {
+                            Text(verbatim: "\(secondary.title) \(text)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.ink2)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                Spacer(minLength: 8)
+                WidgetCat(entry: entry, width: 46)
+                    .offset(y: -8)
+            }
+
+            Rectangle()
+                .fill(WidgetPalette.ink.opacity(0.1))
+                .frame(height: 1)
+
+            VStack(spacing: 10) {
+                ForEach(entry.rows.prefix(5)) { row in
+                    HStack(spacing: 10) {
+                        if let icon = row.icon {
+                            Image(uiImage: icon)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 24, height: 24)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        } else {
+                            Text(row.monogram)
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(row.tint == .ink ? WidgetPalette.card : .white)
+                                .frame(width: 24, height: 24)
+                                .background(WidgetPalette.tint(row.tint), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        Text(row.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(WidgetPalette.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        if row.failed {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(WidgetPalette.bad)
+                        }
+                        if let secondary = entry.secondary, let value = row.values[secondary] {
+                            Text(secondary.format(value, revenueCurrency: row.currency))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.ink2)
+                                .lineLimit(1)
+                        }
+                        Text(row.values[entry.primary].map { entry.primary.format($0, revenueCurrency: row.currency) } ?? "–")
+                            .font(.system(size: 26, weight: .heavy).width(.compressed))
+                            .foregroundStyle(WidgetPalette.ink)
+                            .lineLimit(1)
+                            .contentTransition(.numericText())
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(alignment: .center) {
+                Text(WidgetText.ago(entry.lastRefresh, now: entry.date))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(WidgetPalette.ink2)
+                Spacer()
+                HStack(spacing: 8) {
+                    Text("刷新")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(WidgetPalette.ink)
+                    refresh
+                }
+            }
+        }
+    }
+}
+
 /// accessoryRectangular: three lines on the lock screen.
 struct LockRectangularFace: View {
     var entry: TodayEntry

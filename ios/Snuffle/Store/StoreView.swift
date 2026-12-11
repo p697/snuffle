@@ -9,6 +9,7 @@ struct StoreView: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.pageShown) private var shown
     @Environment(\.accent) private var accent
+    @Environment(\.adaptive) private var adaptive
     /// The project picked above; nil is 全部.
     @State private var picked: UUID?
     @State private var filter = Filter.toAnswer
@@ -43,56 +44,140 @@ struct StoreView: View {
         }
         NavigationStack {
             ScrollViewReader { scroller in
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
-                            if let focused, hasRegions(focused) { regionButton }
-                        }
-                        .id(Self.top)
-                        if storeProjects.isEmpty {
-                            StoreEmptyView(
-                                projects: model.projects,
-                                target: EmptyTabTarget.resolve(picked: emptyTarget, recent: model.recentProjectId, in: model.projects),
-                                pick: { emptyTarget = $0 },
-                                connect: connectStore
-                            )
-                        } else {
-                            if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
-                            if let focused {
-                                ListingPair(project: focused, region: region, stars: $stars)
-                                StoreTiles(project: focused)
-                                lowReviews(focused)
-                            } else {
-                                StoreOverview(projects: storeProjects) { pick($0.id) }
-                            }
-                            reviewControls(answers: answers, toAnswer: toAnswer)
-                            if reviews.isEmpty { empty(answers: answers) }
-                            ForEach(reviews) { review in
-                                let project = projectsByID[review.projectId]
-                                ReviewCard(review: review, project: project, showsProject: focused == nil) {
-                                    if review.canReply {
-                                        replying = review
-                                    } else if let project, !model.settings.demoMode {
-                                        sheets.openSignIn(to: .appStore, of: project)
+                Group {
+                    if adaptive.usesDualPane, !storeProjects.isEmpty {
+                        let leftWidth = min(396, max(340, adaptive.contentWidth * 0.45))
+                        HStack(spacing: 0) {
+                            ScrollView {
+                                VStack(spacing: 12) {
+                                    ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
+                                        if let focused, hasRegions(focused) { regionButton }
                                     }
+                                    if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
+                                    if let focused {
+                                        ListingPair(project: focused, region: region, stars: $stars)
+                                        StoreTiles(project: focused)
+                                        lowReviews(focused)
+                                    } else {
+                                        StoreOverview(projects: storeProjects) { pick($0.id) }
+                                    }
+                                    reviewControls(answers: answers, toAnswer: toAnswer)
                                 }
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                                .padding(.bottom, 24)
                             }
-                            if let focused, offersKey(for: focused) { keyRow(focused) }
+                            .scrollIndicators(.hidden)
+                            .refreshable {
+                                await model.refreshAll()
+                                await model.listingsLanded()
+                            }
+                            .frame(width: leftWidth)
+
+                            Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
+                            if adaptive.paneGap > 0 {
+                                Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
+                            }
+
+                            ScrollView {
+                                LazyVStack(spacing: 12) {
+                                    Color.clear.frame(height: 1).id(Self.top)
+                                    if reviews.isEmpty { empty(answers: answers) }
+                                    ForEach(reviews) { review in
+                                        let project = projectsByID[review.projectId]
+                                        ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                            if review.canReply {
+                                                replying = review
+                                            } else if let project, !model.settings.demoMode {
+                                                sheets.openSignIn(to: .appStore, of: project)
+                                            }
+                                        }
+                                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                    }
+                                    if let focused, offersKey(for: focused) { keyRow(focused) }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 10)
+                                .padding(.bottom, 24)
+                            }
+                            .scrollIndicators(.hidden)
+                            .refreshable {
+                                await model.refreshAll()
+                                await model.listingsLanded()
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .background(Palette.paper)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
+                                    if let focused, hasRegions(focused) { regionButton }
+                                }
+                                .id(Self.top)
+                                if storeProjects.isEmpty {
+                                    StoreEmptyView(
+                                        projects: model.projects,
+                                        target: EmptyTabTarget.resolve(picked: emptyTarget, recent: model.recentProjectId, in: model.projects),
+                                        pick: { emptyTarget = $0 },
+                                        connect: connectStore
+                                    )
+                                    .readableWidth(560, active: adaptive.isRegularWidth)
+                                } else {
+                                    if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
+                                    if let focused {
+                                        ListingPair(project: focused, region: region, stars: $stars)
+                                        StoreTiles(project: focused)
+                                        lowReviews(focused)
+                                    } else {
+                                        StoreOverview(projects: storeProjects) { pick($0.id) }
+                                    }
+                                    reviewControls(answers: answers, toAnswer: toAnswer)
+                                    if reviews.isEmpty { empty(answers: answers) }
+                                    if adaptive.usesWideSingleColumn, reviews.count >= 2 {
+                                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
+                                            ForEach(reviews) { review in
+                                                let project = projectsByID[review.projectId]
+                                                ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                                    if review.canReply {
+                                                        replying = review
+                                                    } else if let project, !model.settings.demoMode {
+                                                        sheets.openSignIn(to: .appStore, of: project)
+                                                    }
+                                                }
+                                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                            }
+                                        }
+                                    } else {
+                                        ForEach(reviews) { review in
+                                            let project = projectsByID[review.projectId]
+                                            ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                                if review.canReply {
+                                                    replying = review
+                                                } else if let project, !model.settings.demoMode {
+                                                    sheets.openSignIn(to: .appStore, of: project)
+                                                }
+                                            }
+                                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                        }
+                                    }
+                                    if let focused, offersKey(for: focused) { keyRow(focused) }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 24)
+                        }
+                        .scrollIndicators(.hidden)
+                        .clearsTabBar()
+                        .background(Palette.paper)
+                        .refreshable {
+                            await model.refreshAll()
+                            await model.listingsLanded()
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
                 }
-                .scrollIndicators(.hidden)
-                .clearsTabBar()
-                .background(Palette.paper)
                 .toolbar(.hidden, for: .navigationBar)
-                .refreshable {
-                    await model.refreshAll()
-                    await model.listingsLanded()
-                }
                 // From 待你处理: the reviews waiting for a reply, every project's or one's, from the top.
                 .onChange(of: shown ? sheets.reviewsToAnswer : nil, initial: true) { _, request in
                     guard let request else { return }

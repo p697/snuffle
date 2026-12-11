@@ -30,14 +30,43 @@ struct AppOpenTracker {
 
 /// Mount each tab on its first visit, then keep its scroll position and navigation while it is hidden.
 struct RootView: View {
+    /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
+    /// the entries demo mode leaves unlocked.
+    static var launchPaywall: PaywallReason? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "paywall").flatMap(PaywallReason.init(rawValue:))
+        #else
+        nil
+        #endif
+    }
+
+    /// Debug builds launched with `-tab money` open on that tab, and with `-refreshAfterLaunch` press the refresh
+    /// button two seconds in: `marketing/app-store/capture.sh` uses both to take the App Store screenshots.
+    static var launchTab: Tab {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "tab").flatMap(Tab.init(rawValue:)) ?? .today
+        #else
+        .today
+        #endif
+    }
+
+    var body: some View {
+        AdaptiveLayoutHost {
+            RootContent()
+        }
+    }
+}
+
+private struct RootContent: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab = Self.launchTab
-    @State private var visitedTabs: Set<Tab> = [Self.launchTab]
-    @State private var sheets = RootSheets(paywall: Self.launchPaywall)
+    @Environment(\.adaptive) private var adaptive
+    @State private var tab = RootView.launchTab
+    @State private var visitedTabs: Set<Tab> = [RootView.launchTab]
+    @State private var sheets = RootSheets(paywall: RootView.launchPaywall)
     /// Start at the standard bar height so frame 1 avoids a scroll-margin jump; `.onGeometryChange` refines it.
     @State private var barHeight: CGFloat = 86
     /// The keyboard is up (`tabs`).
@@ -62,26 +91,6 @@ struct RootView: View {
     @State private var openTracker = AppOpenTracker()
     /// Every conversation, pulled out from the left of 问问's home over the tabs.
     @State private var drawer = AskDrawer()
-
-    /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
-    /// the entries demo mode leaves unlocked.
-    private static var launchPaywall: PaywallReason? {
-        #if DEBUG
-        UserDefaults.standard.string(forKey: "paywall").flatMap(PaywallReason.init(rawValue:))
-        #else
-        nil
-        #endif
-    }
-
-    /// Debug builds launched with `-tab money` open on that tab, and with `-refreshAfterLaunch` press the refresh
-    /// button two seconds in: `marketing/app-store/capture.sh` uses both to take the App Store screenshots.
-    private static var launchTab: Tab {
-        #if DEBUG
-        UserDefaults.standard.string(forKey: "tab").flatMap(Tab.init(rawValue:)) ?? .today
-        #else
-        .today
-        #endif
-    }
 
     var body: some View {
         Group {
@@ -176,33 +185,73 @@ struct RootView: View {
     }
 
     private var pages: some View {
-        ZStack(alignment: .bottom) {
-            ZStack {
-                page(.today) { HomeView() }
-                page(.money) { MoneyView() }
-                page(.store) { StoreView() }
-                page(.ask) { AskView() }
-            }
-            .environment(\.tabBarClearance, barHeight)
-            .environment(\.keyboardShown, typing)
-            // The bar stays down while the keyboard is up or global search is open, so the search results and input
-            // get the full screen. Pinned to the screen's foot, it leaves downward from where it was rather than from
-            // above the keys, and so does the cat on its button.
-            Group { if !typing && !(tab == .today && sheets.homeSearching) {
-                TabBar(tab: $tab)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if abs(barHeight - height) > 0.5 { barHeight = height }
+        let hideCompactChrome = typing || (tab == .today && sheets.homeSearching)
+        let effectiveClearance: CGFloat = adaptive.chrome == .bottomBar ? barHeight : 0
+        return Group {
+            switch adaptive.chrome {
+            case .leadingRail:
+                HStack(spacing: 0) {
+                    LeadingNavRail(tab: $tab)
+                    ZStack(alignment: .bottom) {
+                        tabStack(clearance: 0)
+                        FloatingOverlays(
+                            tab: $tab,
+                            barHeight: 0,
+                            landed: $landed,
+                            screenshot: $screenshot
+                        )
                     }
-                    .transition(.move(edge: .bottom))
-                FloatingOverlays(
-                    tab: $tab,
-                    barHeight: barHeight,
-                    landed: $landed,
-                    screenshot: $screenshot
-                )
-            } }
-            .animation(.easeOut(duration: 0.22), value: typing || (tab == .today && sheets.homeSearching))
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case .outerRail(let edge):
+                ZStack(alignment: .bottom) {
+                    tabStack(clearance: 0)
+                    if !hideCompactChrome {
+                        FloatingOverlays(
+                            tab: $tab,
+                            barHeight: 0,
+                            landed: $landed,
+                            screenshot: $screenshot
+                        )
+                    }
+                }
+                .overlay {
+                    if !hideCompactChrome {
+                        OuterSideRail(tab: $tab, edge: edge, width: adaptive.outerRailWidth)
+                            .frame(
+                                maxWidth: .infinity,
+                                maxHeight: .infinity,
+                                alignment: edge == .trailing ? .bottomTrailing : .bottomLeading
+                            )
+                            .ignoresSafeArea(edges: [edge == .trailing ? .trailing : .leading, .bottom])
+                            .transition(.move(edge: edge == .trailing ? .trailing : .leading).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.22), value: hideCompactChrome)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+            case .bottomBar:
+                ZStack(alignment: .bottom) {
+                    tabStack(clearance: effectiveClearance)
+                    // The bar stays down while the keyboard is up or global search is open, so the search results and input
+                    // get the full screen. Pinned to the screen's foot, it leaves downward from where it was rather than from
+                    // above the keys, and so does the cat on its button.
+                    Group { if !hideCompactChrome {
+                        TabBar(tab: $tab)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                if abs(barHeight - height) > 0.5 { barHeight = height }
+                            }
+                            .transition(.move(edge: .bottom))
+                        FloatingOverlays(
+                            tab: $tab,
+                            barHeight: barHeight,
+                            landed: $landed,
+                            screenshot: $screenshot
+                        )
+                    } }
+                    .animation(.easeOut(duration: 0.22), value: hideCompactChrome)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
@@ -222,10 +271,10 @@ struct RootView: View {
                 model.reviews.touched()
             }
         }
-        // Over everything, for the cat in the air between two seats.
-        .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
+        // Over everything (including side rails), for the cat in the air between two seats.
+        .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0).ignoresSafeArea() }
         // Over that, the cat at play: the dot it chases and what it brought.
-        .overlay { CatPlayLayer(tab: $tab) }
+        .overlay { CatPlayLayer(tab: $tab).ignoresSafeArea() }
         .coordinateSpace(.named(CatPlay.space))
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             typing = true
@@ -270,6 +319,17 @@ struct RootView: View {
             screenshot = nil
             ScreenshotOffer.Patience.ignored()
         }
+    }
+
+    private func tabStack(clearance: CGFloat) -> some View {
+        ZStack {
+            page(.today) { HomeView() }
+            page(.money) { MoneyView() }
+            page(.store) { StoreView() }
+            page(.ask) { AskView() }
+        }
+        .environment(\.tabBarClearance, clearance)
+        .environment(\.keyboardShown, typing)
     }
 
     @ViewBuilder
@@ -325,15 +385,21 @@ private struct FloatingOverlays: View {
     @Environment(CatDirector.self) private var director
     @Environment(CatNudgeCoordinator.self) private var nudges
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
 
     var body: some View {
+        let sideRail = adaptive.usesSideRail
+        let baseBottom: CGFloat = sideRail ? 14 : barHeight + 16
+        let nudgeBottom: CGFloat = sideRail ? 14 : barHeight + 52
+        let maxW: CGFloat = adaptive.isRegularWidth ? AdaptiveMetrics.floatingBarMaxWidth : .infinity
         ZStack(alignment: .bottom) {
             // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
             // Dictating at a conversation's foot, AskView places this above the live draft and its stop button.
             if tab != .ask || ask.dictation.phase == .idle || ask.openId == nil {
                 RefreshNoticeBar()
+                    .frame(maxWidth: maxW)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, barHeight + 16)
+                    .padding(.bottom, baseBottom)
             }
             if let landed {
                 AnswerLandedBar(landed: landed) {
@@ -341,9 +407,10 @@ private struct FloatingOverlays: View {
                     ask.open(landed.conversationId)
                     self.landed = nil
                 }
+                .frame(maxWidth: maxW)
                 .padding(.horizontal, 16)
                 // Above a refresh's note when both are out.
-                .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
+                .padding(.bottom, baseBottom + (model.notice == nil ? 0 : 68))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
             if screenshot != nil, landed == nil {
@@ -356,8 +423,9 @@ private struct FloatingOverlays: View {
                     ScreenshotOffer.Patience.ignored()
                     Analytics.shareOffered(.screenshot, dismissed: true)
                 }
+                .frame(maxWidth: maxW)
                 .padding(.horizontal, 16)
-                .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
+                .padding(.bottom, baseBottom + (model.notice == nil ? 0 : 68))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
             if let nudge = nudges.current, landed == nil, screenshot == nil, model.notice == nil {
@@ -374,9 +442,10 @@ private struct FloatingOverlays: View {
                     model.feedback.tap()
                     nudges.dismiss()
                 }
+                .frame(maxWidth: maxW)
                 .padding(.horizontal, 16)
-                // Sits cleanly above the peeking cat's head & tall headwear without covering top cards.
-                .padding(.bottom, barHeight + 52)
+                // On bottom bar, sits above the peeking cat's head; on side rail, hugs the bottom edge beside the cat.
+                .padding(.bottom, nudgeBottom)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
             }
         }
@@ -482,6 +551,72 @@ private extension Tab {
     }
 }
 
+/// Shared tab button used by `TabBar`, `OuterSideRail`, and `LeadingNavRail` so glyphs, badges, haptics,
+/// and UI-test identifiers stay identical across all device forms.
+private struct TabNavButton: View {
+    @Binding var tab: Tab
+    var value: Tab
+    var title: String
+    var dot: Color? = nil
+    var thinking = false
+    var compact = false
+    @Environment(AskStore.self) private var ask
+
+    var body: some View {
+        let selected = tab == value
+        Button {
+            // Tapped again, 问问 goes back to its home, as a tab's stack goes back to its root.
+            if selected, value == .ask { ask.goHome() }
+            tab = value
+        } label: {
+            VStack(spacing: compact ? 2 : 4) {
+                icon(selected: selected)
+                    .accessibilityHidden(true)
+                    .font(.system(size: compact ? 18 : 20, weight: .medium))
+                    .foregroundStyle(selected ? Palette.card : thinking ? Palette.ink : Palette.mute)
+                    .frame(width: compact ? 48 : 56, height: compact ? 28 : 32)
+                    .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
+                    .overlay(alignment: .topTrailing) {
+                        if !thinking, let dot {
+                            // Ringed in the bar's colour so it reads on the capsule's edge too.
+                            Circle().fill(dot).frame(width: 7, height: 7)
+                                .padding(2)
+                                .background(Palette.card, in: Circle())
+                                .offset(x: -1, y: -3)
+                        }
+                    }
+                Text(title)
+                    .font(.system(size: compact ? 10.5 : 11, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? Palette.ink : Palette.mute)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: compact ? 46 : 50)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.2), value: thinking)
+        }
+        .buttonStyle(TactilePressStyle(scale: 0.94, dim: 0.9))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("tab-\(String(describing: value))")
+    }
+
+    @ViewBuilder
+    private func icon(selected: Bool) -> some View {
+        switch value {
+        case .today: Image(systemName: selected ? "house.fill" : "house")
+        case .money: TabBarGlyph.coin.image(selected: selected)
+        case .store: Image(systemName: selected ? "star.fill" : "star")
+        case .ask:
+            if thinking {
+                TabBarGlyph.thinkingBubble()
+            } else {
+                TabBarGlyph.trendBubble.image(selected: selected)
+            }
+        }
+    }
+}
+
 private struct TabBar: View {
     @Binding var tab: Tab
     @Environment(AppModel.self) private var model
@@ -489,14 +624,14 @@ private struct TabBar: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            item(.today, String(localized: "总览"))
-            item(.money, String(localized: "收入"))
+            TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"))
+            TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"))
             Color.clear.frame(width: 104, height: 50)
             // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
-            item(.store, String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
+            TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Still answering while another tab is in front; or an answer that landed while its conversation was not
             // on screen.
-            item(.ask, String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
+            TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
                 .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
@@ -517,61 +652,123 @@ private struct TabBar: View {
             model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
         }
     }
+}
 
-    @ViewBuilder
-    private func icon(for tab: Tab, selected: Bool, thinking: Bool) -> some View {
-        switch tab {
-        case .today: Image(systemName: selected ? "house.fill" : "house")
-        case .money: TabBarGlyph.coin.image(selected: selected)
-        case .store: Image(systemName: selected ? "star.fill" : "star")
-        case .ask:
-            if thinking {
-                TabBarGlyph.thinkingBubble()
-            } else {
-                TabBarGlyph.trendBubble.image(selected: selected)
+/// iPhone Duo outer-display vertical refresh rail: sits inside iOS 27's asymmetric side strip BELOW the camera,
+/// vertical clock, status ring, and pushed `<` back button so the bottom 112pt returns to content while the yellow
+/// refresh button lands right in the one-handed bottom-corner thumb zone.
+private struct OuterSideRail: View {
+    @Binding var tab: Tab
+    var edge: HorizontalEdge
+    var width: CGFloat
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(\.adaptive) private var adaptive
+
+    var body: some View {
+        let isTrailing = edge == .trailing
+        let railHeight = max(360, adaptive.sceneHeight - AdaptiveMetrics.outerRailTopClearance)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: isTrailing ? 24 : 0,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: isTrailing ? 0 : 24,
+            style: .continuous
+        )
+        VStack(spacing: 4) {
+            VStack(spacing: 4) {
+                TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"), compact: true)
+                TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"), compact: true)
+                TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil, compact: true)
+                TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering, compact: true)
+                    .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
             }
+            .padding(.top, 10)
+            .padding(.horizontal, 6)
+
+            Spacer(minLength: 42)
+
+            RefreshButton(size: 62, tab: tab)
+                .padding(.bottom, 18)
+        }
+        .frame(width: width, height: railHeight)
+        .background {
+            shape
+                .fill(Palette.card)
+                .overlay {
+                    shape
+                        .strokeBorder(Palette.line, lineWidth: 1)
+                        .padding(isTrailing ? .trailing : .leading, -1)
+                        .padding(.bottom, -1)
+                }
+                .clipShape(shape)
+                .shadow(color: Palette.shadow.opacity(0.06), radius: 10, x: isTrailing ? -3 : 3, y: -2)
+        }
+        .sensoryFeedback(trigger: tab) { _, _ in
+            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
         }
     }
+}
 
-    /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
-    /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
-    private func item(_ value: Tab, _ title: String, dot: Color? = nil, thinking: Bool = false) -> some View {
-        let selected = tab == value
-        return Button {
-            // Tapped again, 问问 goes back to its home, as a tab's stack goes back to its root.
-            if selected, value == .ask { ask.goHome() }
-            tab = value
-        } label: {
-            VStack(spacing: 4) {
-                icon(for: value, selected: selected, thinking: thinking)
-                    .accessibilityHidden(true)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(selected ? Palette.card : thinking ? Palette.ink : Palette.mute)
-                    .frame(width: 56, height: 32)
-                    .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
-                    .overlay(alignment: .topTrailing) {
-                        if !thinking, let dot {
-                            // Ringed in the bar's colour so it reads on the capsule's edge too.
-                            Circle().fill(dot).frame(width: 7, height: 7)
-                                .padding(2)
-                                .background(Palette.card, in: Circle())
-                                .offset(x: -1, y: -3)
-                        }
-                    }
-                Text(title)
-                    .font(.system(size: 11, weight: selected ? .bold : .medium))
-                    .foregroundStyle(selected ? Palette.ink : Palette.mute)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+/// iPhone Duo unfolded inner-display navigation rail: sits along the leading edge with the yellow refresh button and
+/// peeking cat anchored in the bottom-left thumb pedestal, well clear of the center fold hinge.
+private struct LeadingNavRail: View {
+    @Binding var tab: Tab
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                tab = .today
+            } label: {
+                VStack(spacing: 5) {
+                    Circle()
+                        .fill(Palette.ink)
+                        .frame(width: 30, height: 30)
+                        .overlay(
+                            RefreshArrow()
+                                .stroke(Palette.paper, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                                .frame(width: 15, height: 15)
+                        )
+                    Text(verbatim: "Snuffle")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.ink)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.15), value: selected)
-            .animation(.easeOut(duration: 0.2), value: thinking)
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+
+            Spacer(minLength: 8)
+
+            VStack(spacing: 8) {
+                TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"))
+                TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"))
+                TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
+                TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
+                    .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
+            }
+            .padding(.horizontal, 8)
+
+            Spacer(minLength: 42)
+
+            RefreshButton(size: 72, tab: tab)
+                .padding(.bottom, 18)
         }
-        .buttonStyle(TactilePressStyle(scale: 0.94, dim: 0.9))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("tab-\(String(describing: value))")
+        .frame(width: AdaptiveMetrics.leadingRailWidth)
+        .frame(maxHeight: .infinity)
+        .background {
+            Palette.card
+                .overlay(alignment: .trailing) { Palette.line.frame(width: 1) }
+                .ignoresSafeArea(edges: [.top, .bottom, .leading])
+        }
+        .sensoryFeedback(trigger: tab) { _, _ in
+            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
+        }
     }
 }
 
