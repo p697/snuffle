@@ -181,7 +181,7 @@ struct AskView: View {
                     focusOnHomeArrival = true
                     ask.goHome()
                 }
-                .frame(width: adaptive.leadingPaneWidth)
+                .frame(width: adaptive.historyWidth)
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 PaneDivider()
             } else if showsSuggestionPane {
@@ -190,7 +190,7 @@ struct AskView: View {
                         .padding(.vertical, 24)
                 }
                 .defaultScrollAnchor(.center, for: .alignment)
-                .frame(width: adaptive.leadingPaneWidth)
+                .frame(width: adaptive.suggestionsWidth)
                 .background(Palette.paper)
                 PaneDivider()
             }

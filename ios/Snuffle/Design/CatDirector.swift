@@ -77,7 +77,7 @@ final class CatDirector {
 
     /// Seats on screen now, from the stage.
     @ObservationIgnored var onStage: Set<CatSeat> = []
-    // The tab bar returns at keyboardWillHide, while the composer is still moving.
+    // The tab bar returns as keyboard avoidance ends, while the composer can still be moving.
     @ObservationIgnored var keyboardPresented = false
     /// When the input, rising from a conversation's foot to the middle of 问问's home, comes to rest: the cat comes
     /// up on it then, not over the empty slot it is heading for.

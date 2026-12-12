@@ -69,8 +69,9 @@ private struct RootContent: View {
     @State private var sheets = RootSheets(paywall: RootView.launchPaywall)
     /// Start at the standard bar height so frame 1 avoids a scroll-margin jump; `.onGeometryChange` refines it.
     @State private var barHeight: CGFloat = 86
-    /// The keyboard is up (`tabs`).
-    @State private var typing = false
+    /// A keyboard attached to this scene is actually taking up layout space.
+    @State private var keyboardOccludesBottom = false
+    private var typing: Bool { keyboardOccludesBottom && scenePhase == .active }
     /// Avoid running `refreshOnOpenIfNeeded` twice at cold launch (both `.onChange(of: scenePhase)` and `.task`).
     @State private var initialOpenHandled = false
     /// A connect flow opened by a key file from Files or AirDrop.
@@ -115,9 +116,6 @@ private struct RootContent: View {
         .modifier(RootSheetHost(keyFlow: $keyFlow))
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                // Defensive reset so a keyboard dismissed during app switching, folding, or sheet transitions
-                // can never leave bottom chrome stuck hidden.
-                typing = false
                 director.keyboardPresented = false
             }
             if phase == .background {
@@ -188,6 +186,18 @@ private struct RootContent: View {
     /// slides aside for 问问's drawer.
     private var tabs: some View {
         AskDrawerHost { pages }
+            .background {
+                // Window transitions can deliver an unmatched keyboardWillShow. Compare the same
+                // scene with and without keyboard avoidance so a resize alone never hides the bar.
+                GeometryReader { viewport in
+                    let height = viewport.size.height
+                    Color.clear
+                        .onGeometryChange(for: Bool.self) { $0.size.height > height + 1 } action: {
+                            keyboardOccludesBottom = $0
+                        }
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
+                }
+            }
             .enableVerticalToolbarIfAvailable()
     }
 
@@ -264,16 +274,15 @@ private struct RootContent: View {
         // Over that, the cat at play: the dot it chases and what it brought.
         .overlay { CatPlayLayer(tab: $tab).ignoresSafeArea() }
         .coordinateSpace(.named(CatPlay.space))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            typing = true
-            director.keyboardPresented = true
+        // Only the cat's flight waits for the end of the dismissal animation.
+        .onChange(of: typing) { _, shown in
+            if shown { director.keyboardPresented = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-            typing = false
             director.keyboardPresented = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            typing = false
+        .onChange(of: adaptive.chrome) { _, _ in
+            director.keyboardPresented = typing
         }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in

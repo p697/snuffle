@@ -333,7 +333,8 @@ safe-area fallback):
 - **Bottom Tab Bar (`.bottomBar`)**: used whenever no vertical system bar is active — standard slab iPhones, Duo
   unfolded inner portrait (`669 × 951 pt`, inner tabs centered to `520 pt` max width inside the full-width bar), and
   compact Split View panes. Hosts the floating `TabBar` with centered `76 pt` yellow `RefreshButton`; scrolling pages
-  pad their bottom with `.clearsTabBar()`.
+  pad their bottom with `.clearsTabBar()`. Keyboard visibility follows this scene's keyboard-avoiding layout, so a
+  missing keyboard notification during a fold cannot strand the navigation bar and refresh button offscreen.
 - **Unified Vertical Side Rail (`.verticalRail(edge)`)**: used on **both** iPhone Duo's folded outer display
   (`466 × 678 pt`) **and** unfolded inner landscape (`951 × 669 pt`), occupying iOS 27's asymmetric side vertical strip
   directly below the `234 pt` top clearance reserved for the camera hole, vertical clock, signal ring, and pushed `<`
@@ -348,18 +349,20 @@ safe-area fallback):
 
 - **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, ~`867 pt` after the trailing vertical rail)**:
   - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on Duo / regular width, `8 pt` on standard slab iPhone) so top controls share one horizontal baseline and stay clear of Duo's rounded top corners when the status bar is vertical. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
-  - **Hinge clearance**: use AdaptiveMetrics.leadingPaneWidth and PaneDivider. Bisect the whole scene, accounting
-    for the leading or trailing rail. Floating banners stay in the pane beside the rail.
+  - **Pane sizing**: on a flat screen, subtract the rail and divider before splitting the remaining width equally
+    for Overview, Revenue and Store. In a partially folded posture, center the divider and gap on the physical hinge
+    for all four tabs. Floating banners stay on the rail side.
   - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
-  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (project list + live `ProjectDetailView` on the
+  - **总览 (`HomeView`)**: Master-Detail workspace (project list + live `ProjectDetailView` on the
     right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
     pushed navigation stack and `selectedProjectId`.
-  - **收入 (`MoneyView`)**: hinge-aligned split (hero + breakdown left, orders + subscriptions right).
+  - **收入 (`MoneyView`)**: two-pane split (hero + breakdown left, orders + subscriptions right).
   - **商店 (`StoreView`)**: left pane holds store health, ratings and KPI tiles; right pane shows the
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
-  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible hinge-aligned history pane (2-line
+  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible history pane (2-line
     readable titles, `sidebar.left` toggle button aligned to `paneTopPadding`, redundant home unread pill hidden while
-    open). Before the first conversation, this pane offers questions instead. Transcript and composer stay centered at `readableWidth(580)`.
+    open). On a flat display, history uses 34% of available width (272–332 pt). Before the first conversation,
+    suggestions use 40% (300–400 pt). Transcript and composer stay centered at `readableWidth(580)`.
   - **Posters (`WelcomeView`, `PaywallView`)**: 50/50 horizontal split with a floating elevated `CatPanel` when the
     container width is `>= 740 pt` (narrower system page sheets remain single-column; always pass
     `ignoresSafeAreaEdges: []` on inverted perk row backgrounds so they never bleed over headers).
@@ -390,7 +393,9 @@ safe-area fallback):
 2. Boot an `iPhone Duo` (`iPhone19,4`, iOS 27.2+) simulator and visually verify the changed screen on the outer display
    (Light + Dark mode): no clipped bottom chrome, no trailing gutter on posters/sheets, no horizontal chip bleed under
    the clock or `<` back button, and clean `VerticalSideRail` clearance.
-3. Verify regular-width layouts (`usesWideSingleColumn` and `usesDualPane`) and RTL (`testLanguage_ar`) + long strings
+3. Repeat partial fold → fully open → portrait, both after a conversation and after dismissing the keyboard. Verify that
+   all tabs and the refresh button remain usable, and that the conversation and draft are retained.
+4. Verify regular-width layouts (`usesWideSingleColumn` and `usesDualPane`) and RTL (`testLanguage_ar`) + long strings
    (`testLanguage_de`) whenever adding or reshaping screens.
 
 ## Build and test
