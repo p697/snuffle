@@ -69,7 +69,9 @@ public struct AskVisual: Codable, Hashable, Sendable {
         public var rate: Double { Double(returned) / Double(eligible) }
 
         /// Match AskJSON.percent at half-tenths before applying the locale's percent format.
-        public var text: String { Format.percent((rate * 100 * 10).rounded() / 1_000) }
+        public static func displayRate(_ rate: Double) -> Double { (rate * 100 * 10).rounded() / 1_000 }
+
+        public var text: String { Format.percent(Self.displayRate(rate)) }
 
         public init(day: Int, returned: Int, eligible: Int) {
             self.day = day

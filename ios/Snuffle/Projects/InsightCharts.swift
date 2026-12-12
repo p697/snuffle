@@ -630,7 +630,10 @@ struct RetentionView: View {
     }
 
     private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: [Int], style: CellStyle) -> some View {
-        HStack(spacing: Self.gap) {
+        // Ask rounds a half-tenth away from zero in its evidence. Use the same values for
+        // the ten visible cohorts and their VoiceOver labels, without changing dashboard grids.
+        let shown = gridPeriods == nil ? rates : rates.map { $0.map(AskVisual.RetentionDay.displayRate) }
+        return HStack(spacing: Self.gap) {
             Text(verbatim: label).font(.system(size: 11, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(width: Self.label, alignment: .leading)
@@ -641,11 +644,11 @@ struct RetentionView: View {
                     .frame(width: Self.size, alignment: .trailing)
             }
             ForEach(periods, id: \.self) { period in
-                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold, style: style)
+                cell(shown[safe: period] ?? nil, partial: period == partial, bold: bold, style: style)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken(label: label, size: size, rates: rates, partial: partial, periods: periods)))
+        .accessibilityLabel(Text(verbatim: spoken(label: label, size: size, rates: shown, partial: partial, periods: periods)))
     }
 
     private func spoken(label: String, size: Double, rates: [Double?], partial: Int?, periods: [Int]) -> String {
