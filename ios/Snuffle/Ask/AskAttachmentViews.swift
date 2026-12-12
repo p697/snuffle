@@ -44,6 +44,26 @@ extension AskAttachment {
         )
     }
 
+    /// What the person chose, expressed in the same calendar as the chart. The value in the chip must not
+    /// silently remain on the latest day after they pick a different one.
+    var selectionLabel: String? { selectionText(separator: " · ") }
+
+    fileprivate func selectionText(separator: String) -> String? {
+        guard let selection else { return nil }
+        if let day = selection["retentionDay"]?.int { return AxisText.period(day, "Day") }
+        func short(_ label: String) -> String { AxisText.short(label, .dates(interval: "day")) }
+        if let date = selection["date"]?.text { return short(date) }
+        func period(_ key: String) -> String? {
+            guard let from = selection[key + "From"]?.text, let to = selection[key + "To"]?.text else { return nil }
+            return from == to ? short(from) : short(from) + "–" + short(to)
+        }
+        guard let current = period("current"), let range = period("compared") else { return nil }
+        let before = selection["dailyAverage"] == .bool(true)
+            ? String(localized: "对比 \(range) 的日均值")
+            : String(localized: "对比 \(range)")
+        return current + separator + before
+    }
+
     /// The line under its title: the value a number had, the dashboard a chart is on, or that an answer drew it.
     var subtitle: String {
         switch kind {
@@ -61,11 +81,46 @@ extension AskAttachment {
 struct AskAttachmentChips: View {
     var attachments: [AskAttachment]
     var remove: (String) -> Void
+    @Environment(AskStore.self) private var ask
+    @Environment(\.accent) private var accent
     @Environment(AppModel.self) private var model
+
+    /// A pair of charts can share one date. The input shows one condition for it. Removing it keeps both charts.
+    private var selections: [AskAttachment] {
+        var picked = Set<JSONValue>()
+        return attachments.filter { item in
+            guard let selection = item.selectionCondition else { return false }
+            return picked.insert(selection).inserted
+        }
+    }
+
+    private func filter(_ item: AskAttachment, label: String) -> some View {
+        Button { ask.clearSelection(for: item.id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal.decrease").font(.metaIcon)
+                Text(verbatim: label).lineLimit(2).multilineTextAlignment(.leading)
+                Image(systemName: "xmark").font(.metaIcon)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
+            .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: Corner.inset, style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityHint(Text("移除"))
+        .accessibilityIdentifier("askRemoveSelection")
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
+                ForEach(selections) { item in
+                    if let label = item.selectionText(separator: "\n") { filter(item, label: label) }
+                }
                 ForEach(attachments) { item in
                     let thumb = item.thumb(in: model)
                     HStack(spacing: 7) {
@@ -79,7 +134,8 @@ struct AskAttachmentChips: View {
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         if let value = thumb?.value {
-                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
+                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1)
+                                .minimumScaleFactor(0.75).layoutPriority(1).accessibilityIdentifier("askAttachmentValue")
                         }
                         Button { remove(item.id) } label: {
                             Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
@@ -151,7 +207,7 @@ struct AskAttachedCard: View {
             case .dashboardChart:
                 SourceLine(title: attachment.title, caption: attachment.dashboard?.name, platform: .posthog)
             case .answerChart, .screenChart:
-                SourceLine(title: attachment.title, project: project)
+                SourceLine(title: attachment.title, caption: attachment.selectionLabel, project: project)
             }
         }
     }
@@ -227,13 +283,35 @@ struct AskAttachedCard: View {
 /// in the picker.
 struct AskAttachmentPreview: View {
     var attachment: AskAttachment
+    @State private var browsing: AskChartSelection?
+
+    /// A grouped projection can show two columns even when its underlying chart draws the total.
+    /// In that case keep the selected row together above the original chart.
+    private var chosenSeries: String? {
+        guard let label = attachment.selectionLabel, let items = attachment.selection?["series"]?.items else { return nil }
+        let currency = attachment.selection?["currency"]?.text
+        let readings = items.prefix(2).compactMap { item -> String? in
+            guard let name = item["name"]?.text, let number = item["value"]?.double else { return nil }
+            let value = currency.map { Format.money(number, currency: $0) } ?? Format.decimal(number)
+            return name + " " + value
+        }
+        return ([label] + readings).joined(separator: " · ")
+    }
 
     var body: some View {
         if let chart = attachment.chart {
+            let grouped = chosenSeries
+            if let grouped {
+                Text(verbatim: grouped).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            }
             if chart.kind == .insight {
                 AskInsightView(visual: chart, title: attachment.title, projectId: attachment.projectId)
             } else {
-                AskChartView(visual: chart, title: attachment.title, source: nil)
+                let original = AskChartSelection(day: attachment.selection?["retentionDay"]?.int,
+                                                 date: grouped == nil ? attachment.selection?["date"]?.text : nil)
+                AskChartView(visual: chart, title: attachment.title, source: nil,
+                             snapshot: browsing ?? original, onSelection: { browsing = $0 })
             }
         }
     }
@@ -243,6 +321,8 @@ struct AskAttachmentPreview: View {
 private struct AskAttachmentSheet: View {
     var attachment: AskAttachment
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.adaptive) private var adaptive
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -263,7 +343,8 @@ private struct AskAttachmentSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(adaptive.isShortHeight || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .disableVerticalToolbarIfAvailable()
     }
 }
 

@@ -261,6 +261,27 @@ extension AskAttachment {
     /// order or a review, which are drawn from their own values).
     public func thumb(zone: TimeZone, now: Date = Date()) -> AskThumb? {
         if let number { return AskThumb(value: number.text) }
-        return chart.flatMap { AskThumb($0, zone: zone, now: now) }
+        guard let chart else { return nil }
+        let original = AskThumb(chart, zone: zone, now: now)
+        guard let selection else { return original }
+        if let day = selection["retentionDay"]?.int,
+           let reading = chart.retentionDays?.first(where: { $0.day == day }) {
+            return AskThumb(value: reading.text, figure: original?.figure)
+        }
+        if let date = selection["date"]?.text {
+            if let series = selection["series"]?.items, !series.isEmpty {
+                let currency = selection["currency"]?.text
+                let readings = series.prefix(2).compactMap { $0["value"]?.double }.map { value in
+                    currency.map { Format.money(value, currency: $0) } ?? Format.decimal(value)
+                }
+                let names = series.prefix(2).compactMap { $0["name"]?.text }
+                return AskThumb(value: readings.joined(separator: " · "), note: names.joined(separator: " · "))
+            }
+            if let point = chart.points.suffix(AskVisual.maxDays).first(where: { $0.label == date }) {
+                return AskThumb(value: chart.text(point.value), figure: original?.figure)
+            }
+        }
+        // There is no meaningful latest-day readout for a comparison or an unrecognized selection.
+        return AskThumb(figure: original?.figure)
     }
 }

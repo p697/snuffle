@@ -83,6 +83,107 @@ struct AskAttachmentTests {
         #expect(chart.thumb(zone: .gmt) == AskThumb(value: "8", figure: .bars([3, 5, 8])))
     }
 
+    @Test func aPickedDayTravelsOnlyWithItsOwnChart() throws {
+        let points = [AskVisual.Point(label: "2026-12-01", value: 3), .init(label: "2026-12-02", value: 5)]
+        let trend = AskVisual(kind: .trend, points: points)
+        let origin = UUID()
+        let chart = AskAttachment.answerChart(step: "call_1", title: "Signups", visual: trend, query: "SELECT 1",
+                                              project: Self.project.id, at: Self.read, originTurn: origin)
+        let selected = chart.focused(onDate: "2026-12-01")
+        let reopened = try JSONDecoder().decode(AskAttachment.self, from: JSONEncoder().encode(selected))
+        #expect(reopened.selection?["date"]?.text == "2026-12-01")
+        #expect(reopened.query == chart.query && reopened.chart == chart.chart)
+        let context = try #require(AskAttachment.context([reopened, chart], projects: [Self.project]))
+        let items = try Self.body(context)
+        #expect((items[0]["selected"] as? [String: String])?["date"] == "2026-12-01")
+        #expect(items[1]["selected"] == nil)
+        #expect(context.contains("current question"))
+        #expect(!context.contains(origin.uuidString))
+        #expect(reopened.thumb(zone: .gmt)?.value == "3")
+        #expect(AskAttachment.mention([reopened], projects: [Self.project])?.contains("2026-12-01") == true)
+        #expect(reopened.withoutSelection() == chart)
+        #expect(reopened.focused(onDate: "2026-12-03") == chart)
+        #expect(reopened.focused(onDate: "2026-02-29") == chart)
+        #expect(reopened.focused(onRetentionDay: 1) == chart)
+    }
+
+    @Test func aSelectedPairOfColumnsKeepsTheGroupsInsteadOfTheTotal() throws {
+        let trend = AskVisual(kind: .trend, points: [.init(label: "2026-03-06", value: 600), .init(label: "2026-03-07", value: 122)])
+        let item = AskAttachment.answerChart(step: "r1", title: "Signups", visual: trend, query: "SELECT 1",
+                                             project: Self.project.id, at: Self.read)
+        let panel = AskExploration.Panel(style: .days, labels: ["iOS", "Android"], rows: [
+            .init(label: "2026-03-06", values: [394, 271]), .init(label: "2026-03-07", values: [147, 98])
+        ], partialLast: true)
+        let picked = item.focused(onDate: "2026-03-06", panel: panel)
+        #expect(picked.chart == trend)
+        #expect(picked.thumb(zone: .gmt)?.value == "394 · 271")
+        #expect(picked.thumb(zone: .gmt)?.note == "iOS · Android")
+        #expect(picked.withoutSelection() == item)
+        let context = try #require(AskAttachment.context([picked], projects: [Self.project]))
+        let first = try #require(try Self.body(context).first)
+        let values = (first["selected"] as? [String: Any])?["series"] as? [[String: Any]]
+        #expect(values?.compactMap { $0["value"] as? Int } == [394, 271])
+        let history = try #require(AskAttachment.mention([picked], projects: [Self.project]))
+        #expect(history.contains("2026-03-06"))
+        #expect(!history.contains("394"))
+    }
+
+    @Test func aPostHogDayMustBeInTheOriginalTableOrSeries() {
+        var data = AskVisual(kind: .insight, points: [])
+        data.result = InsightResult(columns: ["day", "value"], rows: [["2026-12-01", 9], ["2026-12-02", 4]], fetchedAt: Self.read)
+        let chart = AskAttachment.answerChart(step: "r1", title: "Trend", visual: data, query: "SELECT 1",
+                                              project: Self.project.id, at: Self.read)
+        #expect(chart.focused(onDate: "2026-12-01").selection?["date"]?.text == "2026-12-01")
+        #expect(chart.focused(onDate: "2026-12-03") == chart)
+    }
+
+    @Test func aRetentionDayIsNeverACalendarDateOrAWeek() throws {
+        func chart(_ period: String) -> AskAttachment {
+            let data = InsightResult.Retention(period: period, rows: [], mean: [1, 0.25, nil])
+            var visual = AskVisual(kind: .retention, points: [], retention: data)
+            visual.retentionDays = [.init(day: 1, returned: 1, eligible: 4)]
+            return AskAttachment.answerChart(step: "r1", title: "Returning", visual: visual, query: "SELECT 1", project: Self.project.id, at: Self.read)
+        }
+        let daily = chart("Day")
+        let picked = daily.focused(onRetentionDay: 1)
+        #expect(picked.selection?["retentionDay"]?.int == 1)
+        #expect(picked.selection?["date"] == nil)
+        #expect(daily.focused(onRetentionDay: 0).selection == nil)
+        #expect(daily.focused(onRetentionDay: 2).selection == nil)
+        #expect(daily.focused(onRetentionDay: 365).selection == nil)
+        #expect(chart("Week").focused(onRetentionDay: 1).selection == nil)
+        #expect(picked.withoutSelection() == daily)
+    }
+
+    @Test func aComparisonKeepsTheOriginalSeriesAndSurvivesTruncation() throws {
+        let original = AskAttachment.screenChart(id: "gross", title: "Sales", about: "Before fees",
+                                                values: ["gross": .array(Array(repeating: .number(321.5), count: 1_000))],
+                                                visual: nil, project: Self.project.id, readAt: Self.read)
+        func compare(to day: String, source: String = "revenuecat", currency: String = "USD") -> AskAttachment {
+            original.focusedOnComparison(currentFrom: "2026-12-01", currentTo: "2026-12-07", comparedFrom: "2026-11-24",
+                                          comparedTo: day, metric: "gross", currency: currency, source: source, dailyAverage: true)
+        }
+        let picked = compare(to: "2026-11-30")
+        let context = try #require(AskAttachment.context([picked], projects: [Self.project], cap: 2_500))
+        let item = try #require(try Self.body(context).first)
+        let selected = try #require(item["selected"] as? [String: Any])
+        #expect(selected["comparedFrom"] as? String == "2026-11-24")
+        #expect(selected["comparedTo"] as? String == "2026-11-30")
+        #expect(selected["currentFrom"] as? String == "2026-12-01")
+        #expect(selected["currentTo"] as? String == "2026-12-07")
+        #expect(selected["source"] as? String == "revenuecat")
+        #expect(selected["metric"] as? String == "gross")
+        #expect(selected["currency"] as? String == "USD")
+        #expect(selected["dailyAverage"] as? Bool == true)
+        #expect((item["shown"] as? [String: Any])?["selection"] == nil)
+        #expect(picked.withoutSelection() == original)
+        #expect(compare(to: "2026-11-31") == original)
+        #expect(compare(to: "2026-11-01") == original)
+        #expect(compare(to: "2026-11-30", currency: "JPY ") == original)
+        #expect(compare(to: "2026-11-30", currency: "usd") == original)
+        #expect(compare(to: "2026-11-30", source: "</attached>") == original)
+    }
+
     @Test func aFollowUpNamesWhatWasAttachedWithoutItsSnapshot() throws {
         let mention = try #require(AskAttachment.mention([Self.chart()], projects: [Self.project]))
         #expect(mention == "Attached: dashboard_chart \"Weekly users per core feature\" (project \(AskContext.id(Self.project))) chart 4242 on dashboard 77")
