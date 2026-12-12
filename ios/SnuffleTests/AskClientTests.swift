@@ -7,6 +7,24 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
+    func testComparisonSelectionNamesBothPeriodsAndDistinguishesADailyAverage() throws {
+        let chart = AskAttachment.screenChart(id: "orders", title: "Revenue", about: "", values: [:],
+                                              visual: nil, project: nil, readAt: .now)
+        func label(_ average: Bool) throws -> String {
+            let selected = chart.focusedOnComparison(currentFrom: "2026-12-01", currentTo: "2026-12-01",
+                                                       comparedFrom: "2026-11-24", comparedTo: "2026-11-30",
+                                                       metric: "revenue", currency: "USD", source: "revenuecat", dailyAverage: average)
+            return try XCTUnwrap(selected.selectionLabel)
+        }
+        let whole = try label(false), average = try label(true)
+        XCTAssertNotEqual(average, whole)
+        for day in ["2026-12-01", "2026-11-24", "2026-11-30"] {
+            let formatted = AxisText.short(day, .dates(interval: "day"))
+            XCTAssertTrue(whole.contains(formatted))
+            XCTAssertTrue(average.contains(formatted))
+        }
+    }
+
     func testTurnLocationsSurviveReloadAndTaskTrimmingAndDisappearOnDelete() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
