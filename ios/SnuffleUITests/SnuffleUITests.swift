@@ -3235,8 +3235,10 @@ final class SnuffleUITests: XCTestCase {
         let source = app.buttons["askChartSource"].firstMatch
         if !source.isHittable { app.swipeDown() }
         source.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iOS'")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Android'")).firstMatch.exists)
+        let ios = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PostHog' AND label CONTAINS 'iOS'")).firstMatch
+        let android = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PostHog' AND label CONTAINS 'Android'")).firstMatch
+        XCTAssertTrue(ios.waitForExistence(timeout: 5))
+        XCTAssertTrue(android.exists)
         attach(app, name: "ask-pair-sources-\(language)")
     }
 

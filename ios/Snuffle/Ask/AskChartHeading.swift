@@ -18,22 +18,24 @@ struct AskChartHeading: View {
     var body: some View {
         HStack(spacing: 6) {
             if !still && !sources.isEmpty {
-                Button {
-                    showSources = true
-                    Analytics.askEvidence(.openSource)
-                } label: {
-                    HStack(spacing: 4) {
-                        heading
-                        Image(systemName: "info.circle")
-                            .font(.footnote).foregroundStyle(Palette.ink2)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    heading
+                    Image(systemName: "info.circle")
+                        .font(.footnote).foregroundStyle(Palette.ink2)
+                        .accessibilityHidden(true)
                 }
-                .padding(.vertical, -9)
-                .buttonStyle(.plain)
-                .accessibilityHint(Text("看数据来源"))
-                .accessibilityIdentifier("askChartSource")
+                // Keep the source and multiline heading readable as separate accessibility elements.
+                .overlay {
+                    Button {
+                        showSources = true
+                        Analytics.askEvidence(.openSource)
+                    } label: {
+                        Color.clear.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("看数据来源"))
+                    .accessibilityIdentifier("askChartSource")
+                }
             } else { heading }
             Spacer(minLength: 8)
             if !attachments.isEmpty && !still {
