@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 问问's three tools for the app itself: read how it is arranged (`app_read`), change that at once with an undo
@@ -24,7 +25,7 @@ public enum AppTools {
     static let tools: [ToolSpec] = [
         ToolSpec(
             name: read,
-            summary: "How the person arranged the app: appearance; 总览 (card order, 待你处理 and its cells); each project's card (its numbers, with the numbers it can show) and details (name, colour, refresh, dashboard chips). Read it before a change that builds on what is there (a number added to a card's rows, one card moved in 总览's order); a plain switch, theme or colour needs no read.", // l10n-ignore
+            summary: "Cards and project settings in this question's scope. All-project conversations also have appearance and home. Read before changing a list, not before a plain switch, theme or colour.",
             parameters: [
                 ToolParameter("part", ToolParameter.string("One part; leave out for all.", values: AppPart.changeable.map(\.rawValue))),
                 ToolParameter("project", ToolParameter.string("A project id, for its card and details only."))
@@ -38,6 +39,7 @@ public enum AppTools {
             name: change,
             summary: """
             Changes how the app is arranged, on the phone, at once; the person gets an undo, so never ask first. Only what they asked, or for a vague wish ("cleaner", "the numbers I care about") your best concrete pick. set holds only the fields to change.
+            Only in an all-project conversation: appearance and home. Never replace a list missing from app_read.
             appearance: \(fieldList(.appearance)).
             home: \(fieldList(.home)).
             card (with project): \(fieldList(.card)).
@@ -114,11 +116,14 @@ extension AppActions {
                 guard let part = AppPart(rawValue: raw), AppPart.changeable.contains(part) else {
                     throw ToolInvalid(detail: "part is one of \(AppPart.changeable.map(\.rawValue).joined(separator: ", ")).")
                 }
+                guard state.scope != .project || part.isProject else {
+                    throw ToolInvalid(detail: "Appearance and home require an all-project conversation.")
+                }
                 return part
             }
             let projectArgument = try read.text("project")
             let project = try projectArgument.map { id throws(ToolInvalid) -> Project in
-                guard let project = AskRun.project(id, in: state.projects) else { throw ToolInvalid(detail: "Unknown project \"\(id)\".") }
+                guard let project = AskRun.project(id, in: state.projects) else { throw ToolInvalid(detail: "Use a project in this conversation.") }
                 return project
             }
             if call.name == AppTools.read {
@@ -129,12 +134,13 @@ extension AppActions {
             }
             guard !fromTask else { return done(.obj(["error": "not_allowed", "detail": "A scheduled task's question changes nothing."]), title: AppTools.title(call.name)) }
             guard let part else { throw ToolInvalid(detail: "Say which part.") }
-            // One project in all: a project's part needs no id.
+            // The only readable project needs no id.
             let target = part.isProject ? (project ?? (state.projects.count == 1 ? state.projects[0] : nil)) : nil
             if part.isProject, target == nil { throw ToolInvalid(detail: "Say which project.") }
-            guard let text = try read.text("set"), let set = JSONValue.parse(text)?.fields else {
+            guard let text = try read.text("set"), var set = JSONValue.parse(text)?.fields else {
                 throw ToolInvalid(detail: "set is JSON text of an object, e.g. {\"accent\":\"mint\"}.")
             }
+            if part == .home, state.scope == .all { try homeInput(&set, in: state) }
             let edit = try change(part, projectId: target?.id, set: set, in: &state)
             let now = Self.read(part, project: target.flatMap { state.project($0.id) }, in: state, choices: false)
             guard !edit.fields.isEmpty else {
@@ -162,13 +168,11 @@ extension AppActions {
     /// come with a single project's card (or the only project's).
     static func read(_ part: AppPart?, project: Project?, in state: AppState, choices: Bool = true) -> AskJSON {
         var fields: [(String, AskJSON?)] = []
-        if part == nil || part == .appearance {
+        if state.scope != .project, part == nil || part == .appearance {
             fields.append(("appearance", AskJSON(.object(values(.appearance, project: nil, in: state)))))
         }
-        if part == nil || part == .home {
-            var home = values(.home, project: nil, in: state)
-            home["cells"] = .array(state.toDos.arrange(state.cells).card.map { cell(state, $0, on: true) } + state.toDos.arrange(state.cells).more.map { cell(state, $0, on: false) })
-            fields.append(("home", AskJSON(.object(home))))
+        if state.scope != .project, part == nil || part == .home {
+            fields.append(("home", homeOutput(in: state)))
         }
         if part == nil || part == .card || part == .project {
             let projects = project.map { [$0] } ?? state.projects
@@ -189,8 +193,53 @@ extension AppActions {
         return .object(fields.map { AskJSON.Field(key: $0.0, value: $0.1 ?? .null) })
     }
 
-    private static func cell(_ state: AppState, _ cell: ToDo, on: Bool) -> JSONValue {
-        ["id": .string(cell.id), "title": .string(cell.title), "on": .bool(on)]
+    /// Local cell keys contain project or connection UUIDs. Only live cells get an opaque
+    /// token, shared by the list, labels and subsequent edits. Deleted cells keep their
+    /// preferences on the phone, outside both the model input and its error messages.
+    private static func cellToken(_ cell: ToDo) -> String {
+        SHA256.hash(data: Data(cell.id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func homeOutput(in state: AppState) -> AskJSON {
+        var home = [String: JSONValue]()
+        for key in homeSwitches { home[key] = value(.home, key, projectId: nil, in: state) }
+        if state.scope == .all {
+            home["order"] = value(.home, "order", projectId: nil, in: state)
+            let arranged = state.toDos.arrange(state.cells)
+            var names = [String: JSONValue]()
+            var shown = [JSONValue]()
+            func cell(_ item: ToDo, on: Bool) -> JSONValue {
+                let token = cellToken(item)
+                if on { shown.append(.string(token)) }
+                if let name = state.toDos.names[item.id] { names[token] = .string(name) }
+                return ["id": .string(token), "title": .string(item.title), "on": .bool(on)]
+            }
+            home["cells"] = .array(arranged.card.map { cell($0, on: true) } + arranged.more.map { cell($0, on: false) })
+            home["todo_cells"] = .array(shown)
+            home["todo_names"] = .object(names)
+        }
+        return AskJSON(.object(home))
+    }
+
+    private static func homeInput(_ set: inout [String: JSONValue], in state: AppState) throws(ToolInvalid) {
+        guard set["todo_cells"] != nil || set["todo_names"] != nil else { return }
+        let cells = Dictionary(grouping: state.cells, by: cellToken)
+        func local(_ token: String) throws(ToolInvalid) -> String {
+            guard let matches = cells[token], matches.count == 1 else {
+                throw ToolInvalid(detail: "Use the current cell ids from app_read part home.")
+            }
+            return matches[0].id
+        }
+        if let items = set["todo_cells"]?.items {
+            var ids = [JSONValue]()
+            for item in items { ids.append(.string(try local(item.text ?? ""))) }
+            set["todo_cells"] = .array(ids)
+        }
+        if let names = set["todo_names"]?.fields {
+            var updates = [String: JSONValue]()
+            for (token, value) in names { updates[try local(token)] = value }
+            set["todo_names"] = .object(updates)
+        }
     }
 
     /// A project's card as drawn, with its numbers' names, and what it can show.
@@ -272,8 +321,8 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
         // Only the card's line: a blank one leaves it out rather than failing the call.
         let why = String((call.arguments["why"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
         let projectId = try read.text("project")
-        let project = projectId.flatMap { AskRun.project($0, in: projects) } ?? (projects.count == 1 ? projects[0] : nil)
-        if let projectId, AskRun.project(projectId, in: projects) == nil { throw ToolInvalid(detail: "Unknown project \"\(projectId)\".") }
+        let project = AskRun.project(projectId, in: projects)
+        if projectId != nil, project == nil { throw ToolInvalid(detail: "Use a project in this conversation.") }
         let wait = kind != .open && call.arguments["wait"].map { $0 == .bool(true) || $0 == .string("true") } == true
         var offer = AppOffer(id: call.id, kind: kind, why: why, status: wait ? .waiting : .shown, waits: wait)
         switch kind {
@@ -354,6 +403,7 @@ extension AskToolResult {
         case .expired, .waiting:
             json = .obj(["done": false, "detail": "They did not finish in time; the button stays under your answer."])
         }
-        return AskToolResult(callId: offer.id, output: json.text, title: title, projectId: offer.projectId, addsTools: tools.isEmpty ? nil : tools)
+        let projectId = offer.kind == .newProject ? project?.id : offer.projectId
+        return AskToolResult(callId: offer.id, output: json.text, title: title, projectId: projectId, addsTools: tools.isEmpty ? nil : tools)
     }
 }

@@ -27,6 +27,10 @@ public enum AppPart: String, Codable, CaseIterable, Sendable {
 
 /// The app as the table reads and writes it. The app builds it from what it keeps and saves what comes back.
 public struct AppState: Sendable {
+    /// A question about a project can arrange only that project. An all-project question
+    /// can also change global switches, but replacing a list requires the whole workspace.
+    public enum Scope: Equatable, Sendable { case project, limited, all }
+    public let scope: Scope
     public var settings: AppSettings
     /// The projects, in 总览's order.
     public var projects: [Project]
@@ -41,8 +45,10 @@ public struct AppState: Sendable {
 
     public init(
         settings: AppSettings, projects: [Project], toDos: ToDoLayout, cells: [ToDo] = [], shelves: [UUID: [DashboardRef]] = [:],
+        scope: Scope = .all,
         title: @escaping @Sendable (Metric, Project) -> String = { metric, _ in metric.title }
     ) {
+        self.scope = scope
         self.settings = settings
         self.projects = projects
         self.toDos = toDos
@@ -110,6 +116,7 @@ struct AppField: Sendable {
 /// The table: every field of every part, and what reads, changes, compares and takes back through it.
 public enum AppActions {
     static let fields: [AppField] = appearance + home + card + project + [counting]
+    static let homeSwitches: Set<String> = ["todo_hidden", "todo_folds_when_clear"]
 
     static func fields(of part: AppPart) -> [AppField] { fields.filter { $0.part == part } }
 
@@ -145,6 +152,12 @@ public enum AppActions {
         guard AppPart.changeable.contains(part) else {
             throw ToolInvalid(detail: "\(part.rawValue) cannot be changed here; counting changes with counting_update.")
         }
+        guard part.isProject || state.scope != .project else {
+            throw ToolInvalid(detail: "Appearance and home require an all-project conversation.")
+        }
+        if part == .home, state.scope == .limited, !Set(values.keys).isSubset(of: homeSwitches) {
+            throw ToolInvalid(detail: "Only todo_hidden and todo_folds_when_clear are available without access to every project.")
+        }
         let index = projectId.flatMap { id in state.projects.firstIndex { $0.id == id } }
         if part.isProject, index == nil { throw ToolInvalid(detail: "Say which project.") }
         let known = fields(of: part)
@@ -167,6 +180,7 @@ public enum AppActions {
         let old = part.isProject ? before.project(projectId) : nil
         let new = part.isProject ? after.project(projectId) : nil
         let changed = fields(of: part).compactMap { field -> AppEdit.Field? in
+            if part == .home, before.scope == .limited, !homeSwitches.contains(field.key) { return nil }
             let was = field.read(before, old)
             let now = field.read(after, new)
             return was == now ? nil : AppEdit.Field(key: field.key, before: was, after: now)
@@ -303,12 +317,14 @@ extension AppActions {
             }
         ) { state, _, value throws(ToolInvalid) in
             let ids = try strings("order", value).map(AskRun.normalized)
+            let projects = Dictionary(grouping: state.projects, by: AskContext.id)
             var ordered: [Project] = []
+            var seen = Set<String>()
             for id in ids where id != toDoId {
-                guard let project = state.projects.first(where: { AskContext.id($0) == id }) else {
-                    throw invalid("order", "unknown project \"\(id)\"; projects: \(state.projects.map(AskContext.id).joined(separator: ", ")).")
+                guard let matching = projects[id], matching.count == 1, let project = matching.first else {
+                    throw invalid("order", "use the project ids from app_read once each.")
                 }
-                guard !ordered.contains(where: { $0.id == project.id }) else { throw invalid("order", "\(id) is there twice.") }
+                guard seen.insert(id).inserted else { throw invalid("order", "\(id) is there twice.") }
                 ordered.append(project)
             }
             guard ordered.count == state.projects.count else { throw invalid("order", "list every project once.") }
@@ -330,11 +346,12 @@ extension AppActions {
             }
         ) { state, _, value throws(ToolInvalid) in
             let ids = try strings("todo_cells", value)
-            for id in ids where !state.cells.contains(where: { $0.id == id }) {
-                throw invalid("todo_cells", "unknown cell \"\(id)\"; cells: \(state.cells.map(\.id).joined(separator: ", ")).")
+            let selected = Set(ids)
+            guard selected.count == ids.count, selected.isSubset(of: Set(state.cells.map(\.id))) else {
+                throw invalid("todo_cells", "use each selected cell id from app_read once.")
             }
             var shown = state.toDos.shown
-            for cell in state.cells { shown[cell.id] = ids.contains(cell.id) }
+            for cell in state.cells { shown[cell.id] = selected.contains(cell.id) }
             state.toDos.shown = shown
             state.toDos.order = ids
         },
