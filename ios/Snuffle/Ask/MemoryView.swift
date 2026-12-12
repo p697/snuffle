@@ -233,7 +233,8 @@ private struct MemoryField: View {
         .id(id)
         .onAppear { if note != nil { focused = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            if focused { withAnimation(.snappy) { reader.scrollTo(id, anchor: .center) } }
+            // Reveal the whole editor, including its scope and buttons, without a second jump to the center.
+            if focused { reader.scrollTo(id) }
         }
     }
 

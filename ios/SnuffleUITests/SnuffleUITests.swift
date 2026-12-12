@@ -2450,8 +2450,10 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["memoryNote-1"].exists)
         attach(app, name: "memory-global")
         row.tap()
+        checkMemoryKeyboard(app, editing: true)
         app.buttons["memoryEditCancel"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Use UTC time"))
         app.buttons["memoryDelete-0"].tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
@@ -2475,7 +2477,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "memory-edit-zh")
         app.buttons["memoryEditCancel"].tap()
         app.buttons["memoryClear"].tap()
-        app.buttons["memoryConfirmClear"].tap()
+        app.buttons["memoryConfirmClear"].firstMatch.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
@@ -2485,7 +2487,7 @@ final class SnuffleUITests: XCTestCase {
             app.launch()
             let receipt = app.descendants(matching: .any)["memoryChange"].firstMatch
             XCTAssertTrue(receipt.waitForExistence(timeout: 8))
-            XCTAssertTrue(app.buttons["memoryUndo"].isHittable)
+            XCTAssertTrue(waitUntil(5) { app.buttons["memoryUndo"].isHittable })
             receipt.tap()
             let row = app.buttons["memoryNote-0"]
             XCTAssertTrue(row.waitForExistence(timeout: 5))

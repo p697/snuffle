@@ -128734,7 +128734,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerung bearbeiten"
+            "value" : "Eintrag bearbeiten"
           }
         },
         "en" : {
@@ -128758,7 +128758,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modifier la mémoire"
+            "value" : "Modifier cette note"
           }
         },
         "hi" : {
@@ -128776,13 +128776,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メモリを編集"
+            "value" : "記憶を編集"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "메모리 편집"
+            "value" : "기억 편집"
           }
         },
         "pt-BR" : {
@@ -128824,7 +128824,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chỉnh sửa bộ nhớ"
+            "value" : "Chỉnh sửa ghi nhớ"
           }
         },
         "zh-Hant" : {
@@ -134827,13 +134827,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メモリはこの端末に保存されます。質問すると、該当するメモリが質問と一緒にモデルに送信されます。"
+            "value" : "記憶はこの端末に保存されます。質問すると、該当する記憶が質問と一緒にモデルに送信されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "메모리는 이 휴대폰에 저장돼요. 질문하면 관련 메모리도 함께 모델에 전송돼요."
+            "value" : "기억은 이 기기에 저장돼요. 질문하면 관련 기억도 함께 모델에 전송돼요."
           }
         },
         "pt-BR" : {
@@ -148492,7 +148492,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Notiz wurde geändert. Öffne sie zum Bearbeiten erneut."
+            "value" : "Dieser Eintrag wurde geändert. Öffne ihn zum Bearbeiten erneut."
           }
         },
         "en" : {
@@ -148534,13 +148534,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このメモリは変更されました。もう一度開いて編集してください。"
+            "value" : "この記憶は変更されました。もう一度開いて編集してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 메모리가 변경됐어요. 다시 열어 편집해 주세요."
+            "value" : "이 기억이 변경됐어요. 다시 열어 편집해 주세요."
           }
         },
         "pt-BR" : {
