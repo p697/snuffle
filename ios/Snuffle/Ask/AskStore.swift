@@ -57,7 +57,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var steps: [AskStep] = []
     /// Only explicit references, separate from the steps and usage of this turn.
     var references: [String: Reference]?
-    /// The answer text as it streams in, markers and all.
+    /// Last draft saved or interrupted. A running reply publishes to its own AskStream.
     var draft = ""
     var answer: AskAnswer?
     var failure: AskFailure?
@@ -156,6 +156,30 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 
     var title: String { turns.first?.heading ?? "" }
     var isRunning: Bool { turns.contains(where: \.isRunning) }
+
+    /// A late task result must still have its own turn. Drop completed entries outside the retained tail
+    /// without shifting a different run into the removed one's identity.
+    mutating func trimTaskRuns(to limit: Int) -> Set<UUID> {
+        guard taskId != nil, turns.count > limit else { return [] }
+        let expired = Set(turns.dropLast(limit).filter { !$0.isRunning }.map(\.id))
+        if !expired.isEmpty { turns.removeAll { expired.contains($0.id) } }
+        return expired
+    }
+
+    /// Only for the background save queue, which is already encoding this snapshot of the whole history.
+    static func recording(_ history: [Self], drafts: [UUID: String]) -> [Self] {
+        guard !drafts.isEmpty else { return history }
+        var result = history, remaining = drafts
+        for c in history.indices.reversed() {
+            let turns = history[c].turns
+            for t in turns.indices.reversed() where turns[t].isRunning {
+                guard let draft = remaining.removeValue(forKey: turns[t].id) else { continue }
+                result[c].turns[t].draft = draft
+                if remaining.isEmpty { return result }
+            }
+        }
+        return result
+    }
 
     /// Each answer cites at most four charts and six pairs of numbers. Resolve them once in the same
     /// bounded slice as AskStore.history. A missing or removed turn cannot redirect a reference.
@@ -299,17 +323,12 @@ final class AskStore {
     @ObservationIgnored private lazy var client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
-    @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
-    /// Buffers rapid streaming token deltas and flushes them into `all` at ~30Hz so streaming stays silky without
-    /// invalidating SwiftUI observers on every 2-character token.
-    @ObservationIgnored private var pendingDrafts: [UUID: String] = [:]
-    @ObservationIgnored private var draftFlushTask: Task<Void, Never>?
+    @ObservationIgnored private var runs: [UUID: AskStream] = [:]
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
     @ObservationIgnored private var approvals: [String: (continuation: CheckedContinuation<Bool?, Never>, timeout: Task<Void, Never>)] = [:]
     @ObservationIgnored private var cancelledApprovals: Set<String> = []
     /// Changes being taken back now.
     private(set) var undoing: Set<String> = []
-    @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
     /// Pictures being fetched, by their file, so a picture on screen and the fetch after its answer share one.
     @ObservationIgnored private var imageLoads: [URL: Task<Data?, Never>] = [:]
@@ -496,6 +515,10 @@ final class AskStore {
     func conversation(_ id: UUID) -> AskConversation? {
         let demo = model.settings.demoMode
         return all.first { $0.id == id && $0.demo == demo }
+    }
+
+    func draft(for turn: AskTurn) -> String {
+        turn.isRunning ? runs[turn.id]?.visible ?? turn.draft : turn.draft
     }
 
     /// Projects a question may read: the one it is about, or every project not locked behind Pro.
@@ -746,13 +769,14 @@ final class AskStore {
 
     func stop(_ turnId: UUID) {
         guard let (c, t) = locate(turnId), all[c].turns[t].isRunning else { return }
-        flushDrafts()
-        runs[turnId]?.cancel()
-        runs[turnId] = nil
+        let draft = runs.removeValue(forKey: turnId)?.close(cancel: true)
         if !all[c].demo { release(all[c].turns[t].questionId) }
         // Asked again, it starts over.
         thread(turnId).remove()
-        update(turnId) { $0.status = .stopped }
+        update(turnId) {
+            if let draft { $0.draft = draft }
+            $0.status = .stopped
+        }
         // Left saved as running, it would come back after a relaunch as cut off, and be asked again.
         save()
         Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches, ownKey: all[c].turns[t].ownKey == true, fromTask: all[c].turns[t].fromTask == true)
@@ -878,7 +902,6 @@ final class AskStore {
         // Running, or cut off in the background and waiting to go on: either is still running on the server.
         for turn in conversation.turns {
             if turn.isRunning || turn.failure == .interrupted {
-                runs[turn.id]?.cancel()
                 if !conversation.demo { release(turn.questionId) }
             }
             forget(turn.id)
@@ -922,7 +945,7 @@ final class AskStore {
 
     private func run(_ turnId: UUID, in conversationId: UUID, inputs: AskInputs? = nil, checkpoint: AskThread? = nil) {
         guard let conversation = conversation(conversationId) else { return }
-        runs[turnId]?.cancel()
+        runs.removeValue(forKey: turnId)?.close(cancel: true)
         if conversation.demo {
             let answer = AskAnswer(answer: String(localized: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"))
             finish(turnId, in: conversationId) { turn in
@@ -934,14 +957,16 @@ final class AskStore {
             return
         }
         let inputs = inputs ?? AskInputs(self, scope: conversation.projectId)
+        let stream = AskStream()
+        runs[turnId] = stream
         update(turnId) { $0.access = inputs.stamp }
         save()
-        runs[turnId] = Task { await drive(turnId, conversationId, inputs: inputs, checkpoint: checkpoint) }
+        stream.task = Task { await drive(turnId, conversationId, stream: stream, inputs: inputs, checkpoint: checkpoint) }
     }
 
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }
 
-    private func drive(_ turnId: UUID, _ conversationId: UUID, inputs: AskInputs, checkpoint: AskThread?) async {
+    private func drive(_ turnId: UUID, _ conversationId: UUID, stream: AskStream, inputs: AskInputs, checkpoint: AskThread?) async {
         guard canSendToModel, let conversation = conversation(conversationId),
               let index = conversation.turns.lastIndex(where: { $0.id == turnId }) else { return }
         let turn = conversation.turns[index]
@@ -977,12 +1002,18 @@ final class AskStore {
         guard canSendToModel else { return }
         let started = Date.now
         update(turnId) { $0.ownKey = own != nil }
-        beginBackground(turnId)
-        defer { endBackground(turnId) }
+        stream.background = UIApplication.shared.beginBackgroundTask(withName: "ask") { [weak self, weak stream] in
+            MainActor.assumeIsolated {
+                guard let self, let stream, self.runs[turnId] === stream else { return }
+                self.interrupt(turnId)
+            }
+        }
+        defer { stream.endBackground() }
 
         let engine = engine(turn: turn, conversation: conversation, own: own, inputs: inputs)
         let progress: (AskEngine.Progress) -> Void = { [weak self] event in
-            self?.show(event, turnId: turnId, projects: projects)
+            guard let self, !Task.isCancelled, self.runs[turnId] === stream else { return }
+            self.show(event, turnId: turnId, stream: stream, projects: projects)
         }
         do {
             if let scopeFailure { throw scopeFailure }
@@ -1020,6 +1051,7 @@ final class AskStore {
                 guard let (c, t) = locate(turnId), Self.onlyRead(all[c].turns[t], thread: thread) else { throw AskFailure(code: "state") }
                 try inputs.validate(in: self)
                 await refreshAccount(force: true)
+                guard canSendToModel, runs[turnId] === stream else { return }
                 let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
                 thread = thread.restarted(in: api)
                 update(turnId) { $0.steps = [] }
@@ -1139,16 +1171,14 @@ final class AskStore {
 
     /// A question's progress on screen: the answer as it streams, and a step per source read or search, ticked off
     /// as it returns.
-    private func show(_ event: AskEngine.Progress, turnId: UUID, projects: [Project]) {
+    private func show(_ event: AskEngine.Progress, turnId: UUID, stream: AskStream, projects: [Project]) {
         switch event {
         case .calling:
-            pendingDrafts.removeValue(forKey: turnId)
-            update(turnId) { $0.draft = "" }
+            stream.restart()
         case .text(let text):
-            pendingDrafts[turnId, default: ""] += text
-            scheduleDraftFlush()
+            stream.append(text)
         case .tools(let calls):
-            flushDrafts()
+            stream.flush()
             update(turnId) { turn in
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
@@ -1167,7 +1197,7 @@ final class AskStore {
                 }
             }
         case .result(let result):
-            flushDrafts()
+            stream.flush()
             update(turnId) { turn in
                 guard let index = turn.steps.firstIndex(where: { $0.id == result.callId }) else { return }
                 if !turn.steps[index].searching {
@@ -1192,27 +1222,8 @@ final class AskStore {
                 turn.steps[index].done = true
             }
         case .stepped:
-            flushDrafts()
+            stream.flush()
             save()
-        }
-    }
-
-    private func scheduleDraftFlush() {
-        guard draftFlushTask == nil else { return }
-        draftFlushTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(33))
-            self?.flushDrafts()
-        }
-    }
-
-    private func flushDrafts() {
-        draftFlushTask?.cancel()
-        draftFlushTask = nil
-        guard !pendingDrafts.isEmpty else { return }
-        let batch = pendingDrafts
-        pendingDrafts.removeAll(keepingCapacity: true)
-        for (turnId, chunk) in batch where !chunk.isEmpty {
-            update(turnId) { $0.draft += chunk }
         }
     }
 
@@ -1228,11 +1239,10 @@ final class AskStore {
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {
-        flushDrafts()
-        runs[turnId] = nil
+        let draft = runs.removeValue(forKey: turnId)?.close()
         update(turnId) { turn in
             change(&turn)
-            turn.draft = turn.status == .done ? "" : turn.draft
+            turn.draft = turn.status == .done ? "" : draft ?? turn.draft
         }
         if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.failure != .interrupted {
             finished = Finished(turn: turnId, mood: turn.status == .done ? turn.answer?.mood ?? .calm : nil)
@@ -1253,27 +1263,15 @@ final class AskStore {
 
     /// A question goes on for a while after the app leaves the screen. When iOS ends that time it is cut off and
     /// goes on when the app is back (`resumeInterrupted`).
-    private func beginBackground(_ turnId: UUID) {
-        backgroundTasks[turnId] = UIApplication.shared.beginBackgroundTask(withName: "ask") { [weak self] in
-            MainActor.assumeIsolated { self?.interrupt(turnId) }
-        }
-    }
-
-    private func endBackground(_ turnId: UUID) {
-        guard let task = backgroundTasks.removeValue(forKey: turnId) else { return }
-        UIApplication.shared.endBackgroundTask(task)
-    }
-
     private func interrupt(_ turnId: UUID) {
-        runs[turnId]?.cancel()
-        runs[turnId] = nil
+        let draft = runs.removeValue(forKey: turnId)?.close(cancel: true)
         update(turnId) { turn in
             guard turn.isRunning else { return }
+            if let draft { turn.draft = draft }
             turn.status = .failed
             turn.failure = .interrupted
         }
         save()
-        endBackground(turnId)
     }
 
     // MARK: Scheduled tasks
@@ -1618,10 +1616,9 @@ final class AskStore {
         }
         all[index].turns.append(turn)
         // A daily task would grow its conversation forever: the oldest runs go.
-        let extra = all[index].turns.count - ScheduledTask.maxRuns
-        if extra > 0 {
-            for old in all[index].turns.prefix(extra) where !old.isRunning { forget(old.id) }
-            all[index].turns.removeFirst(extra)
+        if all[index].turns.count > ScheduledTask.maxRuns {
+            let expired = all[index].trimTaskRuns(to: ScheduledTask.maxRuns)
+            for id in expired { forget(id) }
         }
         all[index].updatedAt = .now
         let id = all[index].id
@@ -1816,6 +1813,7 @@ final class AskStore {
 
     /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
     private func forget(_ turnId: UUID) {
+        runs.removeValue(forKey: turnId)?.close(cancel: true)
         thread(turnId).remove()
         let directory = imagesDirectory(turnId)
         for (file, load) in imageLoads where file.deletingLastPathComponent().path == directory.path {
@@ -1828,7 +1826,11 @@ final class AskStore {
     /// their answers drew), which would hold up the frame a question is sent in.
     private func save() {
         let all = all, store = store
-        saving.async { store.save(all) }
+        let drafts: [UUID: String] = runs.compactMapValues { stream in
+            let draft = stream.snapshot
+            return draft.isEmpty ? nil : draft
+        }
+        saving.async { store.save(AskConversation.recording(all, drafts: drafts)) }
     }
 
     // MARK: Pictures
@@ -2013,11 +2015,14 @@ final class AskStore {
         let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
         all.append(conversation)
         openId = conversation.id
-        Task { @MainActor [weak self] in
+        let stream = AskStream()
+        runs[turn.id] = stream
+        stream.task = Task { @MainActor [weak self] in
             // From when 问问 is on screen, so it can be watched from the start.
-            while self?.isVisible == false { try? await Task.sleep(for: .milliseconds(200)) }
+            while self?.isVisible == false && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .seconds(2.5))
             for step in first.steps {
+                guard !Task.isCancelled else { return }
                 self?.update(turn.id) { turn in
                     // The one before comes back once this has started.
                     if let last = turn.steps.indices.last { turn.steps[last].done = true }
@@ -2027,18 +2032,22 @@ final class AskStore {
                 }
                 try? await Task.sleep(for: .seconds(1.6))
             }
+            guard !Task.isCancelled else { return }
             self?.update(turn.id) { turn in for index in turn.steps.indices { turn.steps[index].done = true } }
             try? await Task.sleep(for: .seconds(2))
             var at = first.draft.startIndex
             while at < first.draft.endIndex {
+                guard !Task.isCancelled else { return }
                 let next = first.draft.index(at, offsetBy: Int.random(in: 2...6), limitedBy: first.draft.endIndex) ?? first.draft.endIndex
                 let piece = String(first.draft[at..<next])
-                self?.update(turn.id) { $0.draft += piece }
+                stream.append(piece)
                 at = next
                 try? await Task.sleep(for: .milliseconds(70))
             }
             // The rest of the answer's JSON: its cards and drafts.
             try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.runs.removeValue(forKey: turn.id)?.close()
             self?.update(turn.id) { turn in
                 turn.answer = first.answer
                 turn.status = .done

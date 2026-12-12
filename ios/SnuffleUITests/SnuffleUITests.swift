@@ -2043,6 +2043,33 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Sign-up to paid"].waitForExistence(timeout: 5), "the option is the next question")
     }
 
+    func testAskStopKeepsTheVisibleDraftAndRetryStartsClean() throws {
+        let replay: [[String: Any]] = [[
+            "question": "Look up last month",
+            "steps": [],
+            "draft": "Reading the figures. " + String(repeating: "more ", count: 45),
+            "answer": ["answer": "This cancelled reply must never land.", "followUps": ["Wrong reply"]]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-replay-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = launch(["-askConsented", "-tab", "ask", "-askReplay", file.path])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 20))
+        let streaming = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reading'")).firstMatch
+        XCTAssertTrue(streaming.waitForExistence(timeout: 5))
+        app.buttons["askStop"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let text = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Reading' OR label BEGINSWITH 'Reading'")).firstMatch
+        XCTAssertTrue(text.exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(text.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["askFollowUps"].firstMatch.waitForExistence(timeout: 2))
+    }
+
     /// An answer written while nothing is touched: its words run past the screen, then its chart, cards and next
     /// questions land under them, and none of it scrolls the answer being read. The button goes down to them.
     func testAskAnswerLandsWithoutScrolling() throws {
