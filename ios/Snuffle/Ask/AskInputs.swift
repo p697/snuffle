@@ -6,7 +6,7 @@ import SnuffleKit
 @MainActor
 final class AskInputs {
     let scope: UUID?
-    let projects: [Project]
+    private(set) var projects: [Project]
     let memory: String?
     private(set) var counting: Data?
     private(set) var definitions: AskCounting
@@ -64,11 +64,46 @@ final class AskInputs {
     /// a real digest, even after the person undoes the edit.
     func acceptApprovedCounting(in store: AskStore, project: UUID) {
         guard projectIds.contains(project) else { return }
-        let changed = AskCounting(projects: store.projects(for: scope))
+        let current = store.projects(for: scope)
+        let changed = AskCounting(projects: current)
         guard definitions.agrees(with: changed, in: projectIds.subtracting([project])),
               !definitions.agrees(with: changed, in: [project]) else { return }
         counting = Data()
         definitions = changed
+        if let index = projects.firstIndex(where: { $0.id == project }), let edited = current.first(where: { $0.id == project }) {
+            projects[index].metrics = edited.metrics
+        }
+    }
+
+    /// Only after the person opened and completed this turn's waiting connection offer. Subtract
+    /// exactly the requested addition: every pre-existing grant and rule must still match.
+    @discardableResult
+    func acceptApprovedConnection(in store: AskStore, project id: UUID, connector: ConnectorID) -> Bool {
+        guard store.model.settings.demoMode == demo, let before = projects.first(where: { $0.id == id }),
+              before.link(connector) == nil else { return false }
+        let current = store.projects(for: scope)
+        guard let index = current.firstIndex(where: { $0.id == id }),
+              let added = current[index].link(connector), !added.resourceId.isEmpty else { return false }
+        var prior = current
+        prior[index].links.removeAll { $0.connector == connector }
+        if current[index].revenueConnector == connector {
+            guard before.revenueConnector == nil || before.revenueConnector == connector else { return false }
+            prior[index].metrics.revenue = before.metrics.revenue
+        }
+        let access = AskAccess(projects: current)
+        guard access.includes(grants), AskAccess(projects: prior) == AskAccess(projects: projects),
+              definitions.agrees(with: AskCounting(projects: prior), in: projectIds) else { return false }
+        let next = AskCounting(projects: current)
+        guard MemoryBook(notes: notes).visible(in: projectIds, counting: definitions)
+                == MemoryBook(notes: store.memory.notes).visible(in: projectIds, counting: next) else { return false }
+        projects = current
+        grants = access
+        stamp = access.stamp
+        counting = Data()
+        definitions = next
+        revision = store.model.workspaceRevision
+        pro = store.model.pro.isPro
+        return true
     }
 
     /// An all-project chart is only meaningful in its original all-project scope.
