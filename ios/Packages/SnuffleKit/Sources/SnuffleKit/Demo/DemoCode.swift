@@ -9,7 +9,30 @@ enum DemoCode {
         var text: String
     }
 
+    /// Only snapshots actually represented here are valid. Unknown tags must not get today's file.
+    static func files(at ref: String?) -> [File] {
+        switch ref {
+        case nil, "HEAD", "v3.2.0": files
+        case "v3.1.0": [File(repository: "lumen/app", path: sharePath, text: """
+            func shareResult(_ result: ReviewResult) {
+                Analytics.send(.reviewShared)
+                presentShareSheet(result)
+            }
+            """)]
+        default: []
+        }
+    }
+
+    static let sharePath = "Sources/Review/ResultSharing.swift"
     static let files: [File] = [
+        File(repository: "lumen/app", path: sharePath, text: """
+        func shareResult(_ result: ReviewResult) {
+            presentShareSheet(result) { completed, error in
+                guard completed, error == nil else { return }
+                Analytics.send(.reviewShared)
+            }
+        }
+        """),
         File(repository: "lumen/app", path: "Sources/Analytics/AnalyticsEvent.swift", text: """
         import Foundation
 
