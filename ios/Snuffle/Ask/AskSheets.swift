@@ -11,6 +11,8 @@ struct AskCardSheet: View {
     var links: [AskLink]
     var onFollowUp: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.adaptive) private var adaptive
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -61,7 +63,7 @@ struct AskCardSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(adaptive.isShortHeight || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .disableVerticalToolbarIfAvailable()
     }
 
