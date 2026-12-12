@@ -2043,6 +2043,61 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Sign-up to paid"].waitForExistence(timeout: 5), "the option is the next question")
     }
 
+    func testAskResearchReportOpensInline() throws { try checkAskReport("zh-Hans") }
+    func testAskResearchReportGermanLayout() throws { try checkAskReport("de") }
+    func testAskResearchReportArabicLayout() throws { try checkAskReport("ar") }
+
+    private func checkAskReport(_ language: String) throws {
+        let points = [112, 147, 128, 174, 162, 211, 237].enumerated().map {
+            ["label": "2026-11-0\($0 + 1)", "value": $1] as [String: Any]
+        }
+        let project = UUID().uuidString
+        let text = "237[1] signups on the last day.\nOnly full days count.\n[[chart1]]\n\nWhich days changed?\nThe last two days both exceeded 200 signups.\n\nThe next release was still in review."
+        let replay: [[String: Any]] = [[
+            "question": "How did signups change?",
+            "steps": [
+                ["id": "trend", "title": "Signups", "source": "posthog", "name": "r1", "projectId": project,
+                 "query": "SELECT day, people FROM signups", "searching": false, "done": true,
+                 "visual": ["kind": "trend", "points": points, "money": false, "partialLast": false]],
+                ["id": "release", "title": "Releases", "source": "github", "name": "r2", "projectId": project,
+                 "query": "Releases", "searching": false, "done": true]
+            ],
+            "draft": "",
+            "answer": ["answer": text, "summaryParagraphs": 2, "charts": ["trend"],
+                       "cards": [["label": "Signups", "value": 237, "format": "count", "source": "posthog", "callId": "trend"]]]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-report-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path], language: language)
+        app.launch()
+        let expand = app.buttons["askExpandReport"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 30))
+        func paragraph(_ text: String) -> XCUIElement {
+            app.textViews.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)).firstMatch
+        }
+        XCTAssertTrue(paragraph("Only full days count.").exists)
+        XCTAssertFalse(paragraph("Which days changed?").exists)
+        if !expand.isHittable { app.swipeUp() }
+        XCTAssertTrue(expand.isHittable)
+        attach(app, name: "ask-report-\(language)")
+        if language == "zh-Hans" {
+            let share = app.buttons["askShare"].firstMatch
+            if !share.isHittable { app.swipeUp() }
+            share.tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+            app.descendants(matching: .any)["sharePreview"].firstMatch.swipeUp()
+            attach(app, name: "ask-report-share")
+            app.buttons["shareClose"].tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForNonExistence(timeout: 5))
+        }
+        expand.tap()
+        XCTAssertTrue(expand.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(paragraph("Which days changed?").waitForExistence(timeout: 4))
+        XCTAssertTrue(paragraph("still in review.").exists)
+        attach(app, name: "ask-report-open-\(language)")
+    }
+
     func testAskStopKeepsTheVisibleDraftAndRetryStartsClean() throws {
         let replay: [[String: Any]] = [[
             "question": "Look up last month",
