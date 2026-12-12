@@ -347,13 +347,14 @@ struct AskToolsTests {
         #expect(parsed.map(\.total) == [true, false, false] && parsed[1].platform == "ios" && parsed[1].short == 6)
 
         let span = try Self.span("2026-11-01", "2026-11-07")
-        let funnel = AskQueries.funnel(steps: ["paywall_viewed", "purchase"], span: span, windowDays: 7, mode: 1, clock: Self.clock)
+        let funnel = AskQueries.funnel(steps: ["paywall_viewed", "purchase"], span: span, windowDays: 7, mode: 1, clock: Self.clock, settings: Self.project().metrics)
         #expect(funnel.contains("windowFunnel(604800)(toDateTime(timestamp), event = 'paywall_viewed' AND timestamp < \(PostHogQueries.at(span.end)), event = 'purchase')"))
         #expect(funnel.contains("event IN ('paywall_viewed', 'purchase')"))
         let until = span.end.addingTimeInterval(7 * 86_400)
         #expect(funnel.contains("timestamp >= \(PostHogQueries.at(span.start)) AND timestamp < \(PostHogQueries.at(until))"), "later steps up to a week on")
         #expect(funnel.contains("countIf(level >= 2) AS step2") && funnel.hasSuffix("LIMIT 20"))
-        let recent = AskQueries.funnel(steps: ["a", "b"], span: try Self.span("2026-11-14", "2026-11-20"), windowDays: 7, mode: 1, clock: Self.clock)
+        let recent = AskQueries.funnel(steps: ["a", "b"], span: try Self.span("2026-11-14", "2026-11-20"), windowDays: 7, mode: 1,
+                                       clock: Self.clock, settings: Self.project().metrics)
         #expect(recent.contains("timestamp < \(PostHogQueries.at(Self.clock.now)) AND event IN"), "exclude future events on a partial day")
 
         for (breakdown, property) in [(AskTrafficBreakdown.referringDomain, "properties.$referring_domain"), (.utmSource, "properties.utm_source"), (.country, "properties.$geoip_country_code")] {

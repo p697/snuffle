@@ -139,8 +139,11 @@ struct AskDemo: Sendable {
         let zone = clock.timeZone
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
         let board = board(project, reaching: pair.previous.first, zone: zone)
-        // People add up over days when each send is someone new (a purchase), as `events` counts them.
-        let additive = measure.isAdditive || DemoWorld.askEvents(project.id).first { $0.name == measure.event }.map { $0.peopleShare >= 1 } == true
+        let event = countedEvent(measure, project: project)
+        // First appearances and single-send events (e.g. signup) have no repeats to subtract.
+        let unique = event.map { name in
+            DemoWorld.askEvents(project.id).first { $0.name == name }?.peopleShare == 1
+        } ?? (measure.metric == .newUsers)
         /// A span's count and its values: days added up, or people over several days counted once (fewer than the
         /// days' sum). Yesterday, set against today so far, only up to the same time.
         func count(_ span: AskSpan, upTo share: Double = 1, platform: String? = platform, counting: AskMeasure = measure) -> (total: Double, values: [String: Double]) {
@@ -152,7 +155,7 @@ struct AskDemo: Sendable {
                 for (name, value) in bucket.values { values[name, default: []].append(value) }
             }
             func combine(_ days: [Double]) -> Double {
-                counting.isAdditive || additive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
+                counting.isAdditive || unique || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
             }
             return (combine(total), values.mapValues(combine))
         }
@@ -163,7 +166,11 @@ struct AskDemo: Sendable {
         // of them, so every answer adds up to what the card says.
         var scale = (current: 1.0, previous: 1.0)
         if let card = card(measure, window: window, project: project) {
-            let whole = platform == nil ? (current.total, previous.total) : (count(pair.current, platform: nil).total, count(pair.previous, upTo: sameTime, platform: nil).total)
+            // The card counts people. Reuse its scale for sends, never its count.
+            var people = measure
+            people.people = true
+            let whole = platform == nil && people == measure ? (current.total, previous.total)
+                : (count(pair.current, platform: nil, counting: people).total, count(pair.previous, upTo: sameTime, platform: nil, counting: people).total)
             scale = (card.0 / max(1, whole.0), card.1 / max(1, whole.1))
         }
         // People stay whole; money and other numbers no card shows keep their own.
@@ -174,9 +181,12 @@ struct AskDemo: Sendable {
             var events = measure
             events.people = false
             let eventsNow = count(pair.current, counting: events), eventsBefore = count(pair.previous, upTo: sameTime, counting: events)
-            read.eventCounts[""] = (Int(eventsNow.total), Int(eventsBefore.total))
+            func sends(_ current: Double, _ previous: Double) -> (Int, Int) {
+                (Int((current * scale.current).rounded()), Int((previous * scale.previous).rounded()))
+            }
+            read.eventCounts[""] = sends(eventsNow.total, eventsBefore.total)
             for name in names {
-                read.eventCounts[name] = (Int(eventsNow.values[name] ?? 0), Int(eventsBefore.values[name] ?? 0))
+                read.eventCounts[name] = sends(eventsNow.values[name] ?? 0, eventsBefore.values[name] ?? 0)
             }
         }
         read.rows = names.map {
@@ -191,7 +201,8 @@ struct AskDemo: Sendable {
     /// The card's own numbers where the window is one the card shows, so the answer matches the card.
     private func card(_ measure: AskMeasure, window: AskWindow, project: Project) -> (Double, Double)? {
         guard measure.filters.isEmpty, !measure.groupsOnly else { return nil }
-        let metric: Metric? = switch (measure.metric, window) {
+        let sameEvent = measure.metric == .event && measure.event.map { project.metrics.newUsers == .event($0) } == true
+        let metric: Metric? = switch (sameEvent ? .newUsers : measure.metric, window) {
         case (.activeUsers, .today): .activeToday
         case (.activeUsers, .last7): .activeWeek
         case (.newUsers, .today): .newUsers
@@ -217,8 +228,8 @@ struct AskDemo: Sendable {
         let weeks = arguments.weeks
         let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
         let board = board(project, reaching: span.first, zone: clock.timeZone)
-        let measure = AskMeasure(arguments.start == nil ? .newUsers : .event, event: entry, filters: arguments.startFilters)
-        let repeated = arguments.start != nil && DemoWorld.askEvents(project.id).contains { $0.name == entry && $0.peopleShare < 1 }
+        let measure = AskMeasure(entry == nil ? .newUsers : .event, event: entry, filters: arguments.startFilters)
+        let repeated = DemoWorld.askEvents(project.id).contains { $0.name == entry && $0.peopleShare < 1 }
         let days = Double(span.days)
         let firstShare = repeated ? Self.distinct(days) / days : 1
         let returnShare = share(returning, arguments.returnFilters, project: project)
@@ -282,8 +293,11 @@ struct AskDemo: Sendable {
         return AskOutput.engagement(rows, project: project, span: span, platform: arguments.platform, query: query)
     }
 
-    func funnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {
+    func funnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, throughEnd: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
+        guard !throughEnd, steps.allSatisfy({ $0.platform == nil }) else {
+            throw ToolInvalid(detail: "Demo events have no per-step sender or completion timestamp.")
+        }
         let clock = clock(project)
         let zone = clock.timeZone
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: zone)
@@ -314,7 +328,7 @@ struct AskDemo: Sendable {
             if row[0] > 0 { weeks.append((AskDay(start, in: zone), row)) }
             start = next
         }
-        let query = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock)
+        let query = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock, settings: project.metrics)
         return AskOutput.funnel(weeks, steps: steps.map(\.label), project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: query)
     }
 
@@ -366,6 +380,11 @@ struct AskDemo: Sendable {
         return whole(Double(count), shares.sorted { $0.key < $1.key }, day: date)
     }
 
+    private func countedEvent(_ measure: AskMeasure, project: Project) -> String? {
+        if measure.metric == .newUsers, case .event(let event) = project.metrics.newUsers { return event }
+        return measure.event
+    }
+
     /// One day of a metric by platform (surface id); on one platform only when asked.
     func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
         guard let day, let pace = pace(project) else { return [:] }
@@ -381,14 +400,20 @@ struct AskDemo: Sendable {
             return [only: total.rounded()]
         }
         let events = DemoWorld.askEvents(project.id)
+        let event = countedEvent(measure, project: project)
         let parts: [String: Double] = switch measure.metric {
         case .activeUsers: day.active.mapValues(Double.init)
-        case .newUsers: day.new.mapValues { (Double($0) * share(measure.event, measure.filters, project: project)).rounded() }
+        case .newUsers where event == nil: day.new.mapValues(Double.init)
         case .pageviews:
             spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
-        case .event:
-            sent(measure.event, (events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
-                * share(measure.event, measure.filters, project: project))
+        case .event, .newUsers:
+            // Signup events are the very same people recorded on the board, each sending exactly once.
+            if event == MetricSettings.signupEvent, events.contains(where: { $0.name == event }) {
+                day.new.mapValues { (Double($0) * share(event, measure.filters, project: project)).rounded() }
+            } else {
+                sent(event, (events.first { $0.name == event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+                    * share(event, measure.filters, project: project))
+            }
         case .revenue: spread(day.revenue ?? 0, whole: false)
         case .orders: ordersByPlatform(day, project: project, shares: shares)
         }
