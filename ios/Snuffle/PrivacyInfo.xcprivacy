@@ -7,9 +7,10 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<!-- Platform reads and pasted keys go directly to the services. Stripe OAuth codes, account IDs and tokens pass through snuffle.ai only during exchange and renewal, without retention or logging.
+	     Memory actions and note counts exclude note text and project scope.
 	     Anonymous usage analytics go to PostHog (ios/ANALYTICS.md): which features are used (including opening desk mode and starting on-device dictation), consent to or withdrawal from AI sharing, where Ask settings was opened, how connects,
 	     refreshes and purchases end, switching platform cards and lists, replaying refresh marks, expanding or collapsing cards, opening the inbox with or without a dot, the count of projects refreshed before a stop, order lookup outcomes (without customer or order details), error categories, a random install id and the country from the IP address.
-	     问问 (server/PROTOCOL.md): a question, its optional user-attached photo, the aggregate numbers its tools return on the phone and the answer pass
+	     问问 (server/PROTOCOL.md): a question with the applicable on-device notes, its optional user-attached photo, the aggregate numbers its tools return on the phone and the answer pass
 	     through snuffle.ai to OpenAI or Anthropic in real time and are not stored (an own-key model is called straight
 	     from the phone). Collected by snuffle.ai: the AppTransaction id of the Apple Account (user id), a random
 	     install id, the App Store transactions behind Pro and question packs, counts (questions, tokens, cost), and

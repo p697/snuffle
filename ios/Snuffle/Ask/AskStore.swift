@@ -301,6 +301,15 @@ final class AskStore {
             store.remove()
             try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
         }
+        if arguments.contains("-askMemoryCorrectionFixture"), model.settings.demoMode, let project = model.projects.first,
+           memory.save("Original rule", projectId: project.id), let old = memory.notes.last {
+            let answer = AskAnswer(answer: "I'll use your new definition.", remember: [AskNote(text: "New rule")], forget: [MemoryBook.shortId(old)])
+            var turn = AskTurn(question: "Update the definition", status: .done, answer: answer)
+            turn.memory = memory.apply(answer, projects: [project], scope: project.id).map(MemoryChange.init)
+            let conversation = AskConversation(projectId: project.id, demo: true, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
         if arguments.contains("-feedbackFixture") {
             consented = true
             var readable = projects(for: nil)

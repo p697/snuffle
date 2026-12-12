@@ -597,11 +597,11 @@ enum Analytics {
         case saved, forgotten
         /// Taken back under the answer that changed it.
         case undone
-        /// Typed into or deleted from the list, or all of it forgotten.
-        case added, deleted, cleared
+        /// Added, edited or removed in the list. An edit can move the note to another project.
+        case added, edited, deleted, cleared
     }
 
-    /// What 问问 keeps in mind changed, and how many notes it holds now. Never a note's text.
+    /// What 问问 keeps in mind changed, and how many notes it holds now. Never their text or scope.
     static func askMemory(_ action: MemoryAction, notes: Int) {
         capture("ask_memory", ["action": action.rawValue, "notes": notes])
     }

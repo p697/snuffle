@@ -1,8 +1,7 @@
 import SnuffleKit
 import SwiftUI
 
-/// What 问问 keeps in mind (`MemoryNote`), on this phone only (demo mode keeps its own): sent with every question,
-/// kept by 问问 when the person tells it something lasting, and seen, added and deleted in the list.
+/// The person's on-device notes. Demo has a separate book. Only notes in scope go to the model.
 @MainActor
 @Observable
 final class MemoryStore {
@@ -14,6 +13,21 @@ final class MemoryStore {
 
     @ObservationIgnored private var demo: Bool
     @ObservationIgnored private var store: FileStore<[MemoryNote]>
+
+    @ObservationIgnored private var labels: (revision: UInt64, pro: Bool, scopes: MemoryScopes)?
+
+    /// Reuse one name index across up to 40 notes. A workspace or plan edit invalidates it. Demo has its own
+    /// short list that can change independently of the stored workspace.
+    var scopes: MemoryScopes {
+        let projects = model.projects
+        let pro = model.pro.isPro
+        if !model.settings.demoMode, let labels, labels.revision == model.workspaceRevision, labels.pro == pro {
+            return labels.scopes
+        }
+        let scopes = MemoryScopes(projects: projects) { !model.isLocked($0) }
+        if !model.settings.demoMode { labels = (model.workspaceRevision, pro, scopes) }
+        return scopes
+    }
 
     init(model: AppModel) {
         self.model = model
@@ -47,7 +61,8 @@ final class MemoryStore {
     /// The notes a question about `projects` reads, as the model gets them: those for every project and those about
     /// one of these. A note about a project the question cannot read stays out.
     func context(for projects: [Project]) -> String? {
-        MemoryBook.context(notes, projects: projects, full: isFull)
+        guard !notes.isEmpty else { return nil }
+        return MemoryBook.context(notes, projects: projects, full: isFull)
     }
 
     // MARK: Changing
@@ -56,9 +71,10 @@ final class MemoryStore {
     func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?) -> [MemoryBook.Change] {
         var book = MemoryBook(notes: notes)
         let changes = book.apply(answer, projects: projects, scope: scope)
-        let mutated = book.notes != notes
-        notes = book.notes
-        if mutated { store.saveInBackground(notes) }
+        if book.notes != notes {
+            notes = book.notes
+            store.saveInBackground(notes)
+        }
         for change in changes {
             switch change.kind {
             case .saved: Analytics.askMemory(.saved, notes: notes.count)
@@ -69,14 +85,29 @@ final class MemoryStore {
         return changes
     }
 
-    /// Typed into the list. False when there is nothing to keep or no room.
-    @discardableResult
-    func add(_ text: String, projectId: UUID? = nil) -> Bool {
+    func duplicates(_ text: String, projectId: UUID?, excluding id: UUID?) -> Bool {
         let text = MemoryNote.clean(text)
-        guard !text.isEmpty, !isFull else { return false }
-        guard !notes.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame && $0.projectId == projectId }) else { return true }
-        notes.append(MemoryNote(text: text, projectId: projectId, fromChat: false))
-        changed(.added)
+        guard !text.isEmpty else { return false }
+        return notes.contains { $0.id != id && $0.projectId == projectId && $0.text.caseInsensitiveCompare(text) == .orderedSame }
+    }
+
+    /// An edit may move a note across projects, but a stale form can never overwrite a concurrent correction.
+    @discardableResult
+    func save(_ text: String, projectId: UUID?, replacing previous: MemoryNote? = nil) -> Bool {
+        let text = MemoryNote.clean(text)
+        guard !text.isEmpty, !duplicates(text, projectId: projectId, excluding: previous?.id) else { return false }
+        if let projectId {
+            guard let project = model.projects.first(where: { $0.id == projectId }), !model.isLocked(project) else { return false }
+        }
+        if let previous {
+            guard let index = notes.firstIndex(of: previous), text != previous.text || projectId != previous.projectId else { return false }
+            notes[index] = MemoryNote(id: previous.id, text: text, projectId: projectId, created: previous.created, fromChat: false)
+            changed(.edited)
+        } else {
+            guard !isFull else { return false }
+            notes.append(MemoryNote(text: text, projectId: projectId, fromChat: false))
+            changed(.added)
+        }
         return true
     }
 
@@ -128,5 +159,40 @@ nonisolated struct MemoryChange: Codable, Hashable {
 
     var operation: MemoryBook.Change {
         MemoryBook.Change(note: note, kind: full == true ? .full : saved ? .saved : .forgotten, previous: previous)
+    }
+}
+
+/// Names for the list and the picker derive from the same workspace order. Even identical projects remain distinct.
+struct MemoryScopes {
+    let choices: [UUID]
+    private let names: [UUID: String]
+    private let readable: Set<UUID>
+
+    init(projects: [Project], canRead: (Project) -> Bool) {
+        let reserved = [String(localized: "全部项目"): 1, String(localized: "项目已移除"): 1]
+        let counts = projects.reduce(into: reserved) { $0[$1.name, default: 0] += 1 }
+        var names: [UUID: String] = [:]
+        var choices: [UUID] = []
+        for (index, project) in projects.enumerated() {
+            var name = project.name
+            if counts[name, default: 0] > 1 {
+                name = Format.number(index + 1) + " · " + name
+                if let resource = project.links.first?.name, resource != project.name, !resource.isEmpty {
+                    name += " · " + resource
+                }
+            }
+            names[project.id] = name
+            if canRead(project) { choices.append(project.id) }
+        }
+        self.choices = choices
+        self.names = names
+        readable = Set(choices)
+    }
+
+    func allows(_ project: UUID) -> Bool { readable.contains(project) }
+
+    func label(for project: UUID?) -> String {
+        guard let project else { return String(localized: "全部项目") }
+        return names[project] ?? String(localized: "项目已移除")
     }
 }

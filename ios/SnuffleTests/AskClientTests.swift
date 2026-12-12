@@ -301,6 +301,49 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(result["forget"]?.items, [])
     }
 
+    func testMemoryScopesKeepDuplicateNamesAndMissingProjectsDistinct() {
+        let one = Project(name: "Twin", tint: .ink, links: [])
+        let two = Project(name: "Twin", tint: .ink, links: [])
+        let reserved = Project(name: String(localized: "全部项目"), tint: .ink, links: [])
+        let scopes = MemoryScopes(projects: [one, two, reserved], canRead: { $0.id == one.id })
+        XCTAssertNotEqual(scopes.label(for: reserved.id), scopes.label(for: nil))
+        XCTAssertNotEqual(scopes.label(for: one.id), scopes.label(for: two.id))
+        XCTAssertNotEqual(scopes.label(for: UUID()), scopes.label(for: nil))
+        XCTAssertEqual(scopes.choices, [one.id])
+        XCTAssertFalse(scopes.allows(two.id))
+    }
+
+    func testMemoryEditsProtectOtherNotesAndMakeAnOldUndoStale() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let memory = ask.memory
+        let first = try XCTUnwrap(model.projects.first)
+        let second = try XCTUnwrap(model.projects.dropFirst().first)
+        let text = "Use local time \(UUID())"
+        let saved = memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text)]), projects: [first], scope: first.id)
+        let original = try XCTUnwrap(saved.first)
+        defer { memory.delete(original.note.id) }
+        XCTAssertTrue(memory.canUndo(MemoryChange(original)))
+        XCTAssertFalse(memory.save("Changed", projectId: UUID(), replacing: original.note))
+        XCTAssertTrue(memory.save(text, projectId: second.id))
+        let another = try XCTUnwrap(memory.notes.last)
+        defer { memory.delete(another.id) }
+        XCTAssertFalse(memory.save(text, projectId: second.id, replacing: original.note))
+        XCTAssertTrue(memory.save("Changed \(text)", projectId: nil, replacing: original.note))
+        let edited = try XCTUnwrap(memory.note(original.note.id))
+        XCTAssertNil(edited.projectId)
+        XCTAssertEqual(edited.created, original.note.created)
+        XCTAssertFalse(edited.fromChat)
+        XCTAssertFalse(memory.save("Stale form", projectId: first.id, replacing: original.note))
+        XCTAssertFalse(memory.canUndo(MemoryChange(original)))
+        memory.undo(MemoryChange(original))
+        XCTAssertEqual(memory.note(original.note.id), edited)
+        XCTAssertEqual(memory.note(another.id), another)
+    }
+
     func testOnlyChangesToVisibleNotesInvalidateAnActiveQuestion() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
@@ -310,11 +353,11 @@ final class AskClientTests: XCTestCase {
         let visible = try XCTUnwrap(model.projects.first)
         let hidden = try XCTUnwrap(model.projects.dropFirst().first)
         let first = AskInputs(ask, scope: visible.id)
-        XCTAssertTrue(ask.memory.add("Unrelated \(UUID())", projectId: hidden.id))
+        XCTAssertTrue(ask.memory.save("Unrelated \(UUID())", projectId: hidden.id))
         let hiddenNote = try XCTUnwrap(ask.memory.notes.last)
         defer { ask.memory.delete(hiddenNote.id) }
         XCTAssertNoThrow(try first.validate(in: ask))
-        XCTAssertTrue(ask.memory.add("For this question \(UUID())", projectId: visible.id))
+        XCTAssertTrue(ask.memory.save("For this question \(UUID())", projectId: visible.id))
         let visibleNote = try XCTUnwrap(ask.memory.notes.last)
         defer { ask.memory.delete(visibleNote.id) }
         XCTAssertThrowsError(try first.validate(in: ask))
