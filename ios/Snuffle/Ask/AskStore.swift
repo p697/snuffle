@@ -357,7 +357,7 @@ final class AskStore {
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: AskStream] = [:]
     /// A fold or rotation can rebuild the transcript while someone is reading.
-    @ObservationIgnored var reportReading = AskReportReading()
+    @ObservationIgnored var answerReading = AskAnswerReading()
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
     @ObservationIgnored private var approvals: [String: (continuation: CheckedContinuation<Bool?, Never>, timeout: Task<Void, Never>)] = [:]
     @ObservationIgnored private var cancelledApprovals: Set<String> = []

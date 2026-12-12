@@ -3439,6 +3439,15 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["askRemoveSelection"].exists)
         attach(app, name: "ask-alternative-\(language)")
         if language == "zh-Hans" {
+            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Pro,", "44"))
+            XCTAssertEqual(row.count, 1, "Each comparison row is one accessibility element")
+            let share = app.buttons["askShare"].firstMatch
+            if !share.isHittable { app.swipeUp() }
+            share.tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 8))
+            attach(app, name: "ask-alternative-share")
+            app.buttons["shareClose"].tap()
+            XCTAssertTrue(restore.waitForExistence(timeout: 6))
             let add = app.buttons["askAttachChart"].firstMatch
             if !add.isHittable { app.swipeDown() }
             add.tap()

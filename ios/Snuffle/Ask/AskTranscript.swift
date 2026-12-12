@@ -156,7 +156,7 @@ struct AskTranscript: View {
         .onScrollPhaseChange { _, value in
             phase = value
             if value == .interacting, let last, last.isRunning, !ask.draft(for: last).isEmpty {
-                ask.reportReading.open(last.questionId)
+                ask.answerReading.open(last.questionId)
             }
         }
         .environment(\.askComposerInset, bottomInset)
@@ -1383,9 +1383,20 @@ private struct AskAnswerView: View {
     @State private var replying: ShownReview?
     /// This answer's displayed figures, attachments and share image use the same choice
     /// even when a chart is recreated after scrolling. Never invalidate other turns.
-    @State private var selections: [String: AskChartSelection] = [:]
+    @State private var localPage: AskAnswerReading.Page?
+    private var page: AskAnswerReading.Page {
+        if let localPage, localPage.question == turn.questionId { return localPage }
+        return ask.answerReading.page(turn.questionId)
+    }
+
+    private func select(_ choice: AskChartSelection, for id: String) {
+        var next = page
+        next.selections[id] = choice
+        ask.answerReading.remember(next)
+        localPage = next
+    }
+
     @State private var copied = false
-    @State private var expanded: UUID?
     @State private var overlapsJump = false
     @Environment(\.askComposerInset) private var composerInset
 
@@ -1398,7 +1409,7 @@ private struct AskAnswerView: View {
 
     var body: some View {
         let draft = ask.draft(for: turn)
-        let folded = answer?.summaryParagraphs != nil && expanded != turn.questionId && !ask.reportReading.contains(turn.questionId)
+        let folded = answer?.summaryParagraphs != nil && !page.expanded
         let preview = folded ? turn.reportSummary : nil
         let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
@@ -1435,9 +1446,11 @@ private struct AskAnswerView: View {
     private var expand: some View {
         let inset = composerInset
         return Button {
-            guard expanded != turn.questionId else { return }
-            ask.reportReading.open(turn.questionId)
-            expanded = turn.questionId
+            guard !page.expanded else { return }
+            var next = page
+            next.expanded = true
+            ask.answerReading.remember(next)
+            localPage = next
             Analytics.askEvidence(.expandReport)
         } label: {
             HStack(spacing: 7) {
@@ -1588,12 +1601,12 @@ private struct AskAnswerView: View {
             if let exploration = turn.exploration(for: id) {
                 AskExplorationView(exploration: exploration, step: step, companion: turn.step(exploration.companionCallId),
                                    detailSource: turn.step(exploration.detail?.callId), attachments: turn.chartAttachments(exploration),
-                                   snapshot: selections[id], onSelection: { selections[id] = $0 })
+                                   snapshot: page.selections[id], onSelection: { select($0, for: id) })
             } else if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
                 AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment, evidence: step,
-                             snapshot: selections[id], onSelection: { selections[id] = $0 })
+                             snapshot: page.selections[id], onSelection: { select($0, for: id) })
             }
         }
     }
@@ -1650,7 +1663,7 @@ private struct AskAnswerView: View {
             .accessibilityIdentifier("askCopy")
             button("square.and.arrow.up", label: String(localized: "分享")) {
                 model.feedback.tap()
-                sheets.openShare(.answer(turn, selections: selections), from: .answer)
+                sheets.openShare(.answer(turn, selections: page.selections), from: .answer)
             }
             .accessibilityIdentifier("askShare")
             if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {

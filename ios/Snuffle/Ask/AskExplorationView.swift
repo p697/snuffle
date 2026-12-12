@@ -372,17 +372,19 @@ private struct AskChangePanel: View {
                 periodHeading(panel.labels[safe: 1] ?? "")
                 heading(String(localized: "变化"))
             }
+            .accessibilityHidden(true)
             ForEach(panel.rows.indices, id: \.self) { i in
                 if i > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                 let item = panel.rows[i]
+                // GridRow forwards label modifiers to each cell. Give one cell the complete
+                // description, including the periods, so a row is read only once.
                 GridRow {
                     label(item.label).frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
-                    if let before = item.values.first { value(before, bold: false) }
-                    if let now = item.values[safe: 1] { value(now, bold: true) }
-                    delta(item)
+                        .accessibilityLabel(Text(verbatim: spoken(item)))
+                    if let before = item.values.first { value(before, bold: false).accessibilityHidden(true) }
+                    if let now = item.values[safe: 1] { value(now, bold: true).accessibilityHidden(true) }
+                    delta(item).accessibilityHidden(true)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Text(verbatim: spoken(item)))
             }
         }
     }
