@@ -44,7 +44,13 @@ enum AskOutput {
             text += "; \(filters)"
             if unrestricted { text += "; these conditions describe event fields, with no SDK filter" }
         }
-        if let platform { text += "; \(platformText(platform, settings: settings))" }
+        if measure.comparesSharedAndNativeSDKs, let platform, platform.hasPrefix("app:"), AskQueries.systems(platform, settings: settings) != nil {
+            text += "; \(platformScope(platform, in: project))"
+        } else if let platform {
+            text += "; \(platformText(platform, settings: settings))"
+        } else if measure.comparesSharedAndNativeSDKs {
+            text += "; no additional sender filter, including shared SDKs across systems"
+        }
         if !measure.groups.isEmpty {
             if measure.metric == .newUsers, case .firstSeen = settings.newUsers { text += "; group on the original first event" }
             text += measure.groupsOnly ? "; total covers the union of named groups" : "; total includes missing and unmatched values"
@@ -151,7 +157,9 @@ enum AskOutput {
             fields.append(AskJSON.Field(key: "count", value: .string(measure.people ? "people" : "times")))
         }
         fields.append(AskJSON.Field(key: "definition", value: .string(definition(measure, project: project, platform: platform))))
-        if let platform { fields.append(AskJSON.Field(key: "platform", value: .string(platform))) }
+        if let sender = platform ?? (measure.comparesSharedAndNativeSDKs ? "app:all" : nil) {
+            fields.append(AskJSON.Field(key: "platform", value: .string(sender)))
+        }
         if project.metrics.platformProperty == nil, platform != nil || breakdown == .platform {
             let event: String? = switch measure.metric {
             case .newUsers: if case .event(let name) = project.metrics.newUsers { name } else { nil }
