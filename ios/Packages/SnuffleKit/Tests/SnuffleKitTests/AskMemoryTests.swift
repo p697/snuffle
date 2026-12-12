@@ -123,6 +123,26 @@ struct AskMemoryTests {
         #expect(book.notes.map(\.projectId) == [Self.ferry.id, Self.lumen.id])
     }
 
+    @Test func matchingCorrectionsKeepBothInheritedScopes() throws {
+        let one = MemoryNote(id: Self.ferry.id, text: "Old one", projectId: Self.ferry.id, fromChat: true)
+        let two = MemoryNote(id: DemoWorld.lumenId, text: "Old two", projectId: Self.lumen.id, fromChat: true)
+        let first = MemoryBook.shortId(one), second = MemoryBook.shortId(two)
+        let answer = try #require(AskAnswer.read(#"""
+        {"answer":"OK","remember":[{"text":"New","project":null},{"text":"New","project":null}],
+         "forget":["\#(first)","\#(second)"]}
+        """#, pages: [:]))
+        var book = MemoryBook(notes: [one, two])
+        let changes = Self.apply(&book, remember: answer.remember, forget: answer.forget)
+        #expect(changes.map(\.previous) == [one, two])
+        #expect(book.notes.map(\.projectId) == [Self.ferry.id, Self.lumen.id])
+        #expect(book.notes.map(\.text) == ["New", "New"])
+        let invalid = try #require(AskAnswer.read(#"""
+        {"answer":"OK","remember":[{"text":"One","project":null},{"text":"Two","project":null}],
+         "forget":["\#(first)","\#(first)"]}
+        """#, pages: [:]))
+        #expect(invalid.remember.isEmpty && invalid.forget.isEmpty)
+    }
+
     @Test(arguments: ["", #","project":false"#, #","project":42"#, #","project":"  ""#])
     func malformedScopeCannotWidenOrLeaveBehindADelete(_ field: String) throws {
         let answer = try #require(AskAnswer.read(#"{"answer":"OK","remember":[{"text":"New"\#(field)}],"forget":["abcdef"]}"#, pages: [:]))

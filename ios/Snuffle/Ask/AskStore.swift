@@ -768,15 +768,32 @@ final class AskStore {
     }
 
     static func startsFreshOnRetry(_ turn: AskTurn, kept: AskThread?, currentModel: String?, access: AskAccess, memory: String?, after revocation: Date = .distantPast) -> Bool {
-        guard turn.status != .stopped, turn.failure?.code != "state", turn.askedAt > revocation, let kept, kept.model == currentModel,
+        guard turn.status != .stopped, turn.failure?.code != "state", turn.askedAt > revocation, let kept, !kept.hasAnswer,
+              kept.attemptedAt == turn.askedAt, kept.model == currentModel,
               kept.access == access, kept.memory == memory, kept.question == turn.question else { return true }
         return false
     }
 
+    /// An interrupted write may already have taken effect. Even a change without its result, or a step absent from
+    /// the checkpoint, needs the person's decision before another attempt. This also guards automatic API switches.
+    static func onlyRead(_ turn: AskTurn, thread: AskThread) -> Bool {
+        guard turn.answer == nil, !thread.hasAnswer, turn.memory?.isEmpty != false, turn.tasks?.isEmpty != false,
+              turn.changes?.isEmpty != false, turn.offers?.isEmpty != false,
+              thread.steps.allSatisfy({ AskTools[$0.name]?.access == .reads }) else { return false }
+        let completed = Set(thread.steps.map(\.callId))
+        return turn.steps.allSatisfy { completed.contains($0.id) }
+    }
+
+    static func mayResumeAutomatically(_ turn: AskTurn, kept: AskThread?, fresh: Bool, access: Data) -> Bool {
+        guard !fresh, let kept, turn.failure == .interrupted, turn.access == access else { return false }
+        return onlyRead(turn, thread: kept)
+    }
+
     /// Asks a question that stopped or failed again: from its last finished step when it has one with the same
     /// model; otherwise from the start under a new id (the server took the old one).
-    func retry(_ turnId: UUID) {
-        guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode, !all[c].turns[t].isRunning else { return }
+    func retry(_ turnId: UUID, automatic: Bool = false) {
+        guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode,
+              [.failed, .stopped].contains(all[c].turns[t].status) else { return }
         if let failure = accessFailure(for: all[c].projectId) {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
@@ -806,11 +823,17 @@ final class AskStore {
         let kept = demo ? nil : thread(turnId).load()
         let model = demo ? nil : (ownModel?.model.transcriptName ?? "official")
         let fresh = Self.startsFreshOnRetry(turn, kept: kept, currentModel: model, access: inputs.grants, memory: inputs.memory, after: revokedAt)
+        if automatic, !Self.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: inputs.stamp) {
+            update(turnId) { $0.failure = AskFailure(code: "state") }
+            save()
+            return
+        }
+        // The file has been read once. A second interruption must use the new attempt's own checkpoint.
+        thread(turnId).remove()
         update(turnId) { turn in
             if fresh {
                 // A stopped question was released already; any other may still be running on the server.
                 if !demo, turn.status != .stopped { abandoned = turn.questionId }
-                thread(turnId).remove()
                 turn.questionId = UUID()
                 turn.steps = []
             }
@@ -836,7 +859,7 @@ final class AskStore {
         for conversation in all where conversation.demo == model.settings.demoMode {
             for turn in conversation.turns where turn.status == .failed && turn.failure == .interrupted && turn.askedAt.timeIntervalSinceNow > -600 {
                 guard turn.askedAt > revoked, canSend(withPhoto: (turn.photoCount ?? 0) > 0) else { continue }
-                retry(turn.id)
+                retry(turn.id, automatic: true)
             }
         }
     }
@@ -985,6 +1008,8 @@ final class AskStore {
             } catch let failure as AskFailure where failure.code == "model_changed" && own == nil {
                 // The official model moved to the other API while this question ran: begin it again there.
                 guard canSendToModel else { return }
+                guard let (c, t) = locate(turnId), Self.onlyRead(all[c].turns[t], thread: thread) else { throw AskFailure(code: "state") }
+                try inputs.validate(in: self)
                 await refreshAccount(force: true)
                 let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
                 thread = thread.restarted(in: api)
@@ -994,6 +1019,7 @@ final class AskStore {
             guard canSendToModel else { return }
             try inputs.validate(in: self)
             thread.access = inputs.grants
+            thread.attemptedAt = turn.askedAt
             file.saveInBackground(thread)
             let seconds = Date.now.timeIntervalSince(started)
             // Only the person's words become notes: a task's own question changes none.
@@ -1015,9 +1041,12 @@ final class AskStore {
             }
         } catch {
             // What finished is kept, so asking again goes on from there — unless the person stopped or deleted it.
-            let status = locate(turnId).map { all[$0.0].turns[$0.1].status }
-            if Self.keepsThread(for: status), thread.calls > 0 {
+            let current = locate(turnId).map { all[$0.0].turns[$0.1] }
+            // Even a first call interrupted before its first token can resume from its known, read-only opening.
+            if current?.askedAt == turn.askedAt, Self.keepsThread(for: current?.status),
+               thread.calls > 0 || current?.failure == .interrupted {
                 thread.access = inputs.grants
+                thread.attemptedAt = turn.askedAt
                 file.saveInBackground(thread)
             }
             guard !(error is CancellationError), canSendToModel else { return }
@@ -1078,7 +1107,7 @@ final class AskStore {
                     return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
                 }
                 if AskTools[call.name]?.isChange == true {
-                    return await self.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
+                    return await self.changeTool(call, turnId: turnId, conversationId: asked, projects: projects, inputs: inputs)
                 }
                 if AppTools.handles(call.name) {
                     return await self.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
@@ -1262,19 +1291,19 @@ final class AskStore {
 
     /// A change tool the model called: what it would change is read and shown, waits for the person's go-ahead when
     /// it alters what exists, then is made, with what takes it back kept on the change.
-    private func changeTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, projects: [Project]) async -> AskToolResult {
+    private func changeTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, projects: [Project], inputs: AskInputs) async -> AskToolResult {
         let provider = model.provider
         let prepared: PreparedChange
         switch await provider.prepare(call, projects: projects) {
         case .refused(let result): return result
         case .ready(let ready): prepared = ready
         }
-        guard canSendToModel else { return .declined(prepared.change, title: prepared.title, timedOut: false) }
+        guard canSendToModel, (try? inputs.validate(in: self)) != nil else { return .declined(prepared.change, title: prepared.title, timedOut: false) }
         update(turnId) { $0.changes = ($0.changes ?? []) + [prepared.change] }
         save()
         if prepared.change.confirm {
             let approved = await approval(prepared.change.id)
-            guard approved == true, canSendToModel else {
+            guard approved == true, canSendToModel, (try? inputs.validate(in: self)) != nil else {
                 setChange(prepared.change.id, in: turnId) { $0.status = .declined }
                 save()
                 Analytics.askChange(prepared.change, outcome: approved == nil ? .timedOut : .declined)

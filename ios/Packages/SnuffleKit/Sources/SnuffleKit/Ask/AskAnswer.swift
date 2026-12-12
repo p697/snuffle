@@ -347,8 +347,16 @@ public struct AskNote: Codable, Hashable, Sendable {
         guard raw["remember"] == nil || raw["remember"]?.items != nil,
               raw["forget"] == nil || raw["forget"]?.items != nil,
               requested.count <= limit, dropped.count <= MemoryNote.limit else { return ([], []) }
+        var ids: [String] = []
+        for value in dropped {
+            guard case .string(let name) = value else { return ([], []) }
+            let id = AskRun.normalized(name)
+            guard !id.isEmpty else { return ([], []) }
+            ids.append(id)
+        }
         var remember: [AskNote] = []
-        for item in requested {
+        var forget: [String] = []
+        for (index, item) in requested.enumerated() {
             guard case .string(let value) = item["text"] else { return ([], []) }
             let text = MemoryNote.clean(value)
             let project: String?
@@ -362,15 +370,17 @@ public struct AskNote: Codable, Hashable, Sendable {
             }
             guard !text.isEmpty else { return ([], []) }
             let note = AskNote(text: text, project: project)
-            if !remember.contains(note) { remember.append(note) }
+            // Identical replacements can inherit different projects. Collapse only repeated pairs.
+            if ids.indices.contains(index) {
+                if let earlier = forget.firstIndex(of: ids[index]) {
+                    guard remember[earlier] == note else { return ([], []) }
+                    continue
+                }
+                forget.append(ids[index])
+            } else if remember.dropFirst(forget.count).contains(note) { continue }
+            remember.append(note)
         }
-        var forget: [String] = []
-        for value in dropped {
-            guard case .string(let name) = value else { return ([], []) }
-            let id = AskRun.normalized(name)
-            guard !id.isEmpty else { return ([], []) }
-            if !forget.contains(id) { forget.append(id) }
-        }
+        for id in ids.dropFirst(requested.count) where !forget.contains(id) { forget.append(id) }
         return (remember, forget)
     }
 }

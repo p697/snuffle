@@ -294,8 +294,10 @@ The unannotated steps remain the source for numeric verification.
   The phone binds each checkpoint to its readable projects, resources and connections. On a scope change it
   omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
   Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
-  earlier injected notes, tool results and thinking. Only matching checkpoints resume. Withdrawing consent also
-  stops older turns from entering follow-ups or resuming automatically after consent is granted again.
+  earlier injected notes, tool results and thinking. An automatic resume needs a matching, unfinished checkpoint
+  from that exact attempt with only known reads. Writes, unknown steps or a missing checkpoint require a manual
+  retry. An automatic API switch also stops after a write. Withdrawing consent prevents earlier turns from
+  entering follow-ups or resuming automatically after consent is granted again.
   Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context

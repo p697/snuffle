@@ -64,4 +64,16 @@ struct AskAccessTests {
             #expect(!sent.contains("PRIVATE_"))
         }
     }
+
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func aFinishedAnswerCannotBeAnInterruptedOpening(_ api: AskAPI) throws {
+        var first = AskThread(api: api, model: "test", question: "Hello", context: "{}", history: [], tools: [], locale: nil, timeZone: nil)
+        first.attemptedAt = .now
+        let opening = try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode(first))
+        #expect(!opening.hasAnswer)
+        #expect(opening.attemptedAt == first.attemptedAt)
+        #expect(opening.restarted(in: .messages).attemptedAt == first.attemptedAt)
+        first.items.append(["role": "assistant", "type": "message", "content": "Done"])
+        #expect(first.hasAnswer)
+    }
 }

@@ -58,6 +58,11 @@ public struct AskThread: Codable, Sendable {
     public var memory: String?
     /// Local proof that earlier turns and their tools are still readable. Never sent to a model or the relay.
     public var access: AskAccess?
+    /// The phone's start time of this attempt. A retry of the same turn must not reuse a file from before it.
+    public var attemptedAt: Date?
+
+    /// A finished reply is kept for history and feedback. Sending it again could repeat a memory operation.
+    public var hasAnswer: Bool { AskDialect.answers(api, items.last) }
     /// What they attached to the question (`AskAttachment.context`), sent just before it.
     public var attached: String?
     /// The reviews they attached, by the name an answer may show them with ("a1"; `AskAttachment.reviewRefs`).
@@ -247,6 +252,7 @@ public struct AskThread: Codable, Sendable {
     public func restarted(in api: AskAPI) -> AskThread {
         var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone, access: access)
         thread.calls = calls
+        thread.attemptedAt = attemptedAt
         return thread
     }
 
