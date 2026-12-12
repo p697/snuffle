@@ -164,6 +164,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives
   ratings; Play Console's Cloud Storage reports would need a sensitive OAuth scope and the developer account id. A
   store a project lacks is a slot to connect it, which a long press hides for a product not on that platform.
+  Ask reads these cached listings without a network call, including for `reviews(limit: 0)`. A rating can
+  have no text. The App Store split is available only when all cached storefronts (up to 50) have matching
+  totals and five bins. The average weights published storefront averages, which may already be rounded.
+  Ask labels the lookup and star-page freshness separately. Play only has regional shares. Review filters
+  select written reviews on this phone and leave the cumulative store ratings unchanged.
   Reviews in another language than the app's read translated as they come on screen (`ReviewTranslator`).
   `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what Google Play says when they are too
   few. iOS translates on the phone when both languages are already downloaded (iOS 26+); everything else goes to
