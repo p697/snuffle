@@ -86,6 +86,7 @@ struct StripeSubscriptionsTool: SourceTool {
         catch { return AskRun.failed(.stripe, error) }
     }
     func demo(_ arguments: StripeClient.Status?, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        guard project.stripe != nil else { return AskRun.notAvailable(.stripe, "Connect Stripe to this project.") }
         guard let arguments else { return output(.sample) }
         let counts: [StripeClient.Status: Int] = [.active: StripeSubscriptions.sample.active, .trialing: StripeSubscriptions.sample.trialing, .pastDue: 3]
         return output(arguments, count: counts[arguments] ?? 0)

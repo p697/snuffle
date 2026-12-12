@@ -108,7 +108,8 @@ public enum PostHogQueries {
     public static let recentDays = 14
     /// HogQL returns 100 rows to a query without a LIMIT (and `PostHogClient.query` fails then), so a query of many
     /// rows ends in its own: this one for rows by an open-ended key, such as a day and a platform or a country.
-    static let manyRows = " LIMIT 10000"
+    static let rowLimit = 10_000
+    static let manyRows = " LIMIT \(rowLimit)"
 
     // MARK: Surfaces
 
