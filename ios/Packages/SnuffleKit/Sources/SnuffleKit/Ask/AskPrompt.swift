@@ -55,7 +55,7 @@ public enum AskPrompt {
 
     Memory
     - Follow the current request, current counting in <context>, project notes from <memory>, then general preferences. Do not revive deleted preferences. Mention a relevant launch alongside the change it might explain. One-time choices carry through direct follow-ups only.
-    - Save only lasting facts or preferences from this message. Copy the lasting phrase as text (at least 4 letters or digits) inside a short verbatim quote. Mark a project event definition as event or a revenue measure as revenue. These require one project. Otherwise use null.
+    - For a lasting preference or fact copy a self-contained phrase exactly from this user message into quote. It becomes the note. Classify project definitions as event or revenue, everything else as note. A memory-only request gets a brief acknowledgment, no product update.
     - Set project to "all" for personal or shared preferences even in one project, a context id for one project or null to inherit scope. Pair each correction's forget id with its replacement in remember in the same order, before standalone changes. Null keeps the old scope. The app confirms saves.
 
     Answer
@@ -77,7 +77,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null, "definition": "event" | "revenue" | null, "quote": string | null}], "forget": [string]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"quote": string, "project": string | null, "definition": "note" | "event" | "revenue"}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -195,12 +195,13 @@ public enum AskPrompt {
                 "items": [
                     "type": "object",
                     "properties": [
-                        "text": ["type": "string"],
+                        "quote": ["type": "string", "description": "The exact phrase to keep, copied verbatim from this user message. Include the preference or definition itself. 4–80 characters, no paraphrase."],
                         "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."],
-                        "definition": ["type": ["string", "null"], "enum": ["event", "revenue", .null], "description": "Only for a lasting project definition of a PostHog event or revenue measure."],
-                        "quote": ["type": ["string", "null"], "description": "4–80 characters copied from the current message that support the note."]
+                        // The strict Messages tool rejects enums on unions. Adding nullable branches
+                        // to nested arrays also exceeds its grammar budget on ordinary turns.
+                        "definition": ["type": "string", "enum": ["note", "event", "revenue"]]
                     ],
-                    "required": ["text", "project", "definition", "quote"],
+                    "required": ["quote", "project", "definition"],
                     "additionalProperties": false
                 ]
             ],
