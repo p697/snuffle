@@ -124,7 +124,8 @@ final class SnuffleUITests: XCTestCase {
     func testProjectOpensLinearConfirmationDirectly() {
         let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"])
         app.launch()
-        app.buttons["card-Pocket Ferry"].tap()
+        projectHeader(app, named: "Pocket Ferry").tap()
+        XCTAssertTrue(app.staticTexts["Pocket Ferry"].waitForExistence(timeout: 5))
         let tile = app.buttons["addSource-linear"]
         for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
         tile.tap()
@@ -515,8 +516,8 @@ final class SnuffleUITests: XCTestCase {
     }
 
     // The center can hit a nested traffic button. Target the same header in either layout direction.
-    private func projectHeader(_ app: XCUIApplication) -> XCUICoordinate {
-        let card = app.buttons["card-Lumen Notes"]
+    private func projectHeader(_ app: XCUIApplication, named name: String = "Lumen Notes") -> XCUICoordinate {
+        let card = app.buttons["card-\(name)"]
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         return card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
     }
