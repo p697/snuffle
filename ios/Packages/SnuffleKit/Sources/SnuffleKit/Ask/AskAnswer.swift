@@ -617,9 +617,16 @@ public enum AskText {
     /// The end of text still streaming that may yet turn into an `emptyFence`.
     static var emptyFenceStart: Regex<Substring> { /\s*\n[ \t]*(?:`{1,2}|```[A-Za-z0-9_-]*\s*(?:\{\s*\}?|\[\s*\]?)?\s*`{0,3}\s*)?$/ }
 
-    /// The text without the empty code blocks it ends with; every other block stays.
+    /// A model sometimes serializes its UI metadata after prose. Treat the reserved block as
+    /// neither a card nor instructions. Keep code in other languages, including real JSON samples.
+    static var metadataFence: Regex<Substring> { /\n[ \t]*```(?:cards|panels)[ \t]*\r?\n\s*[\[\{]/ }
+
+    /// The visible text before any reserved metadata and without empty trailing code blocks.
     static func droppingEmptyFences(_ text: String) -> String {
         var text = text
+        if let marker = text.firstMatch(of: metadataFence) {
+            text = String(text[..<marker.range.lowerBound]).replacing(/\s+$/, with: "")
+        }
         while let match = text.firstMatch(of: emptyFence) { text = String(text[..<match.range.lowerBound]) }
         return text
     }

@@ -196,11 +196,13 @@ The model and effort are the route's when the run starts and stay the run's. A r
 `protocol` other than the run's model speaks is 409 `model_changed`: the app reads the account again and starts the
 run's conversation again in the new protocol, under the same run id.
 
-For `messages`, the app offers a tool named `answer` (`eager_input_streaming`, strict) on every call and the model
+For `messages`, the app offers a tool named `answer` (`eager_input_streaming`, strict) while tools are allowed. The model
 gives its answer as that tool's input, which streams as it is written: Anthropic's models that write progress updates
 (Claude Sonnet 5.5, Opus 5.5) hold back text that follows a tool result until the reply is complete. A call that
 calls `answer` is metered as `answered` and ends the run, which then takes one more call, for the app to ask again for
-an answer that showed nothing; `answer` runs nothing and is not counted as a tool call.
+an answer that showed nothing; `answer` runs nothing and is not counted as a tool call. When tools are disabled,
+the schema moves from `answer` to `output_config.format`. Duplicating it in both places can exceed the
+provider's structured-output limits.
 
 Once admitted, the answer is `text/event-stream`: the provider's events exactly as it sends them, then one of the
 server's own:
@@ -257,10 +259,16 @@ their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. 
 A person may attach up to ten photos per question, and may send photos without words: the model then reads "(A photo, no words.)" in their place, and the app shows the photos with no question bubble, naming the turn 图片 in titles. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the earlier turns the conversation keeps are included newest first while they fit the ten-photo budget, each in its own turn's message. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
 
 The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
-blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning
+blocks or Chat Completions messages) and preserves model output and tool results across calls, so reasoning
 (OpenAI's encrypted items, Anthropic's thinking blocks, DeepSeek's `reasoning_content`) carries from call to call.
 Own-key calls use the provider's adapter for its protocol: OpenAI Responses, Anthropic Messages, or OpenAI-compatible
 Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
+
+A read can carry the phone's local evidence alias and whether team changes have already been checked.
+After a read-only batch, Messages and Responses can receive a short reminder in the user role about
+unexamined changes, limits on causal claims or a requested draft. It uses local aliases and the original
+question (up to 720 bytes), never text from the tools. It adds no model call and does not run any tools.
+The unannotated steps remain the source for numeric verification.
 
 - At most `callsMax` (16) model calls; the last, or any call once the conversation passes 300,000 characters,
   may not call tools. Most questions take one or two: the budget is for work that builds on what it read (a chart

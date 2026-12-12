@@ -53,6 +53,10 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     /// How the answer names the result ("r2", its place in the run), set by `AskEngine` as it comes back.
     public var name: String?
 
+    /// Set only by the phone on successful metric reads. Tools are offered across the whole
+    /// conversation, so seeing a changes tool does not mean this particular project has history.
+    var canCheckChanges: Bool?
+
     public static let maxOutput = 24_000
 
     /// Every source read by this result, falling back to `source` for single-source or persisted results.
