@@ -125,6 +125,80 @@ struct AskSalesTests {
         #expect(result(sales, today) == nil)
     }
 
+    @Test func subscriptionSubtotalUsesReconciledKindsRatherThanPlanNames() throws {
+        func result(_ days: [RevenueDetail.Day]) throws -> JSONValue {
+            let output = AskSales.run(days, project: Self.ferry, window: Self.week, split: .country)
+            return try #require(JSONValue.parse(output.json.text))
+        }
+        let mixed = try result(Self.sold)
+        #expect(mixed["subscriptions"] == ["revenue": 27.98, "revenueBefore": 24.99])
+        #expect(mixed["total"]?["revenueBefore"] == 104.97)
+        #expect(mixed["byCountry"]?.items?.allSatisfy { $0["subscriptions"] == nil } == true)
+        var unavailable = Self.sold
+        unavailable[0].split[.kind] = ["unknown": .init(revenue: 2.99, orders: 1)]
+        let unknown = try result(unavailable)
+        #expect(unknown["subscriptions"] == ["revenue": .null, "revenueBefore": 24.99])
+        unavailable[0].split[.kind] = ["new": .init(revenue: 1.99, orders: 1)]
+        unavailable[3].split[.kind] = ["new": .init(revenue: 25.99, orders: 1)]
+        let mismatched = try result(unavailable)
+        #expect(mismatched["subscriptions"]?["revenue"] == .null, "daily discrepancies cannot cancel")
+        #expect(mismatched["total"]?["revenue"] == 27.98)
+    }
+
+    @Test func dailyRevenueDoesNotSubtractRefundsTwiceOrInventMissingMeasures() throws {
+        let span = try AskToolsTests.span("2026-11-16", "2026-11-17")
+        let read = AskOutput.Revenue(days: ["2026-11-16": ["revenue": 35, "mrr": 10, "refunded revenue": 5],
+                                           "2026-11-17": ["revenue": -2, "mrr": 10, "refunded revenue": 2]])
+        let output = AskOutput.revenue(read, project: Self.ferry, span: span, chart: .mrr, query: nil)
+        let value = try #require(JSONValue.parse(output.json.text))
+        #expect(value["sums"] == ["revenue": 33, "refundedRevenue": 7])
+        #expect(value["definition"]?.string?.contains("one-time") == true)
+        #expect(value["definition"]?.string?.contains("payout") == true)
+    }
+
+    @Test func onlyPaymentRelatedSamplesExplainCollectionLimits() {
+        func response(_ event: String, project: Project = Self.ferry) -> AskJSON {
+            AskOutput.catalog(.init(event: event, sampled: 20, properties: []), project: project, query: nil).json
+        }
+        #expect(response("note_saved")["paymentScope"] == nil)
+        #expect(response("CheckoutCompleted")["paymentScope"] != nil)
+        var project = Self.ferry
+        project.metrics.revenue = .posthogEvent(event: "fulfilled", valueProperty: "fee")
+        #expect(response("fulfilled", project: project)["paymentScope"] != nil)
+    }
+
+    @Test func onlyCompleteRevenueCatColumnsCanSupplySumsAndTrends() throws {
+        let span = try AskToolsTests.span("2026-11-15", "2026-11-17")
+        var read = AskOutput.Revenue(days: [
+            "2026-11-15": ["revenue": 8, "refunded transactions": 0],
+            "2026-11-16": ["refunded transactions": 0],
+            "2026-11-17": ["revenue": 20, "refunded transactions": 1]
+        ])
+        func result(_ data: AskOutput.Revenue) -> AskOutcome {
+            AskOutput.revenue(data, project: Self.ferry, span: span, chart: .revenue, query: nil)
+        }
+        let gap = result(read)
+        #expect(gap.json["sums"]?["refunds"]?.text == "1")
+        #expect(gap.json["sums"]?["revenue"] == nil && gap.visual == nil)
+        read.days["2026-11-16"]?["revenue"] = 0
+        let full = result(read)
+        #expect(full.json["sums"]?["revenue"]?.text == "28")
+        #expect(full.visual?.points.map(\.value) == [8, 0, 20])
+    }
+
+    @Test func overdueSubscriptionCountCannotPredictChurn() async throws {
+        let shop = try #require(DemoWorld.projects.first { $0.id == DemoWorld.atlasId })
+        let result = await AskToolsTests.demo("stripe_subscriptions", #"{"status":"past_due"}"#, project: shop)
+        let status = try #require(JSONValue.parse(result.output))
+        #expect(status["status"] == "past_due" && status["count"] != nil)
+        #expect(status["definition"]?.string?.contains("churn") == true)
+        let today = AskDay(AskToolsTests.world.simulatedNow, in: .gmt)
+        let first = today.adding(days: -RevenueDetail.span, in: .gmt)
+        let end = today.adding(days: -1, in: .gmt)
+        let month = await AskToolsTests.demo("stripe_revenue", #"{"from":"\#(first)","to":"\#(end)"}"#, project: shop)
+        #expect(JSONValue.parse(month.output)?["days"] == 30)
+    }
+
     @Test func saysWhenThereIsNoRevenue() throws {
         let quiet = AskToolsTests.project()
         let json = try AskToolsTests.object(AskSales.run([], project: quiet, window: Self.week, split: nil).json.text)
@@ -243,6 +317,7 @@ struct AskSalesTests {
         let json = try #require(JSONValue.parse(read.output))
         #expect(json["active"]?.int == 47 && json["cancelling"]?.int == 15)
         #expect(json["cancellingPercent"]?.double == 31.9)
+        #expect(json["definition"]?.string?.contains("no switch dates") == true)
         #expect(json["movement"]?["churned"] != nil)
     }
 }
