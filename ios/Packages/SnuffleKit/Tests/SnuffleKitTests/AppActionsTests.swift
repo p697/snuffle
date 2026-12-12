@@ -169,6 +169,82 @@ struct AppActionsTests {
         #expect(more.contains("active_month") && !more.contains("total_users") && !more.contains("revenue"))
     }
 
+    @Test func projectOnlyToolsNeverReadOrChangeAnotherProjectOrGlobalSettings() throws {
+        var state = AppState(settings: AppSettings(), projects: [Self.ferry], toDos: .init(names: ["gone": "Old title"]),
+                             shelves: [Self.atlas.id: [.init(id: 1, name: "Other board")]], scope: .project)
+        let other = AskContext.id(Self.atlas)
+        let read = AppActions.run(Self.call(AppTools.read, [:]), state: &state, fromTask: false)
+        let result = try #require(JSONValue.parse(read.result.output))
+        #expect(result["home"] == nil && result["appearance"] == nil && result["projects"]?.items?.count == 1)
+        #expect(!read.result.output.contains("Old title") && !read.result.output.contains("Other board"))
+        for call in [
+            Self.call(AppTools.read, ["part": "home"]),
+            Self.call(AppTools.read, ["part": "appearance"]),
+            Self.call(AppTools.read, ["project": .string(other)]),
+            Self.call(AppTools.change, ["part": "project", "project": .string(other), "set": #"{"name":"Wrong"}"#]),
+            Self.call(AppTools.change, ["part": "home", "set": #"{"todo_hidden":true}"#]),
+            Self.call(AppTools.change, ["part": "appearance", "set": #"{"theme":"dark"}"#])
+        ] {
+            let run = AppActions.run(call, state: &state, fromTask: false)
+            #expect(run.edit == nil && !run.result.output.contains(other))
+            #expect(JSONValue.parse(run.result.output)?["projects"] == .array([.string(AskContext.id(Self.ferry))]))
+        }
+        let update = Self.call(AppTools.change, ["part": "project", "set": #"{"name":"First"}"#])
+        let changed = AppActions.run(update, state: &state, fromTask: false)
+        #expect(changed.edit?.projectId == Self.ferry.id)
+        #expect(state.projects.first?.name == "First")
+        let request = Self.call(AppTools.offer, ["do": "open", "project": .string(other), "screen": "project_settings"])
+        guard case .refused(let refusal) = AppOffer.step(request, projects: state.projects, fromTask: false) else {
+            Issue.record("An out-of-scope project cannot get an offer")
+            return
+        }
+        #expect(!refusal.output.contains(other) && !refusal.output.contains(Self.atlas.name))
+    }
+
+    @Test func lockedProjectsKeepGlobalSwitchesButPreventPartialListEdits() throws {
+        let layout = ToDoLayout(slot: 2, order: ["private"], names: ["private": "Hidden"])
+        var state = AppState(settings: AppSettings(), projects: [Self.ferry], toDos: layout, scope: .limited)
+        let output = AppActions.run(Self.call(AppTools.read, [:]), state: &state, fromTask: false).result.output
+        let fields = try #require(JSONValue.parse(output)?["home"]?.fields)
+        #expect(Set(fields.keys) == ["todo_hidden", "todo_folds_when_clear"])
+        #expect(!output.contains("Hidden") && !output.contains("private"))
+        for key in ["order", "todo_cells", "todo_names"] {
+            let set = #"{"todo_hidden":true,"\#(key)":\#(key == "todo_names" ? "{}" : "[]")}"#
+            let run = AppActions.run(Self.call(AppTools.change, ["part": "home", "set": .string(set)]), state: &state, fromTask: false)
+            #expect(run.edit == nil && state.toDos == layout)
+            #expect(JSONValue.parse(run.result.output)?["error"] == "invalid")
+        }
+        let hide = Self.call(AppTools.change, ["part": "home", "set": #"{"todo_hidden":true}"#])
+        let hidden = AppActions.run(hide, state: &state, fromTask: false)
+        #expect(hidden.edit?.fields.map(\.key) == ["todo_hidden"] && !hidden.result.output.contains("Hidden"))
+        #expect(state.toDos.hidden && state.toDos.names == layout.names && state.toDos.slot == layout.slot)
+        let theme = Self.call(AppTools.change, ["part": "appearance", "set": #"{"theme":"dark"}"#])
+        let applied = AppActions.run(theme, state: &state, fromTask: false)
+        #expect(applied.edit?.part == .appearance)
+        #expect(state.settings.theme == .dark)
+    }
+
+    @Test func todoTokensRoundTripWithoutExposingConnectionIdsOrObsoleteNames() throws {
+        let connection = UUID()
+        let cell = ToDo(kind: .number(id: "issues", connection: connection), title: "Issues", connectors: [.linear], count: 1)
+        let layout = ToDoLayout(names: [cell.id: "Open work", "gone": "Removed account"])
+        var state = AppState(settings: AppSettings(), projects: [Self.ferry, Self.atlas], toDos: layout, cells: [cell])
+        let output = AppActions.run(Self.call(AppTools.read, ["part": "home"]), state: &state, fromTask: false).result.output
+        let home = try #require(JSONValue.parse(output)?["home"])
+        let token = try #require(home["cells"]?.items?.first?["id"]?.text)
+        #expect(home["todo_names"]?[token] == "Open work" && home["todo_cells"] == .array([.string(token)]))
+        #expect(!output.contains(connection.uuidString) && !output.contains("Removed account"))
+        let edit = #"{"todo_names":{"\#(token)":"New label"},"todo_cells":["\#(token)"],"order":["\#(AskContext.id(Self.atlas))","todo","\#(AskContext.id(Self.ferry))"]}"#
+        let updated = AppActions.run(Self.call(AppTools.change, ["part": "home", "set": .string(edit)]), state: &state, fromTask: false)
+        #expect(updated.edit != nil && state.projects.first?.id == Self.atlas.id && state.toDos.slot == 1)
+        #expect(state.toDos.names[cell.id] == "New label" && state.toDos.names["gone"] == "Removed account")
+        #expect(!updated.result.output.contains(connection.uuidString) && !updated.result.output.contains("Removed account"))
+        let invalid = Self.call(AppTools.change, ["part": "home", "set": #"{"todo_names":{"gone":"No"}}"#])
+        let error = AppActions.run(invalid, state: &state, fromTask: false)
+        #expect(error.edit == nil && state.toDos.names["gone"] == "Removed account")
+        #expect(!error.result.output.contains(connection.uuidString) && !error.result.output.contains("Removed account"))
+    }
+
     // MARK: Offers
 
     @Test func anOfferIsCheckedAgainstTheProjects() throws {
@@ -198,5 +274,13 @@ struct AppActionsTests {
         #expect(output["done"] as? Bool == true && output["tools"] as? [String] == ["changes", "issues"])
         offer.status = .closed
         #expect(AskToolResult.offered(offer, title: "t", project: nil, tools: []).addsTools == nil)
+    }
+
+    @Test func newProjectOutsideThisConversationOnlyReportsCompletion() throws {
+        let offer = AppOffer(id: "new", kind: .newProject, projectId: Self.atlas.id, why: "", status: .done, waits: true)
+        let result = AskToolResult.offered(offer, title: "t", project: nil, tools: [])
+        #expect(result.projectId == nil && result.addsTools == nil)
+        let output = try #require(JSONValue.parse(result.output))
+        #expect(output["done"] == true && output["project"] == nil)
     }
 }

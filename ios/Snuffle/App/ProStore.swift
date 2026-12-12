@@ -185,10 +185,14 @@ final class ProStore {
         #endif
     }
 
-    func restore() async {
-        try? await AppStore.sync()
+    /// Refresh even after cancellation. Callers waiting for this particular restore
+    /// must distinguish a completed sync from an unrelated entitlement change.
+    @discardableResult
+    func restore() async -> Bool {
+        let synced = (try? await AppStore.sync()) != nil
         await refreshEntitlements()
         onPurchasesChanged?()
+        return synced
     }
 
     /// A relay request must wait for the local StoreKit proof, including on a cold start. Prices and renewal

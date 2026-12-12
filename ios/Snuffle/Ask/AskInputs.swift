@@ -6,12 +6,12 @@ import SnuffleKit
 @MainActor
 final class AskInputs {
     let scope: UUID?
-    let projects: [Project]
+    private(set) var projects: [Project]
     let memory: String?
     private(set) var counting: Data?
     private(set) var definitions: AskCounting
     private let demo: Bool
-    private let projectIds: Set<UUID>
+    private var projectIds: Set<UUID>
     private let notes: [MemoryNote]
     private(set) var grants: AskAccess
     private var revision: UInt64
@@ -49,12 +49,8 @@ final class AskInputs {
         let readable = store.projects(for: scope)
         let updated = AskAccess(projects: readable)
         let latest = scope == nil ? store.memory.scopes.counting : AskCounting(projects: readable)
-        guard updated.includes(grants), definitions.agrees(with: latest, in: projectIds) else {
+        guard updated == grants, definitions.agrees(with: latest, in: projectIds) else {
             throw AskFailure(code: "state")
-        }
-        if updated != grants {
-            grants = updated
-            stamp = updated.stamp
         }
         revision = store.model.workspaceRevision
         pro = store.model.pro.isPro
@@ -64,11 +60,69 @@ final class AskInputs {
     /// a real digest, even after the person undoes the edit.
     func acceptApprovedCounting(in store: AskStore, project: UUID) {
         guard projectIds.contains(project) else { return }
-        let changed = AskCounting(projects: store.projects(for: scope))
+        let current = store.projects(for: scope)
+        let changed = AskCounting(projects: current)
         guard definitions.agrees(with: changed, in: projectIds.subtracting([project])),
               !definitions.agrees(with: changed, in: [project]) else { return }
         counting = Data()
         definitions = changed
+        if let index = projects.firstIndex(where: { $0.id == project }), let edited = current.first(where: { $0.id == project }) {
+            projects[index].metrics = edited.metrics
+        }
+    }
+
+    /// Only after the person opened and completed this turn's waiting connection offer. Subtract
+    /// exactly the requested addition: every pre-existing grant and rule must still match.
+    @discardableResult
+    func acceptApprovedConnection(in store: AskStore, project id: UUID, connector: ConnectorID) -> Bool {
+        guard store.model.settings.demoMode == demo, let before = projects.first(where: { $0.id == id }),
+              before.link(connector) == nil else { return false }
+        let current = store.projects(for: scope)
+        guard let index = current.firstIndex(where: { $0.id == id }),
+              let added = current[index].link(connector), !added.resourceId.isEmpty else { return false }
+        var prior = current
+        prior[index].links.removeAll { $0.connector == connector }
+        if current[index].revenueConnector == connector {
+            guard before.revenueConnector == nil || before.revenueConnector == connector else { return false }
+            prior[index].metrics.revenue = before.metrics.revenue
+        }
+        guard AskAccess(projects: prior) == grants,
+              definitions.agrees(with: AskCounting(projects: prior), in: projectIds) else { return false }
+        return adopt(current, in: store)
+    }
+
+    /// A completed new-project offer grants just that project. Pro can unlock projects that were
+    /// already on this phone when the person opened the offer. Neither widens a scoped question.
+    @discardableResult
+    func acceptApprovedExpansion(in store: AskStore, newProject id: UUID?, existing: Set<UUID>) -> Bool {
+        guard store.model.settings.demoMode == demo else { return false }
+        let current = store.projects(for: scope)
+        let prior = current.filter { projectIds.contains($0.id) }
+        let added = Set(current.map(\.id)).subtracting(projectIds)
+        if let id {
+            guard !existing.contains(id), scope == nil ? added == [id] : added.isEmpty else { return false }
+        } else {
+            guard !pro, store.model.pro.isPro, added.isSubset(of: existing) else { return false }
+        }
+        guard AskAccess(projects: prior) == grants,
+              definitions.agrees(with: AskCounting(projects: prior), in: projectIds) else { return false }
+        if added.isEmpty { return (try? validate(in: store)) != nil }
+        return adopt(current, in: store)
+    }
+
+    private func adopt(_ current: [Project], in store: AskStore) -> Bool {
+        let next = scope == nil ? store.memory.scopes.counting : AskCounting(projects: current)
+        guard MemoryBook(notes: notes).visible(in: projectIds, counting: definitions)
+                == MemoryBook(notes: store.memory.notes).visible(in: projectIds, counting: next) else { return false }
+        projects = current
+        projectIds = Set(current.map(\.id))
+        grants = AskAccess(projects: current)
+        stamp = grants.stamp
+        counting = Data()
+        definitions = next
+        revision = store.model.workspaceRevision
+        pro = store.model.pro.isPro
+        return true
     }
 
     /// An all-project chart is only meaningful in its original all-project scope.

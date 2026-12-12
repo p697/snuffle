@@ -11,6 +11,7 @@ struct AskOfferCard: View {
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @State private var open = false
+    @State private var session: AskOfferSession?
 
     var body: some View {
         Group {
@@ -75,11 +76,21 @@ struct AskOfferCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askOffer")
-        .sheet(isPresented: $open, onDismiss: { ask.offerClosed(offer, in: turnId) }) { sheet }
+        .sheet(item: presented, onDismiss: {
+            if let session { ask.offerClosed(session) }
+            session = nil
+        }, content: sheet)
+    }
+
+    /// Pass the actual session to the sheet on its first frame. Keep it through
+    /// dismissal so a reconnect can finish saving before we settle its offer.
+    private var presented: Binding<AskOfferSession?> {
+        Binding(get: { open ? session : nil }, set: { open = $0 != nil })
     }
 
     private func go() {
-        ask.offerOpened(offer)
+        guard let session = ask.offerOpened(offer, in: turnId) else { return }
+        self.session = session
         open = true
     }
 
@@ -158,23 +169,25 @@ struct AskOfferCard: View {
     }
 
     @ViewBuilder
-    private var sheet: some View {
+    private func sheet(_ session: AskOfferSession) -> some View {
         switch offer.kind {
         case .connect:
             if let project, let connector = offer.connector {
-                AddProjectFlow(model: model, target: .project(project.id), locked: true, opening: .connect(connector))
+                AddProjectFlow(model: model, target: .project(project.id), locked: true, opening: .connect(connector), didSave: session.saved)
                     .onAppear { Analytics.addProjectOpened(.ask) }
             }
         case .signIn:
-            if let project, let connector = offer.connector { ReconnectSheet(project: project, platform: connector) }
+            if let project, let connector = offer.connector {
+                ReconnectSheet(project: project, platform: connector, didSignIn: session.signedIn)
+            }
         case .newProject:
             if model.canAddProject {
-                AddProjectFlow(model: model, target: .newProject).onAppear { Analytics.addProjectOpened(.ask) }
+                AddProjectFlow(model: model, target: .newProject, didSave: session.saved).onAppear { Analytics.addProjectOpened(.ask) }
             } else {
                 PaywallView(reason: .projects)
             }
         case .pro:
-            PaywallView(reason: .ask)
+            PaywallView(reason: .ask, didUpgrade: session.upgraded)
         case .open:
             screen
         }

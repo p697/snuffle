@@ -149,7 +149,8 @@ final class ProStoreTests: XCTestCase {
 
         let original = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == ProStore.lifetime })
         let restored = ProStore()
-        await restored.restore()
+        let synced = await restored.restore()
+        XCTAssertTrue(synced)
         XCTAssertEqual(restored.activeProductId, ProStore.lifetime)
         XCTAssertNotNil(restored.entitlement)
         XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == ProStore.lifetime }.map(\.identifier), [original.identifier])
