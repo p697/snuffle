@@ -66,6 +66,7 @@ struct StoreView: View {
                                 .padding(.bottom, 24)
                             }
                             .scrollIndicators(.hidden)
+                            .modifier(YieldNudgeOnScroll())
                             .refreshable {
                                 await model.refreshAll()
                                 await model.listingsLanded()
@@ -97,6 +98,7 @@ struct StoreView: View {
                                 .padding(.bottom, 24)
                             }
                             .scrollIndicators(.hidden)
+                            .modifier(YieldNudgeOnScroll())
                             .refreshable {
                                 await model.refreshAll()
                                 await model.listingsLanded()
@@ -149,6 +151,7 @@ struct StoreView: View {
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)
+                        .modifier(YieldNudgeOnScroll())
                         .clearsTabBar()
                         .background(Palette.paper)
                         .refreshable {

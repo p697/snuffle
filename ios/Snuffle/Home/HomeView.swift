@@ -200,6 +200,7 @@ struct HomeView: View {
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
         }
         .scrollIndicators(.hidden)
+        .modifier(YieldNudgeOnScroll())
         .clearsTabBar()
         .background(Palette.paper)
         .refreshable { await model.refreshAll() }

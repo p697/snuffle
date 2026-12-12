@@ -85,6 +85,7 @@ struct MoneyView: View {
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)
+                        .modifier(YieldNudgeOnScroll())
                         .refreshable { await model.refreshAll() }
                         .frame(width: adaptive.leadingPaneWidth)
 
@@ -100,6 +101,7 @@ struct MoneyView: View {
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)
+                        .modifier(YieldNudgeOnScroll())
                         .refreshable { await model.refreshAll() }
                         .frame(maxWidth: .infinity)
                     }
@@ -141,6 +143,7 @@ struct MoneyView: View {
                         .padding(.bottom, 24)
                     }
                     .scrollIndicators(.hidden)
+                    .modifier(YieldNudgeOnScroll())
                     .clearsTabBar()
                     .background(Palette.paper)
                     .refreshable { await model.refreshAll() }

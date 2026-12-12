@@ -43,10 +43,10 @@ struct AskHome: View {
         let line = AskHomeLine.pick(firstVisit: ask.conversations.isEmpty, stale: stale)
         AskHomeLayout {
             Text(line.text)
-                .font(Typeface.title(24))
+                .font(Typeface.title(separateSuggestions ? 22 : 24))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, separateSuggestions ? 16 : 28)
                 .opacity(settled && !lifted ? 1 : 0)
                 .animation(.easeOut(duration: 0.25), value: settled && !lifted)
                 .accessibilityAddTraits(.isHeader)
