@@ -13,8 +13,8 @@ final class AdaptiveLayoutTests: XCTestCase {
         let ask = AskStore(model: model)
         let project = try XCTUnwrap(model.projects.first)
         let text = "Activation means completing a first project, even if the person started it the previous day."
-        let changes = ask.memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text)]), projects: [project], scope: project.id)
-        let note = try XCTUnwrap(changes.first?.note)
+        XCTAssertTrue(ask.memory.save(text, projectId: project.id))
+        let note = try XCTUnwrap(ask.memory.notes.last)
         defer { ask.memory.delete(note.id) }
         var portraitHeight: CGFloat?
         for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {

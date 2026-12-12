@@ -176,7 +176,9 @@ final class AppModel {
     @ObservationIgnored private var changeLogLoaded = false
     private var demoChangeLog = ChangeLog()
     /// Demo mode's projects and 待你处理 as the person or 问问 arranged them since it was turned on.
-    private var demoProjects: [Project]?
+    private var demoProjects: [Project]? {
+        didSet { workspaceRevision &+= 1 }
+    }
     private var demoToDos: ToDoLayout?
 
     // Local presentation only. Never rewrite a project's chosen metrics or sync a fold to another device.

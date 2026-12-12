@@ -298,8 +298,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   When an answer finishes, additions, removals and corrections each get one undo. The same list opens under the answer or in Ask settings.
   A note can apply to all projects or to a single accessible project. The person can edit either its text or
   its scope. Losing access leaves the note local until they explicitly choose a new scope.
+  An automatic save copies a short phrase from this very question. One-off choices stay in the conversation.
+  A project event definition follows its PostHog connection and resource. A revenue definition follows that
+  project's billing source, measure, currency and applicable time zone. When these change, the definition stays
+  visible in the same list for confirmation, editing or deletion. Earlier untyped notes stay as written.
   A change to visible notes drops the previous model prefix, preserving the visible conversation. A change
   to project or source access prevents old data from being reused in a follow-up or retry.
+  The app also checks the metric definitions for cached results and interrupted questions. A display name or
+  refreshed count does not change the check. The original answer and its undo remain available on the phone.
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
   pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
   itself out over the whole screen.
