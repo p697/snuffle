@@ -11,7 +11,7 @@ final class AskInputs {
     private(set) var counting: Data?
     private(set) var definitions: AskCounting
     private let demo: Bool
-    private let projectIds: Set<UUID>
+    private var projectIds: Set<UUID>
     private let notes: [MemoryNote]
     private(set) var grants: AskAccess
     private var revision: UInt64
@@ -49,12 +49,8 @@ final class AskInputs {
         let readable = store.projects(for: scope)
         let updated = AskAccess(projects: readable)
         let latest = scope == nil ? store.memory.scopes.counting : AskCounting(projects: readable)
-        guard updated.includes(grants), definitions.agrees(with: latest, in: projectIds) else {
+        guard updated == grants, definitions.agrees(with: latest, in: projectIds) else {
             throw AskFailure(code: "state")
-        }
-        if updated != grants {
-            grants = updated
-            stamp = updated.stamp
         }
         revision = store.model.workspaceRevision
         pro = store.model.pro.isPro
@@ -90,15 +86,38 @@ final class AskInputs {
             guard before.revenueConnector == nil || before.revenueConnector == connector else { return false }
             prior[index].metrics.revenue = before.metrics.revenue
         }
-        let access = AskAccess(projects: current)
-        guard access.includes(grants), AskAccess(projects: prior) == AskAccess(projects: projects),
+        guard AskAccess(projects: prior) == grants,
               definitions.agrees(with: AskCounting(projects: prior), in: projectIds) else { return false }
-        let next = AskCounting(projects: current)
+        return adopt(current, in: store)
+    }
+
+    /// A completed new-project offer grants just that project. Pro can unlock projects that were
+    /// already on this phone when the person opened the offer. Neither widens a scoped question.
+    @discardableResult
+    func acceptApprovedExpansion(in store: AskStore, newProject id: UUID?, existing: Set<UUID>) -> Bool {
+        guard store.model.settings.demoMode == demo else { return false }
+        let current = store.projects(for: scope)
+        let prior = current.filter { projectIds.contains($0.id) }
+        let added = Set(current.map(\.id)).subtracting(projectIds)
+        if let id {
+            guard !existing.contains(id), scope == nil ? added == [id] : added.isEmpty else { return false }
+        } else {
+            guard !pro, store.model.pro.isPro, added.isSubset(of: existing) else { return false }
+        }
+        guard AskAccess(projects: prior) == grants,
+              definitions.agrees(with: AskCounting(projects: prior), in: projectIds) else { return false }
+        if added.isEmpty { return (try? validate(in: store)) != nil }
+        return adopt(current, in: store)
+    }
+
+    private func adopt(_ current: [Project], in store: AskStore) -> Bool {
+        let next = scope == nil ? store.memory.scopes.counting : AskCounting(projects: current)
         guard MemoryBook(notes: notes).visible(in: projectIds, counting: definitions)
                 == MemoryBook(notes: store.memory.notes).visible(in: projectIds, counting: next) else { return false }
         projects = current
-        grants = access
-        stamp = access.stamp
+        projectIds = Set(current.map(\.id))
+        grants = AskAccess(projects: current)
+        stamp = grants.stamp
         counting = Data()
         definitions = next
         revision = store.model.workspaceRevision
