@@ -208,7 +208,8 @@ final class AskClientTests: XCTestCase {
 
     func testAutomaticResumeRequiresTheSameUnfinishedReadOnlyAttempt() throws {
         let access = AskAccess(projects: [DemoWorld.projects[0]])
-        var turn = AskTurn(question: "q", access: access.stamp, status: .failed, failure: .interrupted)
+        let instant = Date(timeIntervalSinceReferenceDate: 815_123_456.1234567)
+        var turn = AskTurn(question: "q", askedAt: instant, access: access.stamp, status: .failed, failure: .interrupted)
         var thread = AskThread(api: .responses, model: "official", question: "q", context: "{}", history: [],
                                tools: [], locale: nil, timeZone: nil, access: access)
         thread.attemptedAt = turn.askedAt
@@ -216,6 +217,17 @@ final class AskClientTests: XCTestCase {
             let fresh = AskStore.startsFreshOnRetry(turn, kept: kept, currentModel: "official", access: access, memory: memory)
             return AskStore.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: access.stamp)
         }
+        // The two files save independently. Matching the exact attempt must survive both trips to disk.
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let conversations = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
+        let checkpoint = FileStore<AskThread>(directory: directory, name: "thread.json")
+        conversations.save([AskConversation(demo: false, turns: [turn])])
+        checkpoint.save(thread)
+        turn = try XCTUnwrap(conversations.load()?.first?.turns.first)
+        thread = try XCTUnwrap(checkpoint.load())
+        XCTAssertEqual(turn.askedAt, instant)
+        XCTAssertEqual(thread.attemptedAt, instant)
         XCTAssertTrue(resume(thread), "A known first call can resume even before it received its first token.")
         XCTAssertFalse(resume(nil))
         XCTAssertFalse(resume(thread, memory: "Changed while away"))
