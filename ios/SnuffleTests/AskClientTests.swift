@@ -534,17 +534,22 @@ final class AskClientTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let key = AskOwnModels.consentKey
-        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
         defaults.set(true, forKey: key)
-        XCTAssertEqual(AskOwnModels.consent(in: defaults), AskOwnModels.official)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
         XCTAssertEqual(defaults.data(forKey: key), AskOwnModels.official)
         defaults.set(Data("null".utf8), forKey: "askOwnModel")
         defaults.set(true, forKey: key)
-        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: true))
+        defaults.set(Data("{}".utf8), forKey: "askOwnModel")
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
         XCTAssertNil(defaults.object(forKey: key))
         let own = Data(repeating: 1, count: 32)
         defaults.set(own, forKey: key)
-        XCTAssertEqual(AskOwnModels.consent(in: defaults), own)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), own)
         XCTAssertNotEqual(own, AskOwnModels.official)
     }
 

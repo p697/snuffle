@@ -118,12 +118,14 @@ final class AskOwnModels {
     static let official = Data([0])
     static let consentKey = "askConsent"
 
-    /// The old yes/no notice proves a relay grant only on installs with no model settings.
-    /// Even switching back to the relay leaves a saved selection (JSON null).
-    static func consent(in defaults: UserDefaults) -> Data? {
+    /// Older builds also persisted JSON null on launch without a configured model.
+    /// Preserve a relay grant only with no configured provider or history of direct sends.
+    static func consent(in defaults: UserDefaults, usedOwnModel: Bool) -> Data? {
         if let receipt = defaults.data(forKey: Self.consentKey) { return receipt }
         guard defaults.bool(forKey: Self.consentKey) else { return nil }
-        let relay = defaults.object(forKey: Self.configKey) == nil ? Self.official : nil
+        let unconfigured = defaults.object(forKey: Self.configKey) == nil
+            || defaults.data(forKey: Self.configKey) == Data("null".utf8)
+        let relay = unconfigured && !usedOwnModel ? Self.official : nil
         defaults.set(relay, forKey: Self.consentKey)
         return relay
     }
