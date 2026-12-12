@@ -45,6 +45,27 @@ extension AskThread {
     /// Where a referenced earlier step lives. Nil for this turn or an expired reference.
     public func origin(of callId: String) -> UUID? { reads[callId]?.turnId }
 
+    /// A follow-up can ask to shorten a draft without reading the review again. A retained
+    /// review is context for writing, never authority to publish. Return plain text only,
+    /// and only if this exact numbered review survives in the authorized history.
+    func draftFromHistory(_ pick: AskReviewPick) -> String? {
+        guard let reply = pick.reply, let dot = pick.review.lastIndex(of: "."),
+              let position = Int(pick.review[pick.review.index(after: dot)...]), position > 0 else { return nil }
+        let alias = String(pick.review[..<dot])
+        let candidates = reads.filter { id, origin in id == alias || origin.ref == alias }
+        guard candidates.count == 1, let (id, read) = candidates.first, read.turnId != nil,
+              read.name == "reviews", let project = read.projectId, let text = earlier?[id],
+              let data = JSONValue.parse(text), data["error"] == nil, data["ref"]?.text == read.ref,
+              data["project"]?.text == String(project.uuidString.suffix(8)).lowercased(),
+              let items = data["reviews"]?.items, items.indices.contains(position - 1) else { return nil }
+        let item = items[position - 1]
+        let sources = read.sources ?? [read.source].compactMap { $0 }
+        guard item["n"] == .number(Double(position)), let store = item["store"]?.text,
+              sources.contains(where: { ($0 == .appStore || $0 == .googlePlay) && AskRun.sourceName($0) == store }) else { return nil }
+        let words = AskText.plain(AskAnswer.plain(reply))
+        return words.isEmpty ? nil : words
+    }
+
     /// Only steps explicitly cited by a verified answer, never every result of the conversation.
     public func citedEarlier(by answer: AskAnswer) -> [String: Origin] {
         guard origins != nil else { return [:] }
@@ -326,12 +347,12 @@ struct AskEvidence {
         switch key {
         case "rating": "rating"
         case "percent": "percent"
-        case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
+        case "amount", "revenue", "revenueDelta", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
              "grossPayments", "refundedAmount", "proceeds": "money"
         case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay": "number"
         case "minutesMean", "minutesMedian", "minutesP90": "minutes"
         case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "sends", "true", "visitors", "sessions", "returned", "eligible",
-             "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
+             "value", "total", "orders", "ordersDelta", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
              "reviewsLast7Days", "lowReviewsLast7Days": "count"
         case let name where name.hasSuffix("Percent"): "percent"

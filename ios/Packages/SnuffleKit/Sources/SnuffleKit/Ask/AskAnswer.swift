@@ -278,6 +278,11 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         return nil
     }
 
+    /// Has anything to show after the phone has removed unavailable or invalid references.
+    var hasContent: Bool {
+        !answer.isEmpty || !cards.isEmpty || !charts.isEmpty || !reviews.isEmpty || !images.isEmpty
+    }
+
     /// The figures the text does not place, which follow it: charts, then reviews, then pictures.
     public var unplaced: [AskFigure] {
         let placed = Set(AskText.figures(in: answer, resolve: figure).compactMap { $0 })
