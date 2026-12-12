@@ -114,11 +114,15 @@ struct AskDemo: Sendable {
             read.total[day] = parts.values.reduce(0, +)
             for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: [:]][day] = value }
         }
-        // The biggest values over the span, the rest added up, like the query.
-        let ranked = values.keys.sorted { (values[$0]!.values.reduce(0, +), $1) > (values[$1]!.values.reduce(0, +), $0) }
-        for name in ranked.prefix(AskQueries.dailyTop) { read.values[name] = values[name] }
-        for name in ranked.dropFirst(AskQueries.dailyTop) {
-            read.values[AskQueries.other, default: [:]].merge(values[name]!, uniquingKeysWith: +)
+        if measure.isAdditive && values.count > AskQueries.dailyTop {
+            let totals = values.mapValues { $0.values.reduce(0, +) }
+            let ranked = values.keys.sorted { (totals[$0]!, $1) > (totals[$1]!, $0) }
+            for name in ranked.prefix(AskQueries.dailyTop) { read.values[name] = values[name] }
+            for name in ranked.dropFirst(AskQueries.dailyTop) {
+                read.values[AskQueries.other, default: [:]].merge(values[name]!, uniquingKeysWith: +)
+            }
+        } else {
+            read.values = values
         }
         let scan = AskQueries.scan(measure, settings: project.metrics)
         let query = scan.map { AskQueries.daily($0, settings: project.metrics, span: span, breakdown: breakdown, platform: platform, clock: clock) }
@@ -161,22 +165,20 @@ struct AskDemo: Sendable {
         // People stay whole; money and other numbers no card shows keep their own.
         func scaled(_ value: Double, _ by: Double) -> Double { by == 1 ? value : (value * by).rounded() }
         var read = AskOutput.Window(current: scaled(current.total, scale.current), previous: scaled(previous.total, scale.previous))
-        let ranked = Set(current.values.keys).union(previous.values.keys).sorted {
-            (current.values[$0] ?? 0, previous.values[$0] ?? 0, $1) > (current.values[$1] ?? 0, previous.values[$1] ?? 0, $0)
-        }
-        read.rows = ranked.prefix(AskQueries.windowTop).map {
-            ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
-        }
+        let names = Set(current.values.keys).union(previous.values.keys)
         if measure.includesEventCounts {
             var events = measure
             events.people = false
             let eventsNow = count(pair.current, counting: events), eventsBefore = count(pair.previous, upTo: sameTime, counting: events)
             read.eventCounts[""] = (Int(eventsNow.total), Int(eventsBefore.total))
-            for row in read.rows {
-                read.eventCounts[row.value] = (Int(eventsNow.values[row.value] ?? 0), Int(eventsBefore.values[row.value] ?? 0))
+            for name in names {
+                read.eventCounts[name] = (Int(eventsNow.values[name] ?? 0), Int(eventsBefore.values[name] ?? 0))
             }
         }
-        read.more = ranked.count > AskQueries.windowTop
+        read.rows = names.map {
+            ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
+        }
+        read.rank(measure)
         let scan = AskQueries.scan(measure, settings: project.metrics)
         let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform, includeEventCounts: measure.includesEventCounts) }
         return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: query)
@@ -430,7 +432,9 @@ struct AskDemo: Sendable {
         case .none, .product: return [:]
         case .platform: return parts
         case .country: return by(Self.countries[project.id] ?? [])
-        case .property: return whole(total, propertyShares(measure, project: project), day: day)
+        case .property:
+            let shares = propertyShares(measure, project: project).map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
+            return whole(total, shares, day: day)
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {
@@ -438,7 +442,17 @@ struct AskDemo: Sendable {
                     values[AskQueries.missing, default: 0] += value
                     continue
                 }
-                for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
+                if measure.groups.isEmpty {
+                    for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
+                } else {
+                    // Demo versions partition a platform, unlike real users who can update within a day.
+                    let shares = versions.map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
+                    if measure.metric == .revenue {
+                        for (name, share) in shares { values[name, default: 0] += value * share }
+                    } else {
+                        values.merge(whole(value, shares, day: day), uniquingKeysWith: +)
+                    }
+                }
             }
             return values
         }

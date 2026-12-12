@@ -168,7 +168,8 @@ struct AskEvidence {
                                 tool: String = "", project: String? = nil, multiple: Bool = false, root: String = "") {
         let metric = body["metric"]?.text
         let scope = [tool, metric ?? "", body["event"]?.text ?? "", body["count"]?.text ?? "",
-                     body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? ""]
+                     body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? "",
+                     body["breakdown"]?.text ?? "", body["property"]?.text ?? "", body["groups"]?.json ?? ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
         func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
@@ -219,6 +220,11 @@ struct AskEvidence {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
                 append(body["summary"]?[name], "summary.\(name)", name, unit)
             }
+            for (index, row) in (body["summary"]?["groups"]?.items ?? []).enumerated() {
+                guard let label = row["label"]?.string else { continue }
+                append(row["averageWholeDay"], "summary.groups.\(index).averageWholeDay", "averageWholeDay",
+                       measured == "money" ? measured : "number", group: label)
+            }
             // High and low are already present as dated rows, with the same values.
         case "metric_window":
             for (name, node) in body["total"]?.fields ?? [:] {
@@ -255,7 +261,7 @@ struct AskEvidence {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" { continue }
                     if value.fields != nil || value.items != nil {
-                        if ["values", "people", "stepPercent", "byStars", "activeLast14Days"].contains(key),
+                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "activeLast14Days"].contains(key),
                            let list = value.items, !multiple || store == source {
                             for (index, item) in list.enumerated() {
                                 let unit = key == "stepPercent" ? "percent" : "count"
@@ -282,6 +288,10 @@ struct AskEvidence {
         case "current", "previous": ("value", nil)
         case "currentEvents", "previousEvents": ("events", "count")
         case "changePercent": ("change", "percent")
+        case "delta": ("delta", nil)
+        case "currentSharePercent", "previousSharePercent": ("share", "percent")
+        case "contributionPercent": ("contribution", "percent")
+        case "currentPerPerson", "previousPerPerson": ("eventsPerPerson", "number")
         default: nil
         }
     }
@@ -292,7 +302,7 @@ struct AskEvidence {
         case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
              "grossPayments", "refundedAmount", "proceeds": "money"
         case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90": "number"
-        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "visitors", "sessions",
+        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "sends", "true", "visitors", "sessions",
              "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
              "reviewsLast7Days", "lowReviewsLast7Days": "count"

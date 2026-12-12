@@ -188,7 +188,10 @@ struct AskToolsTests {
 
         let split = AskQueries.daily(active, settings: Self.settings, span: span, breakdown: .appVersion, platform: "android", clock: Self.clock)
         #expect(split.contains("properties.$app_version") && split.contains("GROUP BY ROLLUP(day, b)"))
-        #expect(split.contains("position <= 8, b, '(other)'"), "the top 8, the rest added up")
+        #expect(split.contains("position <= 9") && !split.contains("'(other)'"), "one extra signals more, never sum people")
+        let sends = try #require(AskQueries.scan(AskMeasure(.event, event: "sent", people: false), settings: Self.settings))
+        let events = AskQueries.daily(sends, settings: Self.settings, span: span, breakdown: .appVersion, platform: nil, clock: Self.clock)
+        #expect(events.contains("position <= 8, b, '(other)'"), "the top 8, the rest added up")
         #expect(split.contains("= 'android'"), "one platform")
         #expect(split.contains(AskQueries.named(scope.platform)))
         #expect(split.hasSuffix("LIMIT 930"))
@@ -199,7 +202,8 @@ struct AskToolsTests {
         #expect(!new.contains(try #require(scope.filter)), "a signup counts from any surface")
 
         let revenue = try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings))
-        #expect(revenue.value.plain == "sum(toFloat(properties['value']))" && revenue.filter == "event = 'purchase'")
+        #expect(revenue.value.plain == "if(countIf(isNull(toFloat(properties['value']))) > 0, NULL, sum(toFloat(properties['value'])))")
+        #expect(revenue.filter == "event = 'purchase'")
         #expect(AskQueries.scan(AskMeasure(.revenue), settings: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat)) == nil, "RevenueCat's revenue is not in PostHog")
         let times = try #require(AskQueries.scan(AskMeasure(.event, event: "it's", people: false), settings: Self.settings))
         #expect(times.value.plain == "count()" && times.filter == #"event = 'it\'s'"#, "quoted")
@@ -350,7 +354,7 @@ struct AskToolsTests {
         #expect(funnel.contains("timestamp >= \(PostHogQueries.at(span.start)) AND timestamp < \(PostHogQueries.at(until))"), "later steps up to a week on")
         #expect(funnel.contains("countIf(level >= 2) AS step2") && funnel.hasSuffix("LIMIT 20"))
         let recent = AskQueries.funnel(steps: ["a", "b"], span: try Self.span("2026-11-14", "2026-11-20"), windowDays: 7, mode: 1, clock: Self.clock)
-        #expect(recent.contains("timestamp < \(PostHogQueries.at(ISO8601.parse("2026-11-21T00:00:00Z")!)) AND event IN"), "never past the span when it reaches today")
+        #expect(recent.contains("timestamp < \(PostHogQueries.at(Self.clock.now)) AND event IN"), "exclude future events on a partial day")
 
         for (breakdown, property) in [(AskTrafficBreakdown.referringDomain, "properties.$referring_domain"), (.utmSource, "properties.utm_source"), (.country, "properties.$geoip_country_code")] {
             let traffic = AskQueries.traffic(breakdown, span: span)
