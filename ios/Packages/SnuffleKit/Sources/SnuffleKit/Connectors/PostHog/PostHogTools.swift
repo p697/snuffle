@@ -177,7 +177,7 @@ struct MetricDailyTool: PostHogTool {
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union)",
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union). " + AskGroup.scope,
         result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures."
     )
 
@@ -228,7 +228,7 @@ struct MetricWindowTool: PostHogTool {
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union), `order_by` (current, share, increase, decrease, growth, events or events_per_person)",
+        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union), `order_by` (current, share, increase, decrease, growth, events or events_per_person). " + AskGroup.scope,
         result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others)."
     )
 
@@ -433,7 +433,7 @@ struct FunnelTool: PostHogTool {
     let name = "funnel"
     let summary = "People who did the first step in the range and how many then did each later step in order, per week of the first step or overall, with conversion. Default: the last 28 days."
     let parameters = [
-        ToolParameter("steps", ["type": "array", "items": AskStep.schema, "description": "2–4 events in order. Apply sender and property conditions separately to each relevant step."], optional: false),
+        ToolParameter("steps", ["type": "array", "items": AskStep.schema, "description": "2–4 events in order. Apply where and platform to each relevant step. React Native and Flutter alone do not identify the OS."], optional: false),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("windowDays", ToolParameter.integer("Days allowed from the first step to the last: 1–30, default 7.")),
         ToolParameter("through_end", ["type": "boolean", "description": "True when all steps must happen in the date range. Default false limits only entry; later steps may follow to + windowDays."]),
@@ -559,7 +559,14 @@ struct MetricArguments {
                 throw ToolInvalid(detail: "Use metric event with count people to rank by sends or sends per person.")
             }
         }
-        platform = try read.text("platform")
+        let sender = try read.text("platform")
+        if measure.comparesSharedAndNativeSDKs {
+            guard let sender, read.values["platform"]?.text != nil else { throw ToolInvalid(detail: AskGroup.scope) }
+            // This opt-in applies only to mixed version groups. Keep project values such as "all" literal.
+            platform = sender == "app:all" ? nil : sender
+        } else {
+            platform = sender
+        }
     }
 
     static let measure = [

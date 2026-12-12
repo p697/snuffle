@@ -49,6 +49,14 @@ struct AskMeasure: Equatable, Sendable {
         Set(groups.map(\.label) + (groupsOnly ? [] : [AskQueries.other, AskQueries.missing]))
     }
 
+    /// Only version groups have an SDK. Comparing a cross-platform SDK with a native one needs
+    /// an explicit population even when the version prefixes look disjoint.
+    var comparesSharedAndNativeSDKs: Bool {
+        let libraries = groups.compactMap(\.sdk)
+        return libraries.contains(where: PostHogQueries.sharedLibraries.contains)
+            && libraries.contains(where: PostHogQueries.nativeLibraries.contains)
+    }
+
     /// A named-group union can be smaller than the sum when people used both versions, but cannot
     /// exceed it or be smaller than a single group. The count itself always comes from the rollup.
     func covers(_ parts: [Double], total: Double) -> Bool {
