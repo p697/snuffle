@@ -1515,6 +1515,19 @@ private struct AskAnswerView: View {
     @ViewBuilder
     private func foot(_ answer: AskAnswer) -> some View {
         ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change).arrives(0, live: arrivedHere) }
+        if turn.memoryRejected == true {
+            HStack(spacing: 10) {
+                StateGlyph(kind: .attention)
+                Text("这条记忆没有保存，请确认内容和项目。")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("memoryRejected")
+                Spacer(minLength: 0)
+            }
+            .stripSurface()
+            .arrives(0, live: arrivedHere)
+        }
         ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id).arrives(0, live: arrivedHere) }
         if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal).arrives(0, live: arrivedHere) }
         let unplaced = answer.unplaced

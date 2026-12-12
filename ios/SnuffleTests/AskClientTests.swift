@@ -453,6 +453,59 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(resume(thread), "A completed answer might already have saved notes.")
     }
 
+    func testChangedCountingAndAnUnverifiedCheckpointRequireAFreshAttempt() throws {
+        let project = DemoWorld.projects[0]
+        let grants = AskAccess(projects: [project])
+        let initial = try XCTUnwrap(AskCounting(projects: [project]).stamp)
+        var turn = AskTurn(question: "Counts?", access: grants.stamp, counting: initial, status: .failed, failure: .interrupted)
+        var kept = AskThread(api: .responses, model: "official", question: turn.question, context: "OLD",
+                             history: [], tools: [], locale: nil, timeZone: nil, access: grants, counting: initial)
+        kept.attemptedAt = turn.askedAt
+        func fresh(_ counting: Data?) -> Bool {
+            AskStore.startsFreshOnRetry(turn, kept: kept, currentModel: "official", access: grants, memory: nil, counting: counting)
+        }
+        XCTAssertFalse(fresh(initial))
+        var changed = project
+        changed.metrics.activityEvent = "other_activity"
+        let current = AskCounting(projects: [changed]).stamp
+        XCTAssertNotEqual(initial, current)
+        XCTAssertTrue(fresh(current))
+        XCTAssertFalse(AskStore.mayResumeAutomatically(turn, kept: kept, fresh: fresh(current), access: grants.stamp))
+        kept.counting = nil
+        XCTAssertTrue(fresh(initial))
+        turn.counting = nil
+        XCTAssertTrue(fresh(initial))
+        XCTAssertFalse(fresh(nil), "A project with no tracked metrics needs no additional proof.")
+        kept.counting = Data()
+        turn.counting = Data()
+        XCTAssertTrue(fresh(initial), "A mixed turn stays invalid after undo.")
+    }
+
+    func testEarlierDataExpiresWhenCountingChangesButOrdinaryConversationRemains() throws {
+        let projects = [DemoWorld.projects[0]]
+        let access = AskAccess(projects: projects).stamp
+        let current = try XCTUnwrap(AskCounting(projects: projects).stamp)
+        var prior = AskTurn(question: "Earlier", access: access, status: .done, steps: [.init(id: "s", title: "Read")],
+                            answer: AskAnswer(answer: "Earlier result"))
+        let chat = AskTurn(question: "Hello", access: access, status: .done, answer: AskAnswer(answer: "Hi"))
+        func history() throws -> [UUID] {
+            let conversation = AskConversation(demo: false, turns: [prior, chat])
+            let data = try JSONEncoder().encode(conversation)
+            let saved = try JSONDecoder().decode(AskConversation.self, from: data)
+            XCTAssertEqual(saved.turns.first?.answer?.answer, prior.answer?.answer)
+            return AskStore.history(before: 2, in: saved, projects: projects, access: access, counting: current).compactMap(\.turnId)
+        }
+        XCTAssertEqual(try history(), [chat.id])
+        prior.counting = Data([0])
+        XCTAssertEqual(try history(), [chat.id])
+        prior.counting = current
+        XCTAssertEqual(try history(), [prior.id, chat.id])
+        prior.steps = []
+        prior.photoCount = 1
+        prior.counting = nil
+        XCTAssertEqual(try history(), [chat.id])
+    }
+
     func testHistoryDoesNotReplayOldScopeOrUnverifiedPhotos() {
         let projects = Array(DemoWorld.projects.prefix(2))
         let scope = AskAccess(projects: [projects[0]]).stamp
@@ -472,6 +525,70 @@ final class AskClientTests: XCTestCase {
         XCTAssertTrue(AskStore.history(before: 3, in: previous, projects: [projects[0]], access: scope, after: last.askedAt).isEmpty)
         first.access = nil
         XCTAssertEqual(history().map(\.photoCount), [1, 1])
+    }
+
+    func testCachedMetricExplanationsUseTheSameSourceCountingAndConsent() throws {
+        var project = DemoWorld.projects[0]
+        let access = AskAccess(projects: [project]).stamp
+        let counting = try XCTUnwrap(AskCounting(projects: [project]).stamp)
+        var turn = AskTurn(question: "How?", access: access, status: .done, answer: AskAnswer(answer: "Source A"), topic: "metric")
+        func matches(demo: Bool = false, after revocation: Date = .distantPast) -> Bool {
+            let chat = AskConversation(demo: demo, turns: [turn])
+            return AskStore.explanation("metric", in: [chat], demo: demo, projects: [project], after: revocation) == chat.id
+        }
+        XCTAssertFalse(matches(), "An old explanation without a counting stamp needs a fresh read.")
+        turn.counting = counting
+        XCTAssertTrue(matches())
+        XCTAssertFalse(matches(after: turn.askedAt))
+        project.name = "Renamed"
+        XCTAssertTrue(matches())
+        let zone = project.posthog?.timeZone == "UTC" ? "Asia/Tokyo" : "UTC"
+        project.posthog?.timeZone = zone
+        XCTAssertFalse(matches())
+        turn.counting = AskCounting(projects: [project]).stamp
+        XCTAssertTrue(matches())
+        project.posthog?.projectId += 1
+        turn.counting = AskCounting(projects: [project]).stamp
+        XCTAssertFalse(matches(), "Matching counting cannot authorize another resource.")
+        turn.access = nil
+        turn.counting = nil
+        XCTAssertFalse(matches(demo: true))
+        turn.byRules = true
+        XCTAssertTrue(matches(demo: true))
+        let other = AskTurn(question: "Other", status: .done, answer: AskAnswer(answer: "Other"))
+        let long = AskConversation(demo: true, turns: [other] + Array(repeating: turn, count: 500))
+        let opening = AskConversation(demo: true, turns: [turn, other])
+        func cached(_ history: [AskConversation]) -> UUID? {
+            AskStore.explanation("metric", in: history, demo: true, projects: [project], after: .distantPast)
+        }
+        XCTAssertNil(cached([long]))
+        XCTAssertEqual(cached([opening, long]), opening.id)
+        XCTAssertNil(cached([opening] + Array(repeating: long, count: AskStore.keep)))
+    }
+
+    func testAScopedBriefStoresTheCountingForItsOwnProject() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let store = AskStore(model: model, directory: folder)
+        let project = try XCTUnwrap(model.projects.first)
+        let task = ScheduledTask(kind: .brief, schedule: .morning, projects: [project.id])
+        let brief = await Brief.make(task, projects: model.projects) { call in
+            AskToolResult(callId: call.id, output: "{}", title: "Local")
+        }
+        let delivered = store.deliver(brief, question: "Brief", seconds: 0, for: task, projects: model.projects)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while history.load()?.first?.turns.last?.id != delivered.turn && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let saved = try XCTUnwrap(history.load()?.first?.turns.last)
+        XCTAssertEqual(saved.counting, AskCounting(projects: [project]).stamp)
+        XCTAssertNotEqual(saved.counting, AskCounting(projects: model.projects).stamp)
+        XCTAssertEqual(saved.access, AskAccess(projects: [project]).stamp)
+        try FileManager.default.removeItem(at: folder)
     }
 
     func testMemoryChangeReadsLegacyRowsAndRoundTripsCorrections() throws {
@@ -511,6 +628,59 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(scopes.allows(two.id))
     }
 
+    func testReconfirmingASourceOnlyAppliesToTheDisplayedVersion() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let memory = ask.memory
+        let project = try XCTUnwrap(model.projects.first)
+        let id = project.id
+        var old = project
+        old.posthog?.projectId += 10
+        let fact = "Activation means \(UUID())"
+        let answer = AskAnswer(answer: "Saved", remember: [.init(text: fact, definition: .event, quote: fact)])
+        let change = try XCTUnwrap(memory.apply(answer, projects: [old], scope: id, question: fact)?.first)
+        defer { memory.delete(change.note.id) }
+        XCTAssertTrue(memory.canUndo(MemoryChange(change)))
+        XCTAssertNotNil(memory.scopes.warning(for: change.note))
+        XCTAssertNotEqual(memory.context(for: [project])?.contains(fact), true)
+        XCTAssertFalse(memory.save(fact, projectId: nil, replacing: change.note))
+        XCTAssertFalse(memory.save(fact, projectId: id, replacing: change.note, confirmedSource: change.note.basis?.stamp))
+        let current = try XCTUnwrap(memory.scopes.counting.basis(for: .event, in: id))
+        XCTAssertTrue(memory.save(fact, projectId: id, replacing: change.note, confirmedSource: current))
+        let edited = try XCTUnwrap(memory.note(change.note.id))
+        XCTAssertNil(memory.scopes.warning(for: edited))
+        XCTAssertEqual(edited.created, change.note.created)
+        XCTAssertFalse(memory.canUndo(MemoryChange(change)))
+        XCTAssertEqual(memory.context(for: [project])?.contains(fact), true)
+        XCTAssertEqual(memory.notes.filter { $0.text == fact }.count, 1)
+    }
+
+    func testAQuestionRejectsExternalMetricChangesAndAllowsOnlyItsApprovedEdit() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let project = try XCTUnwrap(model.projects.first)
+        let before = AskInputs(ask, scope: project.id)
+        let all = AskInputs(ask, scope: nil)
+        var edit = project
+        edit.metrics.activityEvent = "changed_active"
+        model.saveEdits(edit, from: project, source: .manual)
+        XCTAssertThrowsError(try before.validate(in: ask))
+        XCTAssertThrowsError(try all.validate(in: ask))
+        all.acceptApprovedCounting(in: ask, project: UUID())
+        XCTAssertThrowsError(try all.validate(in: ask))
+        all.acceptApprovedCounting(in: ask, project: project.id)
+        XCTAssertNoThrow(try all.validate(in: ask))
+        XCTAssertEqual(all.counting, Data())
+        XCTAssertEqual(all.definitions.stamp, AskCounting(projects: ask.projects(for: nil)).stamp)
+        XCTAssertThrowsError(try before.validate(in: ask))
+    }
+
     func testMemoryEditsProtectOtherNotesAndMakeAnOldUndoStale() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
@@ -521,8 +691,9 @@ final class AskClientTests: XCTestCase {
         let first = try XCTUnwrap(model.projects.first)
         let second = try XCTUnwrap(model.projects.dropFirst().first)
         let text = "Use local time \(UUID())"
-        let saved = memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text)]), projects: [first], scope: first.id)
-        let original = try XCTUnwrap(saved.first)
+        let saved = memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text, quote: text)]),
+                                 projects: [first], scope: first.id, question: text)
+        let original = try XCTUnwrap(saved?.first)
         defer { memory.delete(original.note.id) }
         XCTAssertTrue(memory.canUndo(MemoryChange(original)))
         XCTAssertFalse(memory.save("Changed", projectId: UUID(), replacing: original.note))

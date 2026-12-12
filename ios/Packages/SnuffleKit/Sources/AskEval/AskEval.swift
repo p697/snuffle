@@ -205,13 +205,14 @@ struct Eval: Sendable {
         } catch {
             return (Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0), nil)
         }
+        let counting = AskCounting(projects: projects)
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
-            memory: MemoryBook.context(notes, projects: projects, full: notes.count >= MemoryNote.limit),
+            memory: MemoryBook.context(notes, projects: projects, full: notes.count >= MemoryNote.limit, counting: counting),
             attached: AskAttachment.context(attached, projects: projects),
             attachedReviews: AskAttachment.reviewRefs(attached),
             history: history, previous: previous, tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans",
-            timeZone: zone.identifier, access: AskAccess(projects: projects)
+            timeZone: zone.identifier, access: AskAccess(projects: projects), counting: counting.stamp
         )
         let meter = Meter()
         let (read, cache, environment) = (read, cache, environment)
@@ -272,7 +273,7 @@ struct Eval: Sendable {
         let usage = meter.total
         var book = MemoryBook(notes: notes)
         let scope = question.project == nil ? nil : projects.first?.id
-        let changes = answer.map { book.apply($0, projects: projects, scope: scope, now: now) } ?? []
+        let changes = answer.flatMap { book.apply($0, projects: projects, scope: scope, question: question.question, now: now, counting: counting) } ?? []
         let scopes = changes.map { change in
             guard let id = change.note.projectId else { return "*" }
             return projects.first { $0.id == id }?.name ?? "unknown"

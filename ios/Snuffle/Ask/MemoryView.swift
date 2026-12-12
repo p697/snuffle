@@ -56,7 +56,7 @@ struct MemoryEditor: View {
                             MemoryField(reader: reader, scopes: scopes, note: editing) { self.editing = nil }
                                 .padding(.vertical, 8)
                         } else {
-                            row(note, index: index, scope: scopes.label(for: note.projectId))
+                            row(note, index: index, scopes: scopes)
                         }
                     }
                 }
@@ -71,7 +71,7 @@ struct MemoryEditor: View {
         }
     }
 
-    private func row(_ note: MemoryNote, index: Int, scope: String) -> some View {
+    private func row(_ note: MemoryNote, index: Int, scopes: MemoryScopes) -> some View {
         HStack(alignment: .center, spacing: 4) {
             Button { editing = note } label: {
                 HStack(spacing: 8) {
@@ -81,13 +81,17 @@ struct MemoryEditor: View {
                             .foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 5) {
-                            Text(scope)
+                            Text(scopes.label(for: note.projectId))
                             Text(verbatim: "·")
                             Text(Format.date(note.created))
                         }
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
                         .lineLimit(1)
+                        if let warning = scopes.warning(for: note) {
+                            Text(warning).font(.system(size: 12)).foregroundStyle(Palette.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "pencil").font(.metaIcon).foregroundStyle(Palette.mute)
@@ -168,10 +172,17 @@ private struct MemoryField: View {
 
     private var memory: MemoryStore { ask.memory }
     private var full: Bool { note == nil && memory.isFull }
+    private var source: Data? {
+        guard let kind = note?.basis?.kind, let projectId else { return nil }
+        return scopes.counting.basis(for: kind, in: projectId)
+    }
     private var id: String { note == nil ? "memoryField" : "memoryEditField" }
     private var issue: String? {
         if let note, memory.note(note.id) != note { return String(localized: "这条记忆已变更，请重新编辑。") }
         if let projectId, !scopes.allows(projectId) { return String(localized: "所选项目不可用") }
+        if note?.basis != nil, source == nil {
+            return String(localized: "请先连接这个项目的数据来源")
+        }
         if memory.duplicates(text, projectId: projectId, excluding: note?.id) { return String(localized: "已经记住这件事了") }
         return nil
     }
@@ -179,7 +190,9 @@ private struct MemoryField: View {
     var body: some View {
         let warning = issue
         let clean = MemoryNote.clean(text)
-        let canSave = !clean.isEmpty && !full && (clean != note?.text || projectId != note?.projectId) && warning == nil
+        let confirm = projectId == note?.projectId ? note.flatMap { scopes.warning(for: $0) } : nil
+        let changed = clean != note?.text || projectId != note?.projectId || confirm != nil
+        let canSave = !clean.isEmpty && !full && changed && warning == nil
         VStack(alignment: .leading, spacing: 0) {
             TextField(full ? String(localized: "已经记满了，先删掉几件") : String(localized: "让问问记住…"), text: $text, axis: .vertical)
                 .font(.system(size: 16))
@@ -200,10 +213,12 @@ private struct MemoryField: View {
                     }
                 }
                 .accessibilityIdentifier(id)
-            if let warning {
+            if let warning = warning ?? confirm {
                 Text(warning)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("memoryWarning")
             }
             HStack(spacing: 10) {
                 scopeMenu
@@ -243,8 +258,10 @@ private struct MemoryField: View {
 
     private var scopeMenu: some View {
         Menu {
-            Toggle("全部项目", isOn: Binding(get: { projectId == nil }, set: { _ in projectId = nil }))
-                .accessibilityIdentifier("memoryScopeAll")
+            if note?.basis == nil {
+                Toggle("全部项目", isOn: Binding(get: { projectId == nil }, set: { _ in projectId = nil }))
+                    .accessibilityIdentifier("memoryScopeAll")
+            }
             ForEach(scopes.choices, id: \.self) { id in
                 Toggle(isOn: Binding(get: { projectId == id }, set: { _ in projectId = id })) {
                     Text(scopes.label(for: id))
@@ -268,7 +285,7 @@ private struct MemoryField: View {
     }
 
     private func save() {
-        guard memory.save(text, projectId: projectId, replacing: note) else { return }
+        guard memory.save(text, projectId: projectId, replacing: note, confirmedSource: source) else { return }
         text = ""
         focused = false
         finish()
@@ -285,10 +302,12 @@ struct MemoryChangeRow: View {
         let kept = current == change.note
         let full = change.full == true
         let standing = change.saved == kept && !full
+        let scopes = ask.memory.scopes
+        let warning = kept ? scopes.warning(for: change.note) : nil
         HStack(spacing: 10) {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 10) {
-                    StateGlyph(kind: full ? .attention : standing ? .done : .undone)
+                    StateGlyph(kind: full || warning != nil ? .attention : standing ? .done : .undone)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(change.note.text)
                             .font(.system(size: 15, weight: .semibold))
@@ -296,16 +315,20 @@ struct MemoryChangeRow: View {
                             .strikethrough(!kept && !full, color: Palette.mute)
                             .lineLimit(2)
                         HStack(spacing: 5) {
-                            Text(status(standing: standing, current: current))
-                                .foregroundStyle(full ? Palette.warn : Palette.ink2)
-                                .layoutPriority(1)
-                            if !full {
-                                Text(verbatim: "·")
-                                Text(ask.memory.scopes.label(for: change.note.projectId)).lineLimit(1)
+                            if warning == nil {
+                                Text(status(standing: standing, current: current))
+                                    .foregroundStyle(full ? Palette.warn : Palette.ink2)
+                                    .layoutPriority(1)
+                                if !full { Text(verbatim: "·") }
                             }
+                            if !full { Text(scopes.label(for: change.note.projectId)).lineLimit(1) }
                         }
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
+                        if let warning {
+                            Text(warning).font(.system(size: 12)).foregroundStyle(Palette.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

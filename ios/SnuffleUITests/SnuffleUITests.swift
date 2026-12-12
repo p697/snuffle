@@ -2613,6 +2613,47 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    func testMemoryDefinitionNeedsConfirmationAfterChangingSource() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-askMemoryDefinitionFixture", "-tab", "ask"], language: language)
+            app.launch()
+            let receipt = app.descendants(matching: .any)["memoryChange"].firstMatch
+            XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["memoryUndo"].waitForExistence(timeout: 5))
+            receipt.tap()
+            let row = app.buttons["memoryNote-0"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains("board_open"))
+            row.tap()
+            let warning = app.staticTexts["memoryWarning"].firstMatch
+            XCTAssertTrue(warning.waitForExistence(timeout: 5))
+            checkMemoryKeyboard(app, editing: true)
+            let save = app.buttons["memoryEditSave"]
+            XCTAssertTrue(save.isEnabled)
+            attach(app, name: "memory-changed-source-" + language)
+            save.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains("board_open"))
+            XCTAssertFalse(app.buttons["memoryNote-1"].exists)
+            row.tap()
+            XCTAssertTrue(save.waitForExistence(timeout: 5))
+            XCTAssertFalse(save.isEnabled)
+            XCTAssertFalse(warning.exists)
+            app.terminate()
+        }
+    }
+
+    func testMemoryRejectionShowsAVisibleReceiptInsteadOfAnUndo() {
+        let app = launch(["-askMemoryRejectedFixture", "-tab", "ask"])
+        let warning = app.descendants(matching: .any)["memoryRejected"].firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 8))
+        XCTAssertTrue(waitUntil(5) { app.frame.contains(warning.frame) && !warning.frame.isEmpty })
+        XCTAssertTrue(warning.label.contains("没有保存"))
+        XCTAssertFalse(app.buttons["memoryUndo"].exists)
+        XCTAssertFalse(app.staticTexts["Use net revenue everywhere"].exists)
+        attach(app, name: "memory-rejected")
+    }
+
     private func checkMemoryKeyboard(_ app: XCUIApplication, editing: Bool) {
         let keys = app.keyboards.firstMatch
         let field = app.descendants(matching: .any)[editing ? "memoryEditField" : "memoryField"].firstMatch
@@ -2621,8 +2662,10 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(keys.waitForExistence(timeout: 5))
         // An external keyboard leaves an accessibility frame below the screen. Check the visible viewport
         // after the editor settles, including when the software keyboard actually covers the bottom.
-        var previous: [CGRect] = []
-        XCTAssertTrue(waitUntil(5) {
+        // The first accessibility read can itself take several seconds after a keyboard switch.
+        // Always take a second measurement before deciding whether the layout has settled.
+        var previous = [field.frame, scope.frame, save.frame]
+        XCTAssertTrue(waitUntil(8) {
             let viewport = app.frame
             let top = min(keys.frame.minY, viewport.maxY)
             let frames = [field.frame, scope.frame, save.frame]
