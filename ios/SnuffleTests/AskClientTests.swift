@@ -555,6 +555,15 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(matches(demo: true))
         turn.byRules = true
         XCTAssertTrue(matches(demo: true))
+        let other = AskTurn(question: "Other", status: .done, answer: AskAnswer(answer: "Other"))
+        let long = AskConversation(demo: true, turns: [other] + Array(repeating: turn, count: 500))
+        let opening = AskConversation(demo: true, turns: [turn, other])
+        func cached(_ history: [AskConversation]) -> UUID? {
+            AskStore.explanation("metric", in: history, demo: true, projects: [project], after: .distantPast)
+        }
+        XCTAssertNil(cached([long]))
+        XCTAssertEqual(cached([opening, long]), opening.id)
+        XCTAssertNil(cached([opening] + Array(repeating: long, count: AskStore.keep)))
     }
 
     func testAScopedBriefStoresTheCountingForItsOwnProject() async throws {

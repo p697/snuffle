@@ -732,12 +732,13 @@ final class AskStore {
                             projects: [Project], after revocation: Date) -> UUID? {
         let access = demo ? nil : AskAccess(projects: projects).stamp
         let counting = demo ? nil : AskCounting(projects: projects).stamp
-        return conversations.last { conversation in
-            conversation.demo == demo && conversation.turns.contains { turn in
-                guard turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
-                return demo ? turn.byRules == true
-                    : turn.askedAt > revocation && turn.access == access && turn.counting == counting
-            }
+        // Explain has always started a new conversation. Read only the opening turn, in at most
+        // the usual 60 conversations even if running tasks temporarily extend the list.
+        return conversations.suffix(Self.keep).last { conversation in
+            guard conversation.demo == demo, let turn = conversation.turns.first,
+                  turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
+            return demo ? turn.byRules == true
+                : turn.askedAt > revocation && turn.access == access && turn.counting == counting
         }?.id
     }
 
