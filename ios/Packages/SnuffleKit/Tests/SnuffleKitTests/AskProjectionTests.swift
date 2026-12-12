@@ -97,6 +97,42 @@ struct AskProjectionTests {
         }
     }
 
+    @Test func trendsRequireComparableSeriesAndTheProjectCalendar() throws {
+        let context: JSONValue = ["projects": [[
+            "id": .string(String(Self.project.uuidString.lowercased().suffix(8))), "timeZone": "Asia/Tokyo"
+        ]]]
+        let contextString = AskContext.encode(context)
+        let node: JSONValue = ["kind": "EventsNode", "event": "session", "math": "dau"]
+        let query: JSONValue = ["kind": "TrendsQuery", "series": [node, node], "interval": "day"]
+        let series: JSONValue = [["label": "Phone", "values": [7, 9, 12]], ["label": "Web", "values": [19, 22, 14]]]
+        let result: JSONValue = ["computedAt": "2026-04-02T16:40:00Z", "labels": ["2026-04-01", "2026-04-02", "2026-04-03"], "series": series]
+        func view(_ q: JSONValue, _ data: JSONValue) throws -> AskAnswer {
+            let output: JSONValue = ["kind": "trends", "query": .string(AskContext.encode(q)), "result": data]
+            let read = try step(output, tool: "chart")
+            return AskAnswer(answer: "Look.\n[[r1]]").verified(in: AskEvidenceTests.thread([read], context: contextString))
+        }
+        let display = try #require(view(query, result).exploration)
+        #expect(display.panel.partialLast)
+        #expect(display.panel.labels == ["Phone", "Web"] && display.panel.rows.last?.values == [12, 14])
+        for (key, value): (String, JSONValue) in [
+            ("interval", "week"), ("series", [node, ["kind": "EventsNode", "event": "session", "math": "total"]]),
+            ("trendsFilter", ["formula": "A+B"]), ("breakdownFilter", ["breakdown": "country"])
+        ] {
+            var invalid = query
+            invalid.set(key, value)
+            let rejected = try view(invalid, result)
+            #expect(rejected.exploration == nil && rejected.charts == ["daily"])
+        }
+        for (key, value): (String, JSONValue) in [
+            ("moreSeries", 5), ("computedAt", "2026-04-01T00:00:00Z"),
+            ("series", [["label": "New", "values": [2, 3, 4]], ["label": "Prior", "values": [1, 1, 1], "previousPeriod": true]])
+        ] {
+            var invalid = result
+            invalid.set(key, value)
+            #expect(try view(query, invalid).exploration == nil)
+        }
+    }
+
     @Test func autoPairIgnoresOnlyUnclassifiedTailsOfExplicitGroups() throws {
         var body = Self.days
         body.set("columns", ["day", "total", "classic", "next", "(other)"])

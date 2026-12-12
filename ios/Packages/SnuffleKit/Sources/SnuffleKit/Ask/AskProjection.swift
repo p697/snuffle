@@ -60,6 +60,11 @@ enum AskProjection {
                   let output = outputs[id] ?? thread.earlier?[id], let body = JSONValue.parse(output),
                   body["error"] == nil, body["truncated"] != true, body["moreRows"] == nil,
                   body["project"]?.text.map({ $0 == project.uuidString.lowercased().suffix(8) }) != false else { return nil }
+            if read.name == "chart" {
+                guard read.source == .posthog,
+                      let table = pairedTrend(body, project: project, context: thread.context) else { return nil }
+                return (read.name, table)
+            }
             return (read.name, body)
         }
         guard let (tool, result) = data(main) else { return nil }
@@ -68,6 +73,8 @@ enum AskProjection {
             first = plan
         } else if tool == "funnel" {
             first = ["view": "stages", "columns": [], "labels": []]
+        } else if tool == "chart" {
+            first = ["view": "days", "columns": [1, 2], "labels": []]
         } else if tool == "metric_daily", pairedGroups(result) {
             first = ["view": "days", "columns": [2, 3], "labels": []]
         } else {
@@ -90,6 +97,34 @@ enum AskProjection {
             return .init(question: question, answer: answer, panel: extra, callId: id)
         }
         return AskExploration(callId: main, panel: primary, detail: more())
+    }
+
+    /// A PostHog TrendsQuery can already hold both series. Preserve the original chart
+    /// for formulas, different measures, previous periods or ambiguous axes.
+    private static func pairedTrend(_ body: JSONValue, project: UUID, context: String) -> JSONValue? {
+        guard body["kind"] == "trends", let raw = body["query"]?.text,
+              let query = JSONValue.parse(raw), query["kind"] == "TrendsQuery",
+              query["interval"] == "day", query["breakdownFilter"] == nil,
+              query["trendsFilter"]?["formula"] == nil, query["trendsFilter"]?["formulas"] == nil,
+              let nodes = query["series"]?.items, nodes.count == 2,
+              let event = nodes[0]["event"]?.text, !event.isEmpty,
+              nodes.allSatisfy({ $0["kind"] == "EventsNode" && $0["event"]?.text == event }),
+              nodes[0]["math"] == nodes[1]["math"], ["dau", "total"].contains(nodes[0]["math"]?.text ?? "total"),
+              let result = body["result"], result["moreSeries"] == nil,
+              let series = result["series"]?.items, series.count == 2,
+              let dates = result["labels"]?.items, (3...14).contains(dates.count),
+              series.allSatisfy({ $0["previousPeriod"] != true && $0["status"] == nil && $0["values"]?.items?.count == dates.count }),
+              let left = series[0]["values"]?.items, let right = series[1]["values"]?.items,
+              let a = series[0]["label"]?.text, let b = series[1]["label"]?.text, names([a, b]) != nil,
+              let stamp = result["computedAt"]?.text, let at = try? Date(stamp, strategy: .iso8601),
+              let projects = JSONValue.parse(context)?["projects"]?.items else { return nil }
+        let matching = projects.filter { $0["id"]?.text == String(project.uuidString.suffix(8)).lowercased() }
+        guard matching.count == 1, let clock = matching.first?["timeZone"]?.text, let zone = TimeZone(identifier: clock),
+              let final = dates.last?.text.flatMap(AskDay.init), final <= AskDay(at, in: zone) else { return nil }
+        let rows = dates.indices.map { JSONValue.array([dates[$0], left[$0], right[$0]]) }
+        var table: JSONValue = ["columns": ["day", .string(a), .string(b)], "rows": .array(rows)]
+        if final == AskDay(at, in: zone) { table.set("partialDay", .string(final.description)) }
+        return table
     }
 
     /// Select the two requested groups even if the source also includes unclassified values.
@@ -177,7 +212,7 @@ enum AskProjection {
             return Panel(style: view, labels: [], rows: rows, partialLast: body["observationComplete"] == false, caption: note)
         case ("revenue_breakdown", .change), ("revenue_breakdown", .split):
             return revenue(body, view: view, columns: columns, labels: labels, note: note)
-        case ("metric_daily", .days), ("metric_window", .change), ("metric_window", .split),
+        case ("chart", .days), ("metric_daily", .days), ("metric_window", .change), ("metric_window", .split),
              ("sql", .days), ("sql", .change), ("sql", .split), ("events", .split), ("traffic_sources", .split):
             return table(body, tool: tool, view: view, columns: columns, labels: labels, note: note)
         default:
@@ -196,7 +231,7 @@ enum AskProjection {
         switch view {
         case .days:
             if columns.isEmpty && pairedGroups(body) { picks = [2, 3] }
-            else if columns.isEmpty && keys.count == 3 && tool == "sql" { picks = [1, 2] }
+            else if columns.isEmpty && keys.count == 3 && (tool == "sql" || tool == "chart") { picks = [1, 2] }
             else { picks = columns.isEmpty ? [1] : columns }
             // The total is independently deduplicated. Never present it as one side of a breakdown.
             if keys.count > 2, keys[1] == "total", picks.count > 1, picks.contains(1) { return nil }

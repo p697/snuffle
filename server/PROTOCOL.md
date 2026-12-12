@@ -560,7 +560,8 @@ whole object:
   reference a numeric cell from an authorized table using `columns: [row, column]` (both zero-based).
   No script, URL, tool execution or new read is permitted. An eligible pair of adjacent platform charts
   with the same project, source, population filters, dates and calendar can share a single day axis.
-  The answer retains both original step IDs.
+  The answer retains both original step IDs. A single daily PostHog trend can also supply both series
+  when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
   `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,
   `split` a single measure over 2–8 categories, and `stages` 2–6 ordered funnel counts. These shapes use
   numeric cells from the original read. Missing cells, mismatched ranges and unavailable references fail
