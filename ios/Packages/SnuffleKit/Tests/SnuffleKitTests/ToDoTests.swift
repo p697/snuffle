@@ -49,10 +49,13 @@ struct ToDoTests {
         var todo = try #require(ToDos.list(projects: [atlas], connections: [], cache: cache, now: now).first)
         #expect(todo.count == 2 && todo.new == 2 && todo.connectors == [.googlePlay])
 
+        #expect(todo.arrival == now.addingTimeInterval(-day))
+
         // Looked at on the 商店 tab: still waiting, no longer new.
         cache.markReviewsSeen()
         todo = try #require(ToDos.list(projects: [atlas], connections: [], cache: cache, now: now).first)
         #expect(todo.count == 2 && todo.new == 0)
+        #expect(todo.arrival == nil)
 
         // Set aside by mistake: back it comes.
         cache.setAside(skipped, false, at: now)

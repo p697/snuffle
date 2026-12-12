@@ -24,7 +24,7 @@ struct ProjectCard: View {
         let fade = model.replayingOverview ? model.replayFade : model.markFade
         CardContent(
             project: project, editing: editing, isPreview: isPreview,
-            selected: selected,
+            selected: selected, collapsed: !isPreview && model.isCollapsed(project.id),
             snapshot: preview ?? model.snapshot(project.id),
             loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
             change: change,
@@ -53,7 +53,10 @@ private struct CardContent: View, Equatable {
     let project: Project
     let editing: CardEditing?
     let isPreview: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.adaptive) private var adaptive
     let selected: Bool
+    let collapsed: Bool
     let snapshot: ProjectSnapshot?
     let loading: Bool
     let change: SnapshotChange?
@@ -75,6 +78,7 @@ private struct CardContent: View, Equatable {
         return lhs.project == rhs.project
             && lhs.isPreview == rhs.isPreview
             && lhs.selected == rhs.selected
+            && lhs.collapsed == rhs.collapsed
             && lhs.snapshot == rhs.snapshot
             && lhs.loading == rhs.loading
             && lhs.change == rhs.change
@@ -116,51 +120,57 @@ private struct CardContent: View, Equatable {
         let selectedSurface = selectedSurfaceId.flatMap { id in rows.first { $0.id == id } }
         let whysByMetric = computeWhys(for: layout)
         let whySuggestions = layout.metrics.compactMap { whysByMetric[$0] }
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
-            if showsTraffic {
-                TrafficCurveSection(
-                    project: project,
-                    traffic: effectiveTraffic,
-                    month: trafficMonth,
-                    monthLoading: trafficMonthLoading,
-                    monthError: trafficMonthError,
-                    selectedSurface: selectedSurface,
-                    metric: $trafficMetric,
-                    range: $trafficRange,
-                    canSeeMonth: canSeeMonth,
-                    compactHeight: !rows.isEmpty,
-                    stale: staleMark(.activeToday, size: 11),
-                    mark: mark,
-                    fading: fading,
-                    isEditing: editing != nil,
-                    isPreview: isPreview,
-                    onSelectRange: selectTrafficRange,
-                    onClearSurface: { selectedSurfaceId = nil },
-                    onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
-                )
-            }
-            if !rows.isEmpty {
-                // The curve's axis already closes it off; a rule would only add a line.
-                if !showsTraffic { Rectangle().fill(Palette.line).frame(height: 1) }
-                surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
-            }
-            if let editing, let hidden = hiddenLine {
-                Button { editing.counting = true } label: {
-                    Text(verbatim: hidden)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .contentShape(Rectangle())
+        let foldable = showsTraffic && !isPreview && !locked
+        VStack(alignment: .leading, spacing: adaptive.isShortHeight && !isPreview ? 9 : 12) {
+            header(foldable: foldable)
+            if foldable && collapsed {
+                let summary: [Metric] = [.newUsers, .activeToday, project.revenueConnector == nil ? .totalUsers : .revenue]
+                stats(rows: [summary], whys: whysByMetric)
+            } else {
+                heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
+                if showsTraffic {
+                    TrafficCurveSection(
+                        project: project,
+                        traffic: effectiveTraffic,
+                        month: trafficMonth,
+                        monthLoading: trafficMonthLoading,
+                        monthError: trafficMonthError,
+                        selectedSurface: selectedSurface,
+                        metric: $trafficMetric,
+                        range: $trafficRange,
+                        canSeeMonth: canSeeMonth,
+                        compactHeight: !rows.isEmpty,
+                        stale: staleMark(.activeToday, size: 11),
+                        mark: mark,
+                        fading: fading,
+                        isEditing: editing != nil,
+                        isPreview: isPreview,
+                        onSelectRange: selectTrafficRange,
+                        onClearSurface: { selectedSurfaceId = nil },
+                        onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
+                    )
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hiddenSurfaces")
-            }
-            if !displayedRows.isEmpty || editing != nil {
-                Rectangle().fill(Palette.line).frame(height: 1)
-                stats(rows: displayedRows, whys: whysByMetric)
+                if !rows.isEmpty {
+                    // The curve's axis already closes it off; a rule would only add a line.
+                    if !showsTraffic { Rectangle().fill(Palette.line).frame(height: 1) }
+                    surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
+                }
+                if let editing, let hidden = hiddenLine {
+                    Button { editing.counting = true } label: {
+                        Text(verbatim: hidden)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hiddenSurfaces")
+                }
+                if !displayedRows.isEmpty || editing != nil {
+                    Rectangle().fill(Palette.line).frame(height: 1)
+                    stats(rows: displayedRows, whys: whysByMetric)
+                }
             }
         }
         .allowsHitTesting(!locked)
@@ -189,7 +199,7 @@ private struct CardContent: View, Equatable {
         .modifier(CardDropArea(editing: editing))
         .onChange(of: snapshot?.fetchedAt) { oldValue, newValue in
             // A refresh rereads the 60-day scan only once its hourly cache is stale: 30 days barely move within an hour.
-            guard !isPreview, oldValue != newValue, trafficRange == .month, canSeeMonth else { return }
+            guard !isPreview, !collapsed, oldValue != newValue, trafficRange == .month, canSeeMonth else { return }
             model?.loadTrafficMonth(for: project)
         }
         .onChange(of: canSeeMonth) { _, allowed in
@@ -203,7 +213,10 @@ private struct CardContent: View, Equatable {
             if !isPreview, !locked, let ask {
                 Button("问问") { ask.openHome(scope: project.id) }
             }
-            if !isPreview, !locked, showsTraffic {
+            if foldable {
+                Button(collapsed ? String(localized: "展开") : String(localized: "收起"), action: toggleCard)
+            }
+            if foldable && !collapsed {
                 ForEach(TrafficMetric.allCases) { item in
                     if item != trafficMetric {
                         Button(String(localized: "看 \(item.accessibilityName) 曲线")) { trafficMetric = item }
@@ -262,7 +275,17 @@ private struct CardContent: View, Equatable {
 
     // MARK: Header
 
-    private var header: some View {
+    private func toggleCard() {
+        model?.feedback.select()
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+            model?.toggleCard(project.id)
+        }
+        if collapsed && trafficRange == .month && canSeeMonth {
+            model?.loadTrafficMonth(for: project)
+        }
+    }
+
+    private func header(foldable: Bool) -> some View {
         HStack(spacing: 8) {
             ProjectBadge(project: project, size: 28)
             Text(project.name)
@@ -280,7 +303,21 @@ private struct CardContent: View, Equatable {
             }
             Spacer(minLength: 8)
             stateLabel
-            if !isPreview {
+            if foldable {
+                Button(action: toggleCard) {
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(selected ? Palette.onAccent : Palette.ink2)
+                        .frame(width: 28, height: 28)
+                        .background(selected ? accent : Palette.track, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, -8)
+                .accessibilityLabel(collapsed ? String(localized: "展开") : String(localized: "收起"))
+                .accessibilityIdentifier("toggleTraffic-\(project.name)")
+            } else if !isPreview {
                 if selected {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .heavy))
@@ -422,7 +459,15 @@ private struct CardContent: View, Equatable {
         let users = rows.filter(\.counted)
         let alone = rows.filter { !$0.counted }
         return VStack(spacing: 0) {
-            ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
+            if showsTraffic, (2...4).contains(users.count), users.allSatisfy({ !$0.splitBySystem && $0.title.count <= 10 }) {
+                let columns = users.count == 4 && !adaptive.usesWideSingleColumn ? 2 : users.count
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+                    ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: true, traffic: traffic, tile: true) }
+                }
+                .padding(.vertical, 3)
+            } else {
+                ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
+            }
             if !alone.isEmpty {
                 HStack(spacing: 8) {
                     Text("单独看")
@@ -438,7 +483,7 @@ private struct CardContent: View, Equatable {
     }
 
     @ViewBuilder
-    private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?) -> some View {
+    private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?, tile: Bool = false) -> some View {
         let own = (snapshot?.surfaces ?? []).filter { $0.id == surface.id }
         let numbers = own.first { $0.system.isEmpty }
         // New users are the users' own: a surface watched alone has none, nor does any surface when sign-ups come from a
@@ -476,16 +521,16 @@ private struct CardContent: View, Equatable {
             fading: fading,
             selected: isFocused,
             dimmed: isDimmed,
-            compact: showsTraffic
+            compact: showsTraffic, tile: tile
         )
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         if let editing {
             Button { editing.surface = surface.id } label: {
-                row.padding(.horizontal, 6).contentShape(shape)
+                row.padding(.horizontal, tile ? 0 : 6).contentShape(shape)
             }
             .buttonStyle(.plain)
             .background(editing.surface == surface.id ? accent.opacity(0.3) : .clear, in: shape)
-            .padding(.horizontal, -6)
+            .padding(.horizontal, tile ? 0 : -6)
             .accessibilityIdentifier("row-\(surface.id)")
         } else if showsTraffic && !isPreview {
             Button {
@@ -494,11 +539,11 @@ private struct CardContent: View, Equatable {
                 withAnimation(.snappy(duration: 0.24)) { selectedSurfaceId = next }
                 Analytics.overviewTrafficChanged(metric: trafficMetric, range: trafficRange, surfaceFiltered: next != nil)
             } label: {
-                row.padding(.horizontal, 6).contentShape(shape)
+                row.padding(.horizontal, tile ? 0 : 6).contentShape(shape)
             }
             .buttonStyle(.plain)
-            .background(isFocused ? Palette.track : .clear, in: shape)
-            .padding(.horizontal, -6)
+            .background(isFocused ? accent.opacity(0.35) : (tile ? Palette.track.opacity(0.52) : .clear), in: shape)
+            .padding(.horizontal, tile ? 0 : -6)
             .accessibilityAddTraits(isFocused ? .isSelected : [])
             .accessibilityIdentifier("trafficSurface-\(surface.id)")
         } else {
@@ -880,42 +925,77 @@ private struct SurfaceRow: View {
     var selected: Bool
     var dimmed: Bool
     var compact: Bool
+    var tile: Bool
 
     var body: some View {
         let text = metric.text(value.map(Double.init))
         let detail = systems.compactMap { row in row.value(metric).map { "\(PlatformStyle.name(row.system)) \(Format.number($0))" } }.joined(separator: " · ")
-        HStack(spacing: 10) {
-            Image(systemName: surface.shownIcon.symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(selected ? Palette.ink : Palette.ink2)
-                .frame(width: 22, height: 22)
-            // The rise follows the name, as on the small numbers, so the numbers keep one right edge. Short of room the
-            // systems' counts go first, then the name's end; the rise and the number keep their size.
-            HStack(spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        name
-                        if !detail.isEmpty { Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1) }
+        Group {
+            if tile {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Image(systemName: surface.shownIcon.symbol)
+                        Text(verbatim: surface.title).lineLimit(1).minimumScaleFactor(0.75)
                     }
-                    .fixedSize()
-                    name.lineLimit(1)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            tileValue(text).fixedSize()
+                            Spacer(minLength: 0)
+                            if let rise, !fading {
+                                DeltaChip(text: metric.delta(rise), visible: true, size: 10.5, collapses: true)
+                            } else {
+                                DayBars(values: barValues, slots: barSlots, spacing: barSpacing)
+                                    .frame(width: 44, height: 15)
+                            }
+                        }
+                        tileValue(text)
+                    }
+                    .opacity(dimmed ? 0.42 : 1)
                 }
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10.5, collapses: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: surface.shownIcon.symbol)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(selected ? Palette.ink : Palette.ink2)
+                        .frame(width: 22, height: 22)
+                    // The rise follows the name, as on the small numbers, so the numbers keep one right edge. Short of room the
+                    // systems' counts go first, then the name's end; the rise and the number keep their size.
+                    HStack(spacing: 6) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                name
+                                if !detail.isEmpty { Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1) }
+                            }
+                            .fixedSize()
+                            name.lineLimit(1)
+                        }
+                        DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10.5, collapses: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    DayBars(values: barValues, slots: barSlots, hot: rise != nil && !fading, spacing: barSpacing)
+                        .frame(width: 52, height: 18)
+                        .opacity(dimmed ? 0.42 : 1)
+                    Odometer(text: text, size: NumberSize.fit(text, base: compact ? 22 : 24), color: Palette.ink)
+                        .padding(.horizontal, 1)
+                        .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 8) }
+                        .frame(minWidth: 58, alignment: .trailing)
+                        .fixedSize()
+                        .opacity(dimmed ? 0.42 : 1)
+                }
+                .frame(height: compact ? 35 : 38)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            DayBars(values: barValues, slots: barSlots, hot: rise != nil && !fading, spacing: barSpacing)
-                .frame(width: 52, height: 18)
-                .opacity(dimmed ? 0.42 : 1)
-            Odometer(text: text, size: NumberSize.fit(text, base: compact ? 22 : 24), color: Palette.ink)
-                .padding(.horizontal, 1)
-                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 8) }
-                .frame(minWidth: 58, alignment: .trailing)
-                .fixedSize()
-                .opacity(dimmed ? 0.42 : 1)
         }
-        .frame(height: compact ? 35 : 38)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [surface.title, detail, "\(metricTitleOverride ?? metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+
+    private func tileValue(_ text: String) -> some View {
+        Odometer(text: text, size: NumberSize.fit(text, base: 22), color: Palette.ink)
+            .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 8) }
     }
 
     private var name: some View {

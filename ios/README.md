@@ -173,12 +173,17 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   language the same way.
   A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
   and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
-  待你处理 on 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the reviews
+  The 总览 toolbar keeps the inbox and a More menu for search, adding, reordering, inbox editing and settings.
+  Each unlocked traffic card can fold to a summary without changing the project layout. Fold preferences are local
+  and separate from demo mode. Up to four compact platform tiles filter the curve. Longer names and system splits
+  keep full rows, and separately watched surfaces stay separate.
+  待你处理 in the inbox (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the reviews
   they can answer (every project's, or one project's as an extra cell), then each connection's numbers that belong to
   them rather than the product (a connector's `.person` numbers, like a review asked of them). What it holds, in what
   order and under which names, where it sits among the project cards and whether it is hidden live in
   `Workspace.toDos` (`ToDoLayout`): its menu edits, moves or hides it (`Home/ToDoEditor.swift`), and 设置 › 项目 lists
-  it among the projects to drag and to show again. By default it shows only while something waits, so someone who
+  it among the projects to drag and to show again. Opening the inbox acknowledges its dot without marking reviews
+  read. Pinning the card on the overview is optional. By default a pinned card shows only while something waits, so someone who
   reads only analytics never sees it; reviews open 商店 on 待回复. Its cells share the card's width evenly (a lone
   one is a single line, four are two by two), and demo mode's made-up Linear account (`DemoWorld.connections`) puts
   its issues and inbox beside the reviews.
@@ -341,16 +346,18 @@ safe-area fallback):
 
 - **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, ~`867 pt` after the trailing vertical rail)**:
   - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on Duo / regular width, `8 pt` on standard slab iPhone) so top controls share one horizontal baseline and stay clear of Duo's rounded top corners when the status bar is vertical. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
+  - **Hinge clearance**: use AdaptiveMetrics.leadingPaneWidth and PaneDivider. Bisect the whole scene, accounting
+    for the leading or trailing rail. Floating banners stay in the pane beside the rail.
   - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
-  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (`~46%` project list + live `ProjectDetailView` on the
+  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (project list + live `ProjectDetailView` on the
     right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
     pushed navigation stack and `selectedProjectId`.
-  - **收入 (`MoneyView`)**: balanced 50/50 two-pane split (hero + breakdown left; subscriptions + orders right).
-  - **商店 (`StoreView`)**: left pane (`~47%`) holds store health, ratings and KPI tiles; right pane (`~53%`) pins the
+  - **收入 (`MoneyView`)**: hinge-aligned split (hero + breakdown left, orders + subscriptions right).
+  - **商店 (`StoreView`)**: left pane holds store health, ratings and KPI tiles; right pane shows the
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
-  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible `256 pt` persistent history sidebar (2-line
+  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible hinge-aligned history pane (2-line
     readable titles, `sidebar.left` toggle button aligned to `paneTopPadding`, redundant home unread pill hidden while
-    open); transcript and composer stay centered at `readableWidth(580)`.
+    open). Before the first conversation, this pane offers questions instead. Transcript and composer stay centered at `readableWidth(580)`.
   - **Posters (`WelcomeView`, `PaywallView`)**: 50/50 horizontal split with a floating elevated `CatPanel` when the
     container width is `>= 740 pt` (narrower system page sheets remain single-column; always pass
     `ignoresSafeAreaEdges: []` on inverted perk row backgrounds so they never bleed over headers).

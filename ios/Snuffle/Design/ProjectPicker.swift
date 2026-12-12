@@ -50,7 +50,11 @@ struct ProjectPicker<Extra: View>: View {
             .padding(.horizontal, clipToBounds ? 0 : -16)
             .clipped()
             // The picked chip may sit past the edge, as when a project is picked from 全部.
-            .onChange(of: picked) { _, id in
+            .onChange(of: picked, initial: true) { previous, id in
+                if previous == id {
+                    if id != nil { proxy.scrollTo(id, anchor: .center) }
+                    return
+                }
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.28)) {
                     proxy.scrollTo(id, anchor: .center)
                 }

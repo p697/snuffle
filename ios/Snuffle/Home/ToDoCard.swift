@@ -11,6 +11,8 @@ struct ToDoCard: View {
     var todos: [ToDo]
     var reads = ToDoReads()
     var preview = false
+    var inbox = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(RootSheets.self) private var sheets
     @Environment(\.openURL) private var openURL
@@ -39,11 +41,18 @@ struct ToDoCard: View {
         let columns = Self.columns(for: todos.count, wide: !preview && adaptive.usesWideSingleColumn)
         let rows = stride(from: 0, to: todos.count, by: columns).map { Array(todos[$0..<min($0 + columns, todos.count)]) }
         VStack(alignment: .leading, spacing: 0) {
-            Text("待你处理")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
-            if todos.count == 1, let todo = todos.first {
+            if !inbox {
+                Text("待你处理")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if inbox {
+                ForEach(Array(todos.enumerated()), id: \.element.id) { index, todo in
+                    if index > 0 { RowDivider() }
+                    line(todo)
+                }
+            } else if todos.count == 1, let todo = todos.first {
                 line(todo)
             } else {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -57,7 +66,7 @@ struct ToDoCard: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
+        .padding(.top, inbox ? 2 : 14)
         .padding(.bottom, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -150,6 +159,7 @@ struct ToDoCard: View {
     private func open(_ todo: ToDo) {
         switch todo.kind {
         case .reviews(let project):
+            if inbox { dismiss() }
             sheets.openReviewsToAnswer(of: project)
         case .number:
             guard let link = todo.link else { return }

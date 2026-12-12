@@ -74,6 +74,15 @@ struct AskView: View {
     private var canDismissKeyboard: Bool { shown && focused && !drawer.visible }
     private var showsPersistentSidebar: Bool { adaptive.usesDualPane && sidebarShown && !ask.conversations.isEmpty }
 
+    private var showsSuggestionPane: Bool {
+        adaptive.usesDualPane && ask.conversations.isEmpty && !model.projects.isEmpty
+    }
+
+    private func editSuggestion(_ question: String) {
+        text = question
+        focused = true
+    }
+
     private func syncSlotHeight(centered: Bool? = nil) {
         slotHeight = AskHomeSlot.height(
             current: slotHeight,
@@ -172,8 +181,18 @@ struct AskView: View {
                     focusOnHomeArrival = true
                     ask.goHome()
                 }
-                .frame(width: 256)
+                .frame(width: adaptive.leadingPaneWidth)
                 .transition(.move(edge: .leading).combined(with: .opacity))
+                PaneDivider()
+            } else if showsSuggestionPane {
+                ScrollView {
+                    AskSuggestionList(scope: ask.scope, settled: true, panel: true, edit: editSuggestion)
+                        .padding(.vertical, 24)
+                }
+                .defaultScrollAnchor(.center, for: .alignment)
+                .frame(width: adaptive.leadingPaneWidth)
+                .background(Palette.paper)
+                PaneDivider()
             }
             followingPages(layers)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -286,7 +305,7 @@ struct AskView: View {
         VStack(spacing: 0) {
             homeHeader
             AskHome(scope: ask.scope, slotHeight: slotHeight, settled: centered, lifted: lifted,
-                    showsUnreadPill: !showsPersistentSidebar,
+                    showsUnreadPill: !showsPersistentSidebar, separateSuggestions: showsSuggestionPane,
                     slotMoved: { slotTop = $0 }) {
                 open($0, from: .home)
             } openAll: {
@@ -296,8 +315,7 @@ struct AskView: View {
                 focused = false
                 picking = true
             } edit: { question in
-                text = question
-                focused = true
+                editSuggestion(question)
             }
             .frame(maxHeight: .infinity)
             .padding(.bottom, clearance)

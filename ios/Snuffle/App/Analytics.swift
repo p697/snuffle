@@ -636,6 +636,14 @@ enum Analytics {
         capture("todo_opened", ["kind": kind, "new": todo.new > 0])
     }
 
+    static func inboxOpened(badged: Bool) {
+        capture("overview_inbox_opened", ["badged": badged])
+    }
+
+    static func cardCollapsed(_ collapsed: Bool) {
+        capture("overview_card_toggled", ["collapsed": collapsed])
+    }
+
     enum ToDosSource: String { case home, settings }
 
     /// 待你处理 is taken off 总览 (its menu's 隐藏, or 设置 › 项目) or put back (设置 › 项目).

@@ -37,6 +37,11 @@ final class SnuffleUITests: XCTestCase {
         item.tap()
     }
 
+    private func homeMenu(_ app: XCUIApplication, _ item: String) {
+        app.buttons["homeMore"].tap()
+        tapMenuItem(app, item)
+    }
+
     /// An attachment focuses the home composer. Tap its background to reveal the tab bar again.
     private func leaveAsk(_ app: XCUIApplication, to tab: String) {
         if app.keyboards.firstMatch.exists {
@@ -66,9 +71,8 @@ final class SnuffleUITests: XCTestCase {
     func testAddSheetReopensAfterInteractiveDismissal() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
-        let add = app.buttons["homeAddProject"]
         let first = app.buttons["target-Lumen Notes"]
-        add.tap()
+        homeMenu(app, "homeAddProject")
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         XCTAssertTrue(first.isSelected)
         app.buttons["target-Pocket Ferry"].tap()
@@ -76,7 +80,7 @@ final class SnuffleUITests: XCTestCase {
         let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
         top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))
-        add.tap()
+        homeMenu(app, "homeAddProject")
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         XCTAssertTrue(first.isSelected)
     }
@@ -101,7 +105,7 @@ final class SnuffleUITests: XCTestCase {
     private func checkLinearSetup(language: String) {
         let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"], language: language)
         app.launch()
-        app.buttons["homeAddProject"].tap()
+        homeMenu(app, "homeAddProject")
         app.buttons["target-Pocket Ferry"].tap()
         let tile = app.buttons["addSource-linear"]
         let origin = tile.frame
@@ -184,7 +188,7 @@ final class SnuffleUITests: XCTestCase {
 
     func testSettingsLeadsWithLeavingDemo() {
         let app = launch()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         let leave = app.buttons["settingsLeaveDemo"]
         XCTAssertTrue(leave.waitForExistence(timeout: 5))
         attach(app, name: "demo-settings")
@@ -206,7 +210,7 @@ final class SnuffleUITests: XCTestCase {
             session.clearTransactions()
         }
         let app = launch()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         let catRow = app.buttons["settingsCat"]
         XCTAssertTrue(catRow.waitForExistence(timeout: 5))
         catRow.tap()
@@ -260,7 +264,7 @@ final class SnuffleUITests: XCTestCase {
     private func openCatWardrobeLayout(_ language: String) {
         let app = makeApp(["-resetState", "-demo"], language: language)
         app.launch()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         let catRow = app.buttons["settingsCat"]
         XCTAssertTrue(catRow.waitForExistence(timeout: 5))
         catRow.tap()
@@ -305,10 +309,12 @@ final class SnuffleUITests: XCTestCase {
     func testLocalizedDemoReviewAndOverview() {
         let app = makeApp(["-resetState", "-demo"], language: "es")
         app.launch()
+        app.buttons["homeInbox"].tap()
         let inbox = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.unread_inbox|'")).firstMatch
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         XCTAssertTrue(inbox.label.contains("Notificaciones sin leer"), inbox.label)
         attach(app, name: "es-overview-inbox")
+        app.buttons["closeInbox"].tap()
 
         app.buttons["tab-store"].tap()
         let original = app.buttons["original-d1"]
@@ -316,8 +322,12 @@ final class SnuffleUITests: XCTestCase {
         let body = app.staticTexts["reviewBody-d1"]
         XCTAssertTrue(body.label.contains("dos cuadernos"), body.label)
         XCTAssertTrue(body.label.contains("Pago por la app"), body.label)
+        // Bring the translation button above the floating tabs, away from the cat.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -156)), withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertTrue(app.buttons["catNudgeDismiss"].waitForNonExistence(timeout: 3))
         attach(app, name: "es-demo-review")
-        original.tap()
+        original.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(body.label.contains("two notebooks"), body.label)
     }
 
@@ -411,7 +421,7 @@ final class SnuffleUITests: XCTestCase {
         app.launch()
         let button = app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["settingsAwards"].exists, "no wall before the first award")
         app.buttons["完成"].tap()
@@ -421,7 +431,7 @@ final class SnuffleUITests: XCTestCase {
         card.tap()
         XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
         app.buttons["awardTake"].tap()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         let row = app.buttons["settingsAwards"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("1 张奖状"), row.label)
@@ -786,7 +796,7 @@ final class SnuffleUITests: XCTestCase {
 
         var app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         app.buttons["upgradePro"].tap()
 
         // Opened from settings: no row stands out, yearly is selected with its free week.
@@ -835,7 +845,7 @@ final class SnuffleUITests: XCTestCase {
         _ = try await session.buyProduct(identifier: "ai.snuffle.pro.monthly", options: [])
 
         let app = launch()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["settingsManageSubscription"].exists, "manage subscription lives inside the paywall")
         app.buttons["upgradePro"].tap()
@@ -1073,7 +1083,7 @@ final class SnuffleUITests: XCTestCase {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
         // The + connects services to a project: pick one, open a connected service, connect a missing one.
-        app.buttons["homeAddProject"].tap()
+        homeMenu(app, "homeAddProject")
         let target = app.buttons["target-Pocket Ferry"]
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["targetNew"].exists)
@@ -1100,7 +1110,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "add-hub")
         app.buttons["关闭"].tap()
 
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
         attach(app, name: "settings")
         // The sample projects have no accounts on this phone: no empty accounts page to open.
@@ -1641,11 +1651,53 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "store-japan")
     }
 
-    /// 待你处理 at the top of 总览: the reviews waiting across projects, one tap from answering them on 商店. One the
+    func testOverviewDisclosures() {
+        let app = launch()
+        let toggle = app.buttons["toggleTraffic-Lumen Notes"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        let week = app.buttons["trafficRange-7d"].firstMatch
+        week.tap()
+        XCTAssertTrue(week.isSelected)
+        let dismissNudge = app.buttons["catNudgeDismiss"]
+        if dismissNudge.exists { dismissNudge.tap() }
+        // Capture settled numbers, after the animated digit columns have rolled.
+        Thread.sleep(forTimeInterval: 1)
+        attach(app, name: "overview-expanded")
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "展开")
+        Thread.sleep(forTimeInterval: 0.4)
+        attach(app, name: "overview-folded")
+        toggle.tap()
+        XCTAssertTrue(week.isSelected)
+        app.buttons["homeMore"].tap()
+        attach(app, name: "overview-menu")
+        tapMenuItem(app, "settings")
+        XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
+        attach(app, name: "overview-settings")
+    }
+
+    func testInboxPinning() {
+        let app = launch()
+        let card = app.buttons["todo-reviews"]
+        for pinned in [true, false] {
+            app.buttons["homeInbox"].tap()
+            let pin = app.switches["pinInbox"].firstMatch
+            XCTAssertTrue(pin.waitForExistence(timeout: 5))
+            if !pin.isHittable { app.swipeUp() }
+            pin.tap()
+            app.buttons["closeInbox"].tap()
+            XCTAssertTrue(app.buttons["closeInbox"].waitForNonExistence(timeout: 5))
+            XCTAssertEqual(card.exists, pinned)
+        }
+    }
+
+    /// The inbox groups reviews waiting across projects, one tap from answering them on 商店. One the
     /// person will not answer is set aside from its card's menu and leaves the count.
     func testWaitingForYou() throws {
         let app = launch()
         refresh(app)
+        XCTAssertFalse(app.buttons["todo-reviews"].exists)
+        app.buttons["homeInbox"].tap()
         let todo = app.buttons["todo-reviews"]
         XCTAssertTrue(todo.waitForExistence(timeout: 5), "the demo's stores have reviews to answer")
         let linear = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.'"))
@@ -1677,6 +1729,7 @@ final class SnuffleUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: answered)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "set aside, it leaves 待回复")
         app.buttons["tab-today"].tap()
+        app.buttons["homeInbox"].tap()
         XCTAssertTrue(todo.waitForExistence(timeout: 5))
         XCTAssertEqual(waiting(), before - 1, todo.label)
     }
@@ -1686,7 +1739,7 @@ final class SnuffleUITests: XCTestCase {
     func testConnectionsPage() {
         let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"])
         app.launch()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         let row = app.buttons["connections"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
@@ -2285,7 +2338,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["askBack"].tap()
         XCTAssertTrue(app.buttons["askQuota"].waitForExistence(timeout: 5))
         app.buttons["tab-today"].tap()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         app.buttons["settingsAsk"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
         app.buttons["askSettingsClose"].tap()
@@ -3453,15 +3506,15 @@ final class SnuffleUITests: XCTestCase {
                 // Vertical side rail (iPhone Duo): tabs stack top-to-bottom; verify RTL via the top header controls.
                 XCTAssertLessThan(today.minY, ask.minY)
                 app.buttons["tab-today"].tap()
-                XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
-                XCTAssertLessThan(app.buttons["settings"].frame.minX, app.buttons["leaveDemo"].frame.minX)
+                XCTAssertTrue(app.buttons["homeMore"].waitForExistence(timeout: 5))
+                XCTAssertLessThan(app.buttons["homeMore"].frame.minX, app.buttons["leaveDemo"].frame.minX)
             } else {
                 // Right to left: the first tab sits on the right.
                 XCTAssertGreaterThan(today.minX, ask.minX)
             }
         }
         app.buttons["tab-today"].tap()
-        app.buttons["settings"].tap()
+        homeMenu(app, "settings")
         XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settingsLanguage"].exists, "language row shows in \(language)")
         screens.append(app.debugDescription)
@@ -3588,9 +3641,7 @@ final class SnuffleUITests: XCTestCase {
     func testGlobalSearch() {
         let app = launch()
 
-        let searchButton = app.buttons["homeSearch"]
-        XCTAssertTrue(searchButton.waitForExistence(timeout: 8))
-        searchButton.tap()
+        homeMenu(app, "homeSearch")
 
         let field = app.textFields["globalSearchField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -3633,7 +3684,7 @@ final class SnuffleUITests: XCTestCase {
         let cancel = app.buttons["globalSearchCancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
-        XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["homeMore"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 5))
     }
 
@@ -3654,9 +3705,7 @@ final class SnuffleUITests: XCTestCase {
 
         // Open Settings and verify the frequency control is reachable and switchable.
         app.buttons["tab-today"].tap()
-        let settingsButton = app.buttons["settings"]
-        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
-        settingsButton.tap()
+        homeMenu(app, "settings")
 
         let frequencyControl = app.descendants(matching: .any)["settingsCatNudges"].firstMatch
         for _ in 0..<4 where !frequencyControl.exists {

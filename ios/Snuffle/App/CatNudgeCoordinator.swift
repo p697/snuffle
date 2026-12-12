@@ -402,3 +402,15 @@ private nonisolated struct BubbleTailStroke: Shape {
         return p
     }
 }
+
+/// Reading the page takes precedence over a tip. Programmatic scrolling and tapping the bubble
+/// are unaffected, and this never counts as dismissing the cat's advice.
+struct YieldNudgeOnScroll: ViewModifier {
+    @Environment(CatNudgeCoordinator.self) private var nudges: CatNudgeCoordinator?
+
+    func body(content: Content) -> some View {
+        content.onScrollPhaseChange { _, phase in
+            if phase == .interacting { nudges?.suppress() }
+        }
+    }
+}

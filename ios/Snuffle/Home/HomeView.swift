@@ -24,7 +24,9 @@ struct HomeView: View {
     /// Expands the right detail pane across the full inner display for multi-chart dashboard inspection.
     @State private var detailFullWidth = false
     @State private var searchStore = GlobalSearchStore()
-    @Namespace private var searchMorph
+    @AppStorage(InboxPreference.pin) private var pinInbox = false
+    @State private var showingInbox = false
+    @State private var adding = false
     @FocusState private var searchFocused: Bool
 
     /// Resolves the project shown in the right detail pane on dual-pane layouts.
@@ -38,8 +40,8 @@ struct HomeView: View {
 
     var body: some View {
         // 待你处理 where the person put it, while it has something to show (`ToDoLayout.shows`).
-        let todos = model.toDos.card
-        let showsToDos = model.toDoLayout.shows(todos)
+        let (todos, more) = model.toDos
+        let showsToDos = pinInbox && model.toDoLayout.shows(todos)
         let cards = model.homeCards(toDos: showsToDos)
         let canReorder = cards.count > 1
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
@@ -75,14 +77,10 @@ struct HomeView: View {
                         .background(Palette.paper)
                         .transition(.opacity)
                     } else {
-                        let masterWidth = min(408, max(356, adaptive.contentWidth * 0.46))
                         HStack(spacing: 0) {
-                            overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
-                                .frame(width: masterWidth)
-                            Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
-                            if adaptive.paneGap > 0 {
-                                Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
-                            }
+                            overviewList(cards: cards, todos: todos, hasSources: !todos.isEmpty || !more.isEmpty, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
+                                .frame(width: adaptive.leadingPaneWidth)
+                            PaneDivider()
                             NavigationStack {
                                 ProjectDetailView(project: detailProject, embedded: true, fullWidth: $detailFullWidth)
                                     .id(detailProject.id)
@@ -92,7 +90,7 @@ struct HomeView: View {
                         .background(Palette.paper)
                     }
                 } else {
-                    overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: false, activeId: nil)
+                    overviewList(cards: cards, todos: todos, hasSources: !todos.isEmpty || !more.isEmpty, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: false, activeId: nil)
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0), value: searching)
@@ -107,7 +105,14 @@ struct HomeView: View {
             }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
-            .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
+            .sheet(isPresented: $adding) { AddProjectFlow(model: model).disableVerticalToolbarIfAvailable() }
+            .sheet(isPresented: $showingInbox) {
+                InboxSheet()
+                    .presentationDetents(adaptive.isShortHeight ? [.large] : [.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .disableVerticalToolbarIfAvailable()
+            }
+            .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout).disableVerticalToolbarIfAvailable() }
             .toolbar(.hidden, for: .navigationBar)
             .onChange(of: model.settings.demoMode) {
                 searchStore.resetForModeChange()
@@ -121,6 +126,10 @@ struct HomeView: View {
                     selectedProjectId = pushed
                     path.removeAll()
                 } else if !dual {
+                    if let id = selectedProjectId, let project = projects[id], !model.isLocked(project) {
+                        path = [id]
+                    }
+                    selectedProjectId = nil
                     detailFullWidth = false
                 }
             }
@@ -144,6 +153,7 @@ struct HomeView: View {
     private func overviewList(
         cards: [HomeCard],
         todos: [ToDo],
+        hasSources: Bool,
         showsToDos: Bool,
         canReorder: Bool,
         projects: [UUID: Project],
@@ -152,7 +162,17 @@ struct HomeView: View {
     ) -> some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                HomeHeader(searchMorph: searchMorph, openSearch: openSearch) { settingsSheet = .settings }
+                HomeHeader(
+                    todos: todos, hasSources: hasSources, openSearch: openSearch,
+                    openSettings: { settingsSheet = .settings },
+                    openInbox: { showingInbox = true },
+                    editInbox: { editingToDos = true },
+                    add: {
+                        adding = true
+                        Analytics.addProjectOpened(.home)
+                    },
+                    reorder: { settingsSheet = .projects }
+                )
                 ForEach(cards, id: \.self) { card in
                     switch card {
                     case .toDos:
@@ -180,6 +200,7 @@ struct HomeView: View {
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
         }
         .scrollIndicators(.hidden)
+        .modifier(YieldNudgeOnScroll())
         .clearsTabBar()
         .background(Palette.paper)
         .refreshable { await model.refreshAll() }
@@ -202,14 +223,12 @@ struct HomeView: View {
         }
     }
 
-    /// The top header expanded into the full-width search bar, morphing directly from `HomeHeader`'s search button.
     private var expandedSearchHeader: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.navIcon)
                     .foregroundStyle(Palette.ink)
-                    .matchedGeometryEffect(id: "homeSearchIcon", in: searchMorph)
                 TextField("搜索图表、数值、PR、Issue…", text: Binding(
                     get: { searchStore.query },
                     set: { searchStore.search($0, model: model) }
@@ -244,7 +263,6 @@ struct HomeView: View {
             .background {
                 Capsule()
                     .fill(Palette.card)
-                    .matchedGeometryEffect(id: "homeSearchPill", in: searchMorph)
             }
             .overlay { Capsule().strokeBorder(Palette.ink, lineWidth: 2) }
 
@@ -343,9 +361,14 @@ private struct HomeToDoRow: View {
 private struct HomeHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var searchMorph: Namespace.ID
+    var todos: [ToDo]
+    var hasSources: Bool
     var openSearch: () -> Void
     var openSettings: () -> Void
+    var openInbox: () -> Void
+    var editInbox: () -> Void
+    var add: () -> Void
+    var reorder: () -> Void
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
     /// the title rolls over to its count ("第 12 次") and the line says when the one before it was. Where the title and
@@ -397,31 +420,49 @@ private struct HomeHeader: View {
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86), value: model.isRefreshing)
-            if !model.projects.isEmpty {
-                Button(action: openSearch) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.navIcon)
-                        .foregroundStyle(Palette.ink)
-                        .matchedGeometryEffect(id: "homeSearchIcon", in: searchMorph)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassBackground(in: Circle())
-                        .background {
-                            Capsule()
-                                .fill(.clear)
-                                .matchedGeometryEffect(id: "homeSearchPill", in: searchMorph)
-                        }
+            if !todos.isEmpty, !model.toDoLayout.hidden {
+                InboxButton(todos: todos, demo: model.settings.demoMode, open: openInbox)
+            }
+            Menu {
+                if !model.projects.isEmpty {
+                    Button("搜索", systemImage: "magnifyingglass", action: openSearch)
+                        .accessibilityIdentifier("homeSearch")
                 }
-                .buttonStyle(TactilePressStyle(scale: 0.92, dim: 0.92))
-                .accessibilityLabel("搜索")
-                .accessibilityIdentifier("homeSearch")
+                if !model.settings.demoMode {
+                    Button("添加", systemImage: "plus", action: add)
+                        .accessibilityIdentifier("homeAddProject")
+                    if model.projects.count > 1 {
+                        Button("调整顺序", systemImage: "arrow.up.arrow.down", action: reorder)
+                    }
+                }
+                if hasSources {
+                    Menu("待你处理", systemImage: "tray") {
+                        Button("编辑卡片", systemImage: "slider.horizontal.3", action: editInbox)
+                            .accessibilityIdentifier("editInbox")
+                        let hidden = model.toDoLayout.hidden
+                        Button {
+                            model.updateToDos { $0.hidden.toggle() }
+                            Analytics.toDosShown(hidden, from: .home)
+                        } label: {
+                            if hidden {
+                                Label("在总览上显示", systemImage: "eye")
+                            } else {
+                                Label("从总览隐藏", systemImage: "eye.slash")
+                            }
+                        }
+                    }
+                }
+                Button("设置", systemImage: "gearshape", action: openSettings)
+                    .accessibilityIdentifier("settings")
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.navIcon)
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 44, height: 44)
+                    .glassBackground(in: Circle())
             }
-            // Demo projects are fixed; the way out is the 示例 button.
-            if !model.settings.demoMode {
-                HomeAddButton()
-            }
-            RoundIconButton(systemName: "gearshape", label: String(localized: "设置"), action: openSettings)
-                .accessibilityIdentifier("settings")
+            .accessibilityLabel("更多")
+            .accessibilityIdentifier("homeMore")
         }
         .padding(.horizontal, 4)
     }
@@ -513,21 +554,6 @@ private struct HomeHeadingLayout: Layout {
             top = frames.map(\.maxY).max() ?? 0
         }
         return frames
-    }
-}
-
-/// Keep the presentation state at the button so a dismissal does not invalidate the overview.
-private struct HomeAddButton: View {
-    @Environment(AppModel.self) private var model
-    @State private var adding = false
-
-    var body: some View {
-        RoundIconButton(systemName: "plus", label: String(localized: "添加"), primary: true) {
-            adding = true
-            Analytics.addProjectOpened(.home)
-        }
-        .accessibilityIdentifier("homeAddProject")
-        .sheet(isPresented: $adding) { AddProjectFlow(model: model) }
     }
 }
 

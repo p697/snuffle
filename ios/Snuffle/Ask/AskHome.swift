@@ -15,6 +15,7 @@ struct AskHome: View {
     var lifted: Bool
     /// Hidden when the persistent sidebar on iPhone Duo inner landscape already lists every unread conversation.
     var showsUnreadPill = true
+    var separateSuggestions = false
     /// Where the slot's top is in the page (`AskHome.page`), for the input.
     var slotMoved: (CGFloat) -> Void
     var open: (UUID) -> Void
@@ -39,14 +40,13 @@ struct AskHome: View {
     private var projects: [Project] { ask.projects(for: scope) }
 
     var body: some View {
-        let suggestions = AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: 3) { $0.title(in: $1) }
         let line = AskHomeLine.pick(firstVisit: ask.conversations.isEmpty, stale: stale)
         AskHomeLayout {
             Text(line.text)
-                .font(Typeface.title(24))
+                .font(Typeface.title(separateSuggestions ? 22 : 24))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, separateSuggestions ? 16 : 28)
                 .opacity(settled && !lifted ? 1 : 0)
                 .animation(.easeOut(duration: 0.25), value: settled && !lifted)
                 .accessibilityAddTraits(.isHeader)
@@ -55,7 +55,7 @@ struct AskHome: View {
                 .frame(height: slotHeight)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY.onPixels(scale) } action: { slotMoved($0) }
                 .accessibilityHidden(true)
-            belowComposer(suggestions, stale: line == .stale)
+            belowComposer
         }
         .overlay(alignment: .top) { if showsUnreadPill { live.padding(.top, 4) } }
         .animation(.snappy(duration: 0.3), value: liveState)
@@ -89,13 +89,13 @@ struct AskHome: View {
     }
 
     @ViewBuilder
-    private func belowComposer(_ suggestions: [AskSuggestions.Suggestion], stale: Bool) -> some View {
+    private var belowComposer: some View {
         VStack(spacing: 20) {
             if hasQuickActions {
                 quickActions
             }
-            if !suggestions.isEmpty {
-                suggestionsSection(suggestions, stale: stale)
+            if !separateSuggestions {
+                AskSuggestionList(scope: scope, settled: settled, edit: edit)
             }
         }
         .readableWidth(AdaptiveMetrics.readableMaxWidth, active: adaptive.isRegularWidth)
@@ -115,6 +115,7 @@ struct AskHome: View {
                         Text("图表与看板").lineLimit(1)
                     }
                     .modifier(ActionPillFace(dashed: false))
+                    .fixedSize()
                 }
                 .buttonStyle(ChipPress())
                 .disabled(ask.isOut && ask.consented)
@@ -156,6 +157,7 @@ struct AskHome: View {
                         Text("指定项目").lineLimit(1)
                     }
                     .modifier(ActionPillFace(dashed: false))
+                    .fixedSize()
                 }
                 .buttonStyle(ChipPress())
                 .modifier(Arrival(index: 1, settled: settled))
@@ -166,38 +168,6 @@ struct AskHome: View {
             }
         }
         .padding(.horizontal, 16)
-    }
-
-    private func suggestionsSection(_ shown: [AskSuggestions.Suggestion], stale: Bool) -> some View {
-        let notable = shown.contains(where: \.notable)
-        return VStack(spacing: 8) {
-            Text(notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Palette.mute)
-                .opacity(stale ? 0.55 : 1)
-                .modifier(Arrival(index: 1, settled: settled))
-                .accessibilityIdentifier("askSuggestionsHeader")
-            VStack(spacing: 8) {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
-                    AskSuggestionRow(suggestion: suggestion, project: badge(for: suggestion)) {
-                        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
-                    } edit: {
-                        edit(suggestion.question(in: projects, scoped: scope != nil))
-                    }
-                    .opacity(stale ? 0.55 : 1)
-                    .disabled(ask.isOut && ask.consented)
-                    .modifier(Arrival(index: index + 2, settled: settled))
-                    .accessibilityIdentifier("askSuggestion-\(index)")
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-    }
-
-    /// Which project a question is about, when the home covers more than one.
-    private func badge(for suggestion: AskSuggestions.Suggestion) -> Project? {
-        guard scope == nil, projects.count > 1 else { return nil }
-        return ask.project(suggestion.projectId)
     }
 
     /// The brief, offered until the person has a task or waves it off.
@@ -211,6 +181,7 @@ struct AskHome: View {
                 Text("8 点早报").lineLimit(1)
             }
             .modifier(ActionPillFace(dashed: true))
+            .fixedSize()
         }
         .buttonStyle(ChipPress())
         .contextMenu {
@@ -528,5 +499,59 @@ private struct ChipPress: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// On an unfolded first visit, use the future history pane for questions and keep the input off the hinge.
+struct AskSuggestionList: View {
+    var scope: UUID?
+    var settled: Bool
+    var panel = false
+    var edit: (String) -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+
+    private var projects: [Project] { ask.projects(for: scope) }
+
+    var body: some View {
+        let shown = AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: panel ? 5 : 3) { $0.title(in: $1) }
+        if !shown.isEmpty {
+            let stale = AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing, projects: !projects.isEmpty, now: .now)
+            suggestionsSection(shown, stale: stale)
+        }
+    }
+
+    private func suggestionsSection(_ shown: [AskSuggestions.Suggestion], stale: Bool) -> some View {
+        let notable = shown.contains(where: \.notable)
+        return VStack(spacing: 8) {
+            Text(notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
+                .font(panel ? Typeface.title(24) : .system(size: 12, weight: .bold))
+                .foregroundStyle(panel ? Palette.ink : Palette.mute)
+                .frame(maxWidth: .infinity, alignment: panel ? .leading : .center)
+                .padding(.bottom, panel ? 10 : 0)
+                .opacity(stale ? 0.55 : 1)
+                .modifier(Arrival(index: 1, settled: settled))
+                .accessibilityIdentifier("askSuggestionsHeader")
+            VStack(spacing: 8) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
+                    AskSuggestionRow(suggestion: suggestion, project: badge(for: suggestion)) {
+                        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
+                    } edit: {
+                        edit(suggestion.question(in: projects, scoped: scope != nil))
+                    }
+                    .opacity(stale ? 0.55 : 1)
+                    .disabled(ask.isOut && ask.consented)
+                    .modifier(Arrival(index: index + 2, settled: settled))
+                    .accessibilityIdentifier("askSuggestion-\(index)")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// Which project a question is about, when the home covers more than one.
+    private func badge(for suggestion: AskSuggestions.Suggestion) -> Project? {
+        guard scope == nil, projects.count > 1 else { return nil }
+        return ask.project(suggestion.projectId)
     }
 }
