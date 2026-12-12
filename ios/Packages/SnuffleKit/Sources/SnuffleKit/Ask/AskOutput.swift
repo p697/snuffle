@@ -123,9 +123,7 @@ enum AskOutput {
 
         /// Use the displayed precision so e.g. cent-sized offsets cancelling to zero cannot yield a huge contribution.
         func difference(_ current: Double, _ previous: Double) -> Double {
-            guard revenue else { return current - previous }
-            let factor = pow(10.0, Double(currency.map(Format.moneyDigits) ?? 2))
-            return ((current * factor).rounded() - (previous * factor).rounded()) / factor
+            revenue ? AskSales.difference(current, previous, currency: currency) : current - previous
         }
 
         func shown(_ number: Double) -> String {

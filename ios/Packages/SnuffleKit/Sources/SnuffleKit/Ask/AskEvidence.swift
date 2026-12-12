@@ -325,12 +325,12 @@ struct AskEvidence {
         switch key {
         case "rating": "rating"
         case "percent": "percent"
-        case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
+        case "amount", "revenue", "revenueDelta", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
              "grossPayments", "refundedAmount", "proceeds": "money"
         case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay": "number"
         case "minutesMean", "minutesMedian", "minutesP90": "minutes"
         case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "sends", "true", "visitors", "sessions", "returned", "eligible",
-             "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
+             "value", "total", "orders", "ordersDelta", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
              "reviewsLast7Days", "lowReviewsLast7Days": "count"
         case let name where name.hasSuffix("Percent"): "percent"
