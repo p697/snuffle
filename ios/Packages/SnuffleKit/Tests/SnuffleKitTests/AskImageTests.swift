@@ -73,7 +73,7 @@ struct AskImageTests {
         let answer = try #require(AskAnswer.read(#"{"answer":"评论里有四款。","cards":[],"charts":[],"reviews":[],"images":["r1.2","r1.2","r1.9","r1.1","r1.3","r1.4","r1.5"],"followUps":[],"links":[]}"#, pages: [:]))
         #expect(answer.images == ["r1.2", "r1.9", "r1.1", "r1.3"], "at most four, each once")
         let listed = ["r1.1": "linear||https://uploads.linear.app/1", "r1.2": "linear||https://uploads.linear.app/2", "r1.3": "linear||https://uploads.linear.app/3"]
-        #expect(answer.verified(outputs: [:], context: "{}", images: listed).images == ["linear||https://uploads.linear.app/2", "linear||https://uploads.linear.app/1", "linear||https://uploads.linear.app/3"])
+        #expect(answer.verified(images: listed).images == ["linear||https://uploads.linear.app/2", "linear||https://uploads.linear.app/1", "linear||https://uploads.linear.app/3"])
         let old = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"旧的","cards":[],"charts":[],"reviews":[],"followUps":[],"links":[],"mood":"calm"}"#.utf8))
         #expect(old.images.isEmpty, "answers kept before pictures still open")
     }

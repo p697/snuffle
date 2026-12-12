@@ -1,0 +1,342 @@
+import Foundation
+
+extension AskThread {
+    /// The coordinates of a result. The full project and turn ids stay on the phone.
+    public struct Origin: Codable, Hashable, Sendable {
+        public var turnId: UUID?
+        public var name: String
+        public var ref: String
+        public var chart: Bool
+        public var source: ConnectorID?
+        public var sources: [ConnectorID]?
+        public var projectId: UUID?
+    }
+
+    /// Read only the part of the conversation that actually survived a cut, reset or model change.
+    func retainedOrigins(in kept: Kept) -> [String: Origin]? {
+        let turns = Set(kept.history.compactMap(\.turnId))
+        var result: [String: Origin] = [:]
+        for (id, var origin) in reads where kept.earlier[id] != nil {
+            if origin.turnId == nil { origin.turnId = kept.history.last?.turnId }
+            if let turn = origin.turnId, turns.contains(turn) { result[id] = origin }
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    /// Duplicate provider ids cannot establish which step to show. Nor can a stale origin without the
+    /// corresponding tool result and turn in the retained history.
+    fileprivate var reads: [String: Origin] {
+        let turns = Set(history.compactMap(\.turnId))
+        var result = (origins ?? [:]).filter { id, origin in
+            earlier?[id] != nil && origin.turnId.map(turns.contains) == true
+        }
+        var seen = Set((earlier ?? [:]).keys)
+        for (index, step) in steps.enumerated() {
+            guard seen.insert(step.callId).inserted else {
+                result.removeValue(forKey: step.callId)
+                continue
+            }
+            result[step.callId] = Origin(turnId: nil, name: step.name, ref: resultName(index), chart: step.visual != nil,
+                                         source: step.source, sources: step.sources, projectId: step.projectId)
+        }
+        return result
+    }
+
+    /// Where a referenced earlier step lives. Nil for this turn or an expired reference.
+    public func origin(of callId: String) -> UUID? { reads[callId]?.turnId }
+
+    /// The names an answer can use for the charts the phone can draw.
+    public var charts: [String: String] {
+        let reads = reads
+        var names: [String: String] = [:]
+        for (id, origin) in reads where origin.chart && origin.turnId == nil {
+            names[id] = id
+            if reads[origin.ref] == nil { names[origin.ref] = id }
+        }
+        return names
+    }
+}
+
+/// Only numeric cells in a result the phone read are evidence. Model-supplied labels, quoted numbers in
+/// prose, links, dates and other identifiers cannot establish a metric or grant access to another read.
+struct AskEvidence {
+    private struct Fact {
+        var id: String?
+        var source: String
+        var project: String?
+        var field: String
+        var unit: String
+        var currency: String?
+        /// The same measure in the same group can be compared across two windows.
+        var measure: [String]
+
+        func comparable(to other: Fact) -> Bool {
+            source == other.source && project == other.project && (id == other.id || project != nil)
+                && unit == other.unit && currency == other.currency && measure == other.measure
+                && (id != other.id || field != other.field)
+        }
+    }
+
+    private var names: [String: String] = [:]
+    private var projects: [String: Set<UUID>] = [:]
+    private var facts: [Double: [Fact]] = [:]
+
+    init() {}
+
+    init(_ thread: AskThread, cards: [AskCard]) {
+        let cards = cards.prefix(6)
+        let wanted = Set(cards.flatMap { [$0.value, $0.previous].compactMap { $0 } })
+        let sources = Set(cards.map(\.source))
+        guard !wanted.isEmpty else { return }
+        if sources.contains("context") {
+            if let context = JSONValue.parse(thread.context) {
+                index(context, wanted: wanted, source: "context", root: "context")
+            }
+            // AskAttachment writes the entire array on one line. Never scan the surrounding instructions.
+            if let line = thread.attached?.split(separator: "\n").first(where: { $0.first == "[" }),
+               let attached = JSONValue.parse(String(line)) {
+                index(attached, wanted: wanted, source: "context", root: "attached")
+            }
+        }
+        let reads = thread.reads
+        let outputs = thread.outputs
+        for (id, read) in reads {
+            names[id] = id
+            if reads[read.ref] == nil { names[read.ref] = id }
+            let platforms = read.sources.flatMap { $0.isEmpty ? nil : $0 } ?? read.source.map { [$0] } ?? []
+            let available = platforms.compactMap { $0.connector?.wireName }.filter(sources.contains)
+            guard !available.isEmpty,
+                  let text = outputs[id] ?? thread.earlier?[id], let body = JSONValue.parse(text), body["error"] == nil else { continue }
+            let local = read.projectId?.uuidString.lowercased()
+            if let local, let code = body["project"]?.text, local.suffix(8) != code.lowercased() { continue }
+            for source in available {
+                if let project = read.projectId { projects[source, default: []].insert(project) }
+                index(body, wanted: wanted, source: source, id: id, tool: read.name, project: local,
+                      multiple: platforms.count > 1)
+            }
+        }
+    }
+
+    /// Accept the model's reference only within its stated result and field. A missing reference is usable
+    /// only when there is exactly one matching fact. Never redirect a bad reference to a similar number.
+    func check(_ card: AskCard, linked: Bool) -> AskCard? {
+        var checked = card
+        if card.source == "web" { return linked ? card : nil }
+        func matches(_ value: Double, ref: String?) -> [Fact] {
+            var candidates = (facts[value] ?? []).filter {
+                $0.source == card.source && ($0.unit == card.format
+                    || (["number", "count"].contains($0.unit) && ["number", "count"].contains(card.format))
+                    || ($0.unit == "number" && card.format == "money" && card.currency == nil))
+                    && (card.currency == nil || $0.currency == card.currency?.uppercased())
+            }
+            if let ref {
+                if let id = names[ref] { return candidates.filter { $0.id == id } }
+                let parts = ref.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+                guard parts.count == 2, let id = names[String(parts[0])] else { return [] }
+                candidates.removeAll { $0.id != id || $0.field != parts[1] }
+            }
+            return candidates
+        }
+        guard card.callId != nil || (projects[card.source]?.count ?? 0) <= 1 else { return nil }
+        let current = matches(card.value, ref: card.callId)
+        guard current.count == 1, let fact = current.first else { return nil }
+        checked.callId = fact.id
+        checked.field = fact.field
+        checked.currency = fact.currency
+        checked.format = fact.unit
+        if let previous = card.previous {
+            var before = matches(previous, ref: card.previousCallId).filter { fact.comparable(to: $0) }
+            if card.previousCallId == nil, before.contains(where: { $0.id == fact.id }) {
+                before.removeAll { $0.id != fact.id }
+            }
+            if before.count == 1, let comparison = before.first {
+                checked.previousCallId = comparison.id
+                checked.previousField = comparison.field
+            } else {
+                checked.previous = nil
+                checked.previousCallId = nil
+                checked.previousField = nil
+                checked.previousLabel = nil
+            }
+        }
+        return checked
+    }
+
+    /// Index only the requested values (at most six pairs), never a copy of the whole table. Tool output
+    /// is already capped by AskRun, and only the results inside the bounded AskThread are considered.
+    private mutating func index(_ body: JSONValue, wanted: Set<Double>, source: String, id: String? = nil,
+                                tool: String = "", project: String? = nil, multiple: Bool = false, root: String = "") {
+        let metric = body["metric"]?.text
+        let scope = [tool, metric ?? "", body["event"]?.text ?? "", body["count"]?.text ?? "",
+                     body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? ""]
+        let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
+        let measured = metric == "revenue" ? "money" : "count"
+        func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
+                    money: String? = nil) {
+            guard case .number(let value) = node, value.isFinite, wanted.contains(value) else { return }
+            let code = unit == "money" ? money ?? currency : nil
+            let format = unit == "money" && code == nil || unit == "count" && Int(exactly: value) == nil ? "number" : unit
+            facts[value, default: []].append(Fact(id: id, source: source, project: project, field: field,
+                                                  unit: format, currency: code, measure: scope + [role, group]))
+        }
+
+        // Table cells are identified by the tool's own column names, never the displayed text of a group.
+        let columns = body["columns"]?.items ?? []
+        if !multiple, !columns.isEmpty {
+            for (row, line) in (body["rows"]?.items ?? []).enumerated() {
+                guard let cells = line.items, columns.count == cells.count, let group = cells.first?.string else { continue }
+                for index in cells.indices.dropFirst() {
+                    guard let column = columns[index].text else { continue }
+                    let path = "rows.\(row).\(index)"
+                    let cell = cells[index]
+                    switch tool {
+                    case "metric_daily":
+                        append(cell, path, "value", measured, group: index == 1 ? "" : column)
+                    case "metric_window":
+                        guard let kind = Self.window(column) else { continue }
+                        append(cell, path, kind.role, kind.unit ?? measured, group: group)
+                    case "retention":
+                        if let rates = cell.items, rates.count == 3 {
+                            for position in rates.indices {
+                                append(rates[position], "\(path).\(position)", "\(column).\(position)",
+                                       position == 2 ? "percent" : "count", group: group)
+                            }
+                        } else { append(cell, path, column, "count", group: group) }
+                    case "revenue":
+                        if let kind = AskOutput.revenueColumns.first(where: { $0.key == column }) {
+                            append(cell, path, column, kind.money ? "money" : "count")
+                        }
+                    default:
+                        if let unit = Self.unit(column) { append(cell, path, column, unit, group: group) }
+                    }
+                }
+            }
+        }
+
+        switch tool {
+        case "metric_daily":
+            for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay"] {
+                let unit = name == "sum" || measured == "money" ? measured : "number"
+                append(body["summary"]?[name], "summary.\(name)", name, unit)
+            }
+            // High and low are already present as dated rows, with the same values.
+        case "metric_window":
+            for (name, node) in body["total"]?.fields ?? [:] {
+                guard let kind = Self.window(name) else { continue }
+                append(node, "total.\(name)", kind.role, kind.unit ?? measured)
+            }
+            // Older results grouped each total under its window.
+            for name in ["current", "previous"] { append(body[name]?["total"], "\(name).total", "value", measured) }
+        case "retention":
+            for name in ["averagePercent", "averageOverPeople", "returnedPeople"] {
+                for (period, node) in body[name]?.fields ?? [:] {
+                    append(node, "\(name).\(period)", name, name == "averagePercent" ? "percent" : "count", group: period)
+                }
+            }
+            append(body["cohortPeople"], "cohortPeople", "cohortPeople", "count")
+        default:
+            // Other tools and the cached context expose named aggregates. Ignore filters, arbitrary
+            // metadata, arguments, ids and all free text, even when a note happens to contain a number.
+            func visit(_ node: JSONValue, path: String, group: String, store: String?, money: String?, depth: Int) {
+                guard depth < 8 else { return }
+                if let list = node.items {
+                    for (i, item) in list.enumerated() {
+                        let next = "\(path).\(i)"
+                        let key = item["part"]?.text.map { path + "." + $0 } ?? next
+                        visit(item, path: next, group: key, store: store, money: money, depth: depth + 1)
+                    }
+                    return
+                }
+                guard let fields = node.fields else { return }
+                let store = node["store"]?.text ?? store
+                let money = node["currency"]?.text?.uppercased() ?? money
+                let measure = node["metric"]?.text
+                for (key, value) in fields {
+                    let next = path.isEmpty ? key : "\(path).\(key)"
+                    if key == "rows" || key == "filter" || key == "trimmedList" { continue }
+                    if value.fields != nil || value.items != nil {
+                        if ["values", "people", "stepPercent", "byStars", "activeLast14Days"].contains(key),
+                           let list = value.items, !multiple || store == source {
+                            for (index, item) in list.enumerated() {
+                                let unit = key == "stepPercent" ? "percent" : "count"
+                                append(item, "\(next).\(index)", key, unit, group: group)
+                            }
+                        } else {
+                            visit(value, path: next, group: next, store: store, money: money, depth: depth + 1)
+                        }
+                        continue
+                    }
+                    guard !multiple || store == source else { continue }
+                    let role = key.hasSuffix("Before") ? String(key.dropLast(6)) : key == "previous" ? "value" : key
+                    guard var unit = Self.unit(role) else { continue }
+                    if role == "value", let measure, Metric(id: measure)?.isMoney == true { unit = "money" }
+                    append(value, next, role, unit, group: group, money: money)
+                }
+            }
+            visit(body, path: root, group: root, store: nil, money: currency, depth: 0)
+        }
+    }
+
+    private static func window(_ key: String) -> (role: String, unit: String?)? {
+        switch key {
+        case "current", "previous": ("value", nil)
+        case "currentEvents", "previousEvents": ("events", "count")
+        case "changePercent": ("change", "percent")
+        default: nil
+        }
+    }
+
+    private static func unit(_ key: String) -> String? {
+        switch key {
+        case "rating": "rating"
+        case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
+             "grossPayments", "refundedAmount", "proceeds": "money"
+        case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90": "number"
+        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "visitors", "sessions",
+             "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
+             "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
+             "reviewsLast7Days", "lowReviewsLast7Days": "count"
+        case let name where name.hasSuffix("Percent"): "percent"
+        default: nil
+        }
+    }
+}
+
+extension AskCard {
+    private static let currencySymbols = ["$": ["USD", "AUD", "CAD", "HKD", "NZD", "SGD", "MXN", "TWD"],
+                                          "€": ["EUR"], "£": ["GBP"], "¥": ["JPY", "CNY"], "₩": ["KRW"], "₹": ["INR"]]
+
+    /// A citation may round in the sentence ("3,762" for 3761.7) but must not make a different number
+    /// tappable. This checks presentation only. It cannot create a fact or choose a source.
+    func agrees(with text: String) -> Bool {
+        if text.contains("%") && format != "percent" { return false }
+        for (symbol, codes) in Self.currencySymbols where text.contains(symbol) {
+            guard format == "money", currency.map(codes.contains) != false else { return false }
+        }
+        let negative = text.contains("-") || text.contains("−")
+        let raw = text.filter { $0.isNumber || $0 == "." || $0 == "," }
+        guard !raw.isEmpty, raw.count <= 32 else { return false }
+        let scale: Double
+        switch text.last {
+        case "千", "k", "K": scale = 1_000 // l10n-ignore
+        case "万": scale = 10_000 // l10n-ignore
+        case "m", "M": scale = 1_000_000
+        case "亿": scale = 100_000_000 // l10n-ignore
+        case "b", "B": scale = 1_000_000_000
+        default: scale = 1
+        }
+        let expected = value / (negative ? -scale : scale)
+        // Accept both common decimal/grouping conventions in model output, including a grouped integer.
+        for decimal in [".", ","] as [Character] {
+            let parts = raw.split(separator: decimal, omittingEmptySubsequences: false)
+            guard let first = parts.first, parts.count <= 2 else { continue }
+            let groups = first.split(whereSeparator: { $0 == "," || $0 == "." })
+            guard groups.dropFirst().allSatisfy({ $0.count == 3 }) else { continue }
+            let fraction = parts.count == 2 ? String(parts[1]) : ""
+            guard let number = Double(groups.joined() + "." + fraction) else { continue }
+            let factor = pow(10, Double(fraction.count))
+            if (expected * factor).rounded() / factor == number { return true }
+        }
+        return false
+    }
+}
