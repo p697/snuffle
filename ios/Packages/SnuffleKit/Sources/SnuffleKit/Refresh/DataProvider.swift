@@ -81,9 +81,8 @@ public protocol DataProvider: Sendable {
     /// The project's surfaces with any seen since they were found (`SurfaceDetection.updating`), or when not
     /// `detecting` its surfaces as they are, and today's people on each, for choosing which to count.
     func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading
-    /// The 收入 tab's detail of the project (`RevenueDetail`): its days, read in full, and its RevenueCat
-    /// subscriptions, read again only once `previous` has them over an hour old. Nil for a project with neither
-    /// revenue nor RevenueCat.
+    /// The project's full days and its RevenueCat and Stripe subscriptions. Only pass `previous` from the
+    /// same connected sources so that fresh subscription counts can be reused for an hour.
     func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail?
     /// Who paid `order`: possible RevenueCat payers (`RevenueCatClient.payers`), or the PostHog person whose event it
     /// is (`PostHogClient.payer`); nil for an order neither can tell.
