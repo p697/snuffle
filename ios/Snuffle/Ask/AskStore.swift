@@ -185,17 +185,22 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
         return expired
     }
 
-    /// Only for the background save queue, which is already encoding this snapshot of the whole history.
-    static func recording(_ history: [Self], drafts: [UUID: String]) -> [Self] {
+    /// A position in one immutable save snapshot. The background queue never sees the live streams.
+    struct Draft: Sendable {
+        let conversation: Int
+        let turn: Int
+        let id: UUID
+        let text: String
+    }
+
+    static func recording(_ history: [Self], drafts: [Draft]) -> [Self] {
         guard !drafts.isEmpty else { return history }
-        var result = history, remaining = drafts
-        for c in history.indices.reversed() {
-            let turns = history[c].turns
-            for t in turns.indices.reversed() where turns[t].isRunning {
-                guard let draft = remaining.removeValue(forKey: turns[t].id) else { continue }
-                result[c].turns[t].draft = draft
-                if remaining.isEmpty { return result }
-            }
+        var result = history
+        for draft in drafts {
+            let c = draft.conversation, t = draft.turn
+            guard history.indices.contains(c), history[c].turns.indices.contains(t),
+                  history[c].turns[t].id == draft.id, history[c].turns[t].isRunning else { continue }
+            result[c].turns[t].draft = draft.text
         }
         return result
     }
@@ -1910,9 +1915,10 @@ final class AskStore {
     /// their answers drew), which would hold up the frame a question is sent in.
     private func save() {
         let all = all, store = store
-        let drafts: [UUID: String] = runs.compactMapValues { stream in
+        let drafts: [AskConversation.Draft] = runs.compactMap { id, stream in
             let draft = stream.snapshot
-            return draft.isEmpty ? nil : draft
+            guard !draft.isEmpty, let (c, t) = locate(id) else { return nil }
+            return .init(conversation: c, turn: t, id: id, text: draft)
         }
         saving.async { store.save(AskConversation.recording(all, drafts: drafts)) }
     }
