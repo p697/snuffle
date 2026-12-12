@@ -1,9 +1,63 @@
+import SnuffleKit
 import SwiftUI
 import XCTest
 @testable import Snuffle
 
 @MainActor
 final class AdaptiveLayoutTests: XCTestCase {
+    func testDeskOnlyOpensForStableTabletopAndKeepsTheCatOffTheButtonUntilRefresh() {
+        var metrics = AdaptiveMetrics(contentWidth: 669, sceneHeight: 951, isRegularWidth: true, isPartiallyFolded: true)
+        XCTAssertFalse(metrics.usesDesk)
+        XCTAssertFalse(AdaptiveMetrics.deskAngle(degrees: nil, wasActive: true))
+        XCTAssertFalse(AdaptiveMetrics.deskAngle(degrees: 145, wasActive: false))
+        XCTAssertTrue(AdaptiveMetrics.deskAngle(degrees: 145, wasActive: true))
+        XCTAssertFalse(AdaptiveMetrics.deskAngle(degrees: 155, wasActive: true))
+        XCTAssertTrue(AdaptiveMetrics.deskAngle(degrees: 134, wasActive: false))
+        XCTAssertFalse(AdaptiveMetrics.deskAngle(degrees: 40, wasActive: true))
+        metrics.nearDeskAngle = AdaptiveMetrics.deskAngle(degrees: 90, wasActive: false)
+        XCTAssertTrue(metrics.usesDesk)
+        metrics.isPartiallyFolded = false
+        XCTAssertFalse(metrics.usesDesk)
+        metrics.isPartiallyFolded = true
+        metrics.isRegularWidth = false
+        XCTAssertFalse(metrics.usesDesk)
+        metrics.isRegularWidth = true
+        metrics.contentWidth = 869
+        metrics.sceneHeight = 669
+        XCTAssertFalse(metrics.usesDesk)
+        XCTAssertEqual(CatDirector.seat(for: CatInputs(atDesk: true)), .desk)
+        XCTAssertEqual(CatDirector.seat(for: CatInputs(refreshing: true, atDesk: true)), .home)
+        XCTAssertEqual(CatDirector.seat(for: CatInputs(landedShown: true, atDesk: true)), .landed)
+    }
+
+    func testDeskKeepsBaselineDropsDuplicateReadsAndResetsAtDayOrMetricChange() {
+        let day = Date(timeIntervalSince1970: 1_000)
+        var history = DeskHistory()
+        var snapshot = ProjectSnapshot(projectId: UUID(), fetchedAt: day, dayStart: day)
+        history.record(snapshot, metric: .totalUsers, currency: "USD", traffic: nil)
+        XCTAssertTrue(history.readings.isEmpty)
+        for i in 0...100 {
+            snapshot.fetchedAt = day.addingTimeInterval(Double(i))
+            snapshot.values[.totalUsers] = Double(i)
+            history.record(snapshot, metric: .totalUsers, currency: "USD", traffic: nil)
+        }
+        history.record(snapshot, metric: .totalUsers, currency: "USD", traffic: nil)
+        XCTAssertEqual(history.readings.count, DeskHistory.limit)
+        XCTAssertEqual(history.readings.first?.value, 0)
+        XCTAssertEqual(history.readings[1].value, 54)
+        XCTAssertEqual(history.readings.last?.value, 100)
+        snapshot.dayStart = day.addingTimeInterval(86_400)
+        snapshot.fetchedAt = snapshot.dayStart
+        history.record(snapshot, metric: .totalUsers, currency: "USD", traffic: nil)
+        XCTAssertEqual(history.readings.count, 1)
+        snapshot.values[.revenue] = 45
+        history.record(snapshot, metric: .revenue, currency: "USD", traffic: nil)
+        XCTAssertEqual(history.readings.map(\.value), [45])
+        snapshot.values[.revenue] = 40
+        history.record(snapshot, metric: .revenue, currency: "EUR", traffic: nil)
+        XCTAssertEqual(history.readings.map(\.value), [40])
+    }
+
     func testStandardSlabIPhoneUsesBottomBar() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .compact,
