@@ -116,14 +116,14 @@ extension LiveProvider {
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog else { return AskRun.noPostHog() }
+        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         var measure = measure
         switch try await checked(measure, settings: project.metrics, link: link, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let checked): measure = checked
         }
         guard let scan = AskQueries.scan(measure, settings: project.metrics) else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
-        let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         let sql = AskQueries.daily(scan, settings: project.metrics, span: span, breakdown: breakdown, platform: platform, clock: clock)
         switch await query(link, sql, name: "snuffle_ask_daily") {
         case .failure(let failure): return failure.outcome
@@ -133,7 +133,15 @@ extension LiveProvider {
                 return AskRun.failed(.posthog, PostHogParsing.incompleteRevenue, query: sql)
             }
             let read = Self.daily(rows, split: breakdown != .none)
-            if !measure.groups.isEmpty || (measure.metric == .revenue && breakdown != .none) {
+            if span.anchorDay != nil {
+                // Missing dates mean zero activity, but a malformed or duplicate daily cell cannot be a zero.
+                guard read.values.values.reduce(read.total.count, { $0 + $1.count }) == rows.count,
+                      read.total.keys.allSatisfy({ span.first <= $0 && $0 <= span.last }),
+                      rows.allSatisfy({ $0.count > amount && $0[amount].double?.isFinite == true }) else {
+                    return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Invalid daily comparison rows."), query: sql)
+                }
+            }
+            if !measure.groups.isEmpty || ((measure.metric == .revenue || span.anchorDay != nil) && breakdown != .none) {
                 let labels = measure.groupLabels
                 guard read.values.allSatisfy({ (measure.groups.isEmpty || labels.contains($0.key)) && $0.value.keys.allSatisfy { read.total[$0] != nil } }),
                       !measure.groupsOnly || read.total.allSatisfy({ day, total in

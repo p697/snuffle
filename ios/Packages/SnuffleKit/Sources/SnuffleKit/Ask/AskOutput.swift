@@ -267,10 +267,32 @@ enum AskOutput {
         let whole = days.filter { $0 != span.partialDay }.map { (day: $0, value: read.total[$0] ?? 0) }
         var summary: [AskJSON.Field] = []
         if breakdown != .none { summary.append(AskJSON.Field(key: "series", value: "total")) }
-        if measure.isAdditive {
+        if measure.isAdditive, span.anchorDay == nil {
             summary.append(AskJSON.Field(key: "sum", value: scale.value(days.reduce(0) { $0 + (read.total[$1] ?? 0) })))
         }
-        if let high = whole.max(by: { $0.value < $1.value }), let low = whole.min(by: { $0.value < $1.value }) {
+        var comparisonDetail: String?
+        if let anchor = span.anchorDay {
+            // AskSpan centers the read on the anchor. Keep it visible in the trend but out of both means.
+            let count = whole.count / 2
+            func side(_ days: ArraySlice<(day: AskDay, value: Double)>) -> (mean: Double, period: AskJSON) {
+                let mean = days.reduce(0) { $0 + $1.value } / Double(count)
+                return (mean, .obj([
+                    "from": .string(days.first!.day.description), "to": .string(days.last!.day.description),
+                    "days": .int(count), "averageWholeDay": scale.value(mean, average: true)
+                ]))
+            }
+            let before = side(whole.prefix(count)), after = side(whole.suffix(count))
+            summary.append(.init(key: "comparison", value: .obj([
+                "excludedDay": .string(anchor.description), "before": before.period, "after": after.period,
+                "delta": scale.value(scale.difference(after.mean, before.mean), average: true),
+                "changePercent": .change(after.mean, from: before.mean)
+            ])))
+            func shown(_ mean: Double) -> String {
+                scale.revenue ? scale.shown(mean) : Format.decimal(mean, digits: 1)
+            }
+            let comparison = "\(shown(before.mean)) → \(shown(after.mean))"
+            comparisonDetail = String(localized: "日均 \(comparison)", bundle: .module)
+        } else if let high = whole.max(by: { $0.value < $1.value }), let low = whole.min(by: { $0.value < $1.value }) {
             func statistic(_ value: Double) -> AskJSON {
                 scale.value(value, average: true)
             }
@@ -307,7 +329,9 @@ enum AskOutput {
         if !summary.isEmpty { fields.append(AskJSON.Field(key: "summary", value: .object(summary))) }
 
         let detail: String
-        if breakdown == .none || names.isEmpty {
+        if let comparisonDetail {
+            detail = comparisonDetail
+        } else if breakdown == .none || names.isEmpty {
             if measure.isAdditive {
                 detail = String(localized: "共 \(scale.shown(days.reduce(0) { $0 + (read.total[$1] ?? 0) }))", bundle: .module)
             } else {
@@ -341,6 +365,26 @@ enum AskOutput {
         var eventCounts: [String: (current: Int, previous: Int)] = [:]
         /// More values than `rows` holds.
         var more = false
+
+        /// Compare exactly the integer cells sent to the model, including any (none) and (other) rows.
+        /// With a truncated ranking the absence of a visible (none) row does not imply zero.
+        var groupCheck: AskJSON? {
+            guard rows.count <= AskQueries.windowTop else { return nil }
+            let missing = rows.first { $0.value == AskQueries.missing }
+            func period(total: Double, value: (Row) -> Double) -> AskJSON {
+                let sum = rows.reduce(0.0) { $0 + value($1).rounded() }
+                return .obj([
+                    "shownSum": .number(sum, digits: 0),
+                    "minusTotal": .number(sum - total.rounded(), digits: 0),
+                    "missing": missing.map { .number(value($0), digits: 0) } ?? (more ? .null : 0)
+                ])
+            }
+            return .obj([
+                "truncated": .bool(more),
+                "current": period(total: current) { $0.current },
+                "previous": period(total: previous) { $0.previous }
+            ])
+        }
 
         /// All groups fit inside one query. Restore requested groups with no matching events, then use the
         /// same ranking as HogQL. Demo supplies its complete set here before limiting too.
@@ -441,7 +485,16 @@ enum AskOutput {
         }
         if !measure.isAdditive {
             var note = "Distinct across the whole window. For a daily average use metric_daily; whole_days selects a trailing window."
-            if breakdown != .none { note += " Breakdown values can add up to more than the total." }
+            if breakdown != .none, let check = read.groupCheck {
+                fields.append(.init(key: "groupCheck", value: check))
+                if measure.metric == .newUsers, case .firstSeen = project.metrics.newUsers {
+                    note = "Each ID belongs to the group of its first event. Use the independent total."
+                } else {
+                    note = "Each ID counts once per group and once in total. Groups can overlap. Equality here does not make them additive in general."
+                    note += read.more ? " Omitted groups can hide overlap. The gap is for shown rows only." : " Excess counts extra group memberships, not unique IDs."
+                }
+                if read.more { note += " A null missing count is unknown." }
+            }
             fields.append(AskJSON.Field(key: "note", value: .string(note)))
         }
         let detail: String
