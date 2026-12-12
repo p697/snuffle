@@ -62,7 +62,9 @@ public enum AskQueries {
     static func platformExpression(_ settings: MetricSettings, asked platform: String) -> String {
         let scope = PeopleScope(settings)
         guard let systems = systems(platform, settings: settings) else { return scope.platform }
-        return "if(\(PostHogQueries.condition(.app(library: nil, systems: systems))), \(PostHogQueries.literal(platform)), \(scope.platform))"
+        // A custom property with the same text as a reserved sender selector cannot override the actual OS.
+        let fallback = platform.hasPrefix("app:") ? "''" : scope.platform
+        return "if(\(PostHogQueries.condition(.app(library: nil, systems: systems))), \(PostHogQueries.literal(platform)), \(fallback))"
     }
 
     /// The systems `platform` names when it is "ios" or "android" and the project's surfaces have no platform by that
