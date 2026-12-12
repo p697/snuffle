@@ -274,8 +274,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
   there and in 改动记录. 问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
   only, demo mode apart). Each question carries global notes and notes for the projects it may read (`<memory>`).
-  When an answer finishes, additions, removals and corrections each get one undo. The list in 问问设置 shows all
-  notes. A change to visible notes drops the previous model prefix, preserving the visible conversation. A change
+  When an answer finishes, additions, removals and corrections each get one undo. The same list opens under the answer or in Ask settings.
+  A note can apply to all projects or to a single accessible project. The person can edit either its text or
+  its scope. Losing access leaves the note local until they explicitly choose a new scope.
+  A change to visible notes drops the previous model prefix, preserving the visible conversation. A change
   to project or source access prevents old data from being reused in a follow-up or retry.
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
   pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
