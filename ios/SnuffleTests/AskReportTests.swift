@@ -6,6 +6,17 @@ import XCTest
 final class AskReportTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testReportConclusionsStayClearWithoutLosingTheJumpForLongerReads() {
+        let jump = AskTranscript.Geometry.wantsJump
+        XCTAssertFalse(jump(80, 520, false))
+        XCTAssertTrue(jump(81, 520, false))
+        XCTAssertFalse(jump(152, 450, true))
+        XCTAssertFalse(jump(260, 520, true))
+        XCTAssertTrue(jump(261, 520, true))
+        XCTAssertTrue(jump(152, 240, true))
+        XCTAssertFalse(jump(80, 120, true))
+    }
+
     func testAnOpenReportSurvivesPaneChangesWithoutGrowingWithHistory() {
         var reading = AskAnswerReading()
         let first = UUID()
