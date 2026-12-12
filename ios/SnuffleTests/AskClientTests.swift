@@ -7,6 +7,168 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
+    func testComparisonSelectionNamesBothPeriodsAndDistinguishesADailyAverage() throws {
+        let chart = AskAttachment.screenChart(id: "orders", title: "Revenue", about: "", values: [:],
+                                              visual: nil, project: nil, readAt: .now)
+        func label(_ average: Bool) throws -> String {
+            let selected = chart.focusedOnComparison(currentFrom: "2026-12-01", currentTo: "2026-12-01",
+                                                       comparedFrom: "2026-11-24", comparedTo: "2026-11-30",
+                                                       metric: "revenue", currency: "USD", source: "revenuecat", dailyAverage: average)
+            return try XCTUnwrap(selected.selectionLabel)
+        }
+        let whole = try label(false), average = try label(true)
+        XCTAssertNotEqual(average, whole)
+        for day in ["2026-12-01", "2026-11-24", "2026-11-30"] {
+            let formatted = AxisText.short(day, .dates(interval: "day"))
+            XCTAssertTrue(whole.contains(formatted))
+            XCTAssertTrue(average.contains(formatted))
+        }
+    }
+
+    func testTurnLocationsSurviveReloadAndTaskTrimmingAndDisappearOnDelete() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let task = ScheduledTask(kind: .ask, schedule: .morning, text: "Latest")
+        let old = (0..<ScheduledTask.maxRuns).map { AskTurn(question: String($0), status: .done) }
+        let before = AskConversation(demo: true, turns: [.init(question: "Delete", status: .done)])
+        let chat = AskConversation(demo: true, taskId: task.id, turns: old)
+        history.saveInBackground([before, chat])
+        let deadline = ContinuousClock.now + .seconds(3)
+        while history.load() == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let reopened = AskStore(model: model, directory: folder)
+        XCTAssertTrue(reopened.canReadTurn(old[0].id, in: chat.id))
+        XCTAssertFalse(reopened.canReadTurn(old[0].id, in: before.id))
+        reopened.delete(before.id)
+        XCTAssertFalse(reopened.canReadTurn(before.turns[0].id))
+        XCTAssertTrue(reopened.canReadTurn(old[1].id, in: chat.id))
+        let run = try XCTUnwrap(reopened.ask(for: task))
+        XCTAssertEqual(run.conversation, chat.id)
+        XCTAssertFalse(reopened.canReadTurn(old[0].id))
+        XCTAssertTrue(reopened.canReadTurn(old[1].id, in: chat.id))
+        XCTAssertTrue(reopened.canReadTurn(run.turn, in: chat.id))
+        reopened.delete(chat.id)
+        XCTAssertFalse(reopened.canReadTurn(run.turn))
+        let end = ContinuousClock.now + .seconds(3)
+        while history.load()?.isEmpty != true && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(history.load()?.count, 0)
+        XCTAssertTrue(AskStore(model: model, directory: folder).all.isEmpty)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testRetryRequiresBothSourcesEvenWhenTheQuestionStillHasAccess() async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "askConsent")
+        let server = defaults.object(forKey: "askServer")
+        defaults.set("http://127.0.0.1:1", forKey: "askServer")
+        defaults.set(true, forKey: "askConsent")
+        defer {
+            defaults.set(previous, forKey: "askConsent")
+            defaults.set(server, forKey: "askServer")
+        }
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = false }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let current = AskAccess(projects: model.projects.filter { !model.isLocked($0) })
+        let removed = AskAccess(projects: [DemoWorld.projects[0]])
+        let first = AskTurn(question: "First", access: current.stamp, status: .done)
+        let second = AskTurn(question: "Second", access: removed.stamp, status: .done)
+        let checkpoint = FileStore<AskThread>(directory: folder.appending(path: "threads"), name: "\(second.id.uuidString).json")
+        checkpoint.save(AskThread(api: .responses, model: "official", question: second.question, context: "{}", history: [],
+                                  tools: [], locale: nil, timeZone: nil, access: removed))
+        let items = [first, second].map { origin in
+            var chart = AskAttachment.screenChart(id: origin.question, title: "Comparison", about: "",
+                                                  values: [:], visual: nil, project: nil, readAt: .now)
+            chart.originTurn = origin.id
+            return chart
+        }
+        let retry = AskTurn(question: "Why?", attachments: items, access: current.stamp, status: .failed, failure: .interrupted)
+        let chat = AskConversation(demo: false, turns: [first, second, retry])
+        history.save([chat])
+        let ask = AskStore(model: model, directory: folder)
+        XCTAssertTrue(ask.canReadTurn(first.id, in: chat.id))
+        XCTAssertFalse(ask.canReadTurn(second.id, in: chat.id))
+        XCTAssertTrue(ask.canReadTurn(retry.id, in: chat.id))
+        XCTAssertNil(ask.ask("Another", about: nil, in: chat.id, attachments: items, from: .followUp))
+        XCTAssertEqual(ask.projectIssue?.code, "invalid")
+        ask.retry(retry.id)
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure?.code, "invalid")
+        let end = ContinuousClock.now + .seconds(3)
+        while history.load()?.first?.turns.last?.failure?.code != "invalid" && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(history.load()?.first?.turns.count, 3)
+        XCTAssertEqual(history.load()?.first?.turns.last?.failure?.code, "invalid")
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testPickedDatesAreVisibleRemovableAndSpecificToOneConversation() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let project = try XCTUnwrap(model.projects.first)
+        let first = try XCTUnwrap(ask.ask("First chart", about: project.id, from: .typed))
+        let chat = try XCTUnwrap(ask.openId)
+        defer { ask.delete(chat) }
+        let second = try XCTUnwrap(ask.ask("Second chart", about: project.id, in: chat, from: .followUp))
+        let different = try XCTUnwrap(ask.ask("Other chat", about: project.id, from: .typed))
+        let otherChat = try XCTUnwrap(ask.openId)
+        defer { ask.delete(otherChat) }
+        ask.open(chat)
+        let visual = AskVisual(kind: .trend, points: [.init(label: "2026-12-01", value: 44), .init(label: "2026-12-02", value: 57)])
+        func item(_ origin: UUID) -> AskAttachment {
+            .answerChart(step: "reused_call", title: "Trend", visual: visual, query: "SELECT 1",
+                         project: project.id, at: Date(timeIntervalSinceReferenceDate: 810_000_000), originTurn: origin)
+        }
+        let pair = [item(first), item(second)]
+        var selection = AskChartSelection()
+        selection.companionCallId = "paired"
+        selection.date = "2026-12-01"
+        XCTAssertFalse(ask.attachCharts([item(first), item(different)], selection: selection))
+        XCTAssertTrue(ask.attached.isEmpty)
+        let permits = AskInputs(ask, scope: project.id)
+        XCTAssertFalse(permits.permits([item(first), item(different)], in: ask, conversation: chat))
+        XCTAssertTrue(permits.permits(pair, in: ask, conversation: chat))
+        ask.attachHere(item(second), from: .answer)
+        XCTAssertEqual(ask.attached, [item(second)])
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached.map(\.id), pair.map(\.id))
+        XCTAssertTrue(ask.attached.allSatisfy { $0.selection?["date"]?.text == selection.date && $0.selectionLabel != nil })
+        selection.date = "2026-12-02"
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached.count, 2)
+        XCTAssertTrue(ask.attached.allSatisfy { $0.thumb(zone: .gmt)?.value == "57" })
+        XCTAssertTrue(ask.attached.allSatisfy { $0.selection?["date"]?.text == selection.date })
+        ask.clearSelection(for: pair[0].id)
+        XCTAssertEqual(ask.attached, pair)
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        ask.open(otherChat)
+        XCTAssertTrue(ask.attached.isEmpty)
+        XCTAssertFalse(ask.attachCharts(pair, selection: selection))
+        ask.open(chat)
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        ask.goHome()
+        XCTAssertTrue(ask.attached.isEmpty)
+        ask.open(chat)
+        let cards = (0..<3).map { index in
+            AskAttachment.screenChart(id: "test-\(index)", title: "Sales", about: "", values: [:],
+                                      visual: nil, project: project.id, readAt: .now)
+        }
+        ask.setAttached(cards, from: .picker)
+        XCTAssertFalse(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached, cards)
+        XCTAssertFalse(ask.attachCharts([item(first), item(first)], selection: selection))
+        XCTAssertEqual(ask.attached, cards)
+    }
+
     func testEarlierReferencesSurviveStorageWithoutDuplicatingAQueryOrInventingARead() throws {
         let project = UUID()
         let visual = AskVisual(kind: .trend, points: [.init(label: "Day", value: 31)])
