@@ -47,6 +47,10 @@ final class AskReportTests: XCTestCase {
         XCTAssertNil(turn.reportSummary)
         turn.answer?.summaryParagraphs = 2
         XCTAssertEqual(turn.reportSummary, opening)
+        turn.memoryRejected = true
+        XCTAssertNil(turn.reportSummary)
+        turn.memoryRejected = nil
+        XCTAssertEqual(turn.reportSummary, opening)
         XCTAssertEqual(turn.answer?.answer, whole)
         XCTAssertEqual(turn.answer?.charts, ["a", "b"])
         turn.steps[0].visual?.partialLast = true

@@ -1759,7 +1759,11 @@ private struct AskFailureView: View {
 
     private var offersPro: Bool { code == "plan" || code == "project_locked" }
 
-    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code) }
+    private var needsSelection: Bool { code == "invalid" && turn.attachments?.isEmpty == false }
+
+    private var canRetry: Bool {
+        !needsSelection && !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code)
+    }
 
     /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
     /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
@@ -1780,6 +1784,7 @@ private struct AskFailureView: View {
 
     private var title: String {
         if turn.status == .stopped { return String(localized: "已停止") }
+        if needsSelection { return String(localized: "原来的数据已无法访问，请重新选择。") }
         switch code {
         case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")

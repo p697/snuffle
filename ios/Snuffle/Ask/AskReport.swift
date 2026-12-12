@@ -38,7 +38,7 @@ extension AskTurn {
     @MainActor var reportSummary: String? {
         guard status == .done, let answer, let count = answer.summaryParagraphs,
               answer.choices.isEmpty, answer.reviews.isEmpty, answer.remember.isEmpty, answer.forget.isEmpty,
-              (memory ?? []).isEmpty, (changes ?? []).isEmpty, (offers ?? []).isEmpty, (tasks ?? []).isEmpty, needsPro == nil,
+              memoryRejected != true, (memory ?? []).isEmpty, (changes ?? []).isEmpty, (offers ?? []).isEmpty, (tasks ?? []).isEmpty, needsPro == nil,
               steps.allSatisfy({ $0.done && $0.failure == nil && $0.visual?.partialLast != true }) else { return nil }
         return AskParagraphs.summary(answer.answer, paragraphs: count)
     }

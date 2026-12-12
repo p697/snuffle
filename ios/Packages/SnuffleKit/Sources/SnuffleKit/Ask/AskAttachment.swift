@@ -66,6 +66,23 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
     public var readAt: Date
     /// Checked locally again before sending an attachment from a previous answer. Never sent to the model.
     public var originTurn: UUID?
+    /// Local proof for a snapshot selected outside a conversation. The model only receives the
+    /// explicit fields built by json(projects:cap:ref:). No grants, digests or local ids go with it.
+    public struct Authorization: Codable, Hashable, Sendable {
+        public let access: Data
+        public let counting: Data?
+
+        public init(projects: [Project]) {
+            access = AskAccess(projects: projects).stamp
+            counting = AskCounting(projects: projects).stamp
+        }
+    }
+    public var authorization: Authorization?
+
+    /// Keep older snapshots readable. A missing proof can never be inferred from a later workspace.
+    public var hasOrigin: Bool {
+        originTurn != nil || (kind != .answerChart && authorization != nil)
+    }
 
     /// At most this many go with one question.
     public static let limit = 4
@@ -73,7 +90,7 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
     /// A chart on a dashboard, with the result drawn for it when one has landed.
     public static func dashboardChart(_ tile: InsightTile, name: String, result: InsightResult?, project: UUID, now: Date = .now) -> AskAttachment {
         AskAttachment(
-            id: "chart-\(tile.id)", kind: .dashboardChart, projectId: project, title: name,
+            id: "chart-\(tile.id)-\(project.uuidString)", kind: .dashboardChart, projectId: project, title: name,
             dashboard: tile.dashboard.id > 0 ? tile.dashboard : nil,
             chart: AskVisual(kind: .insight, points: [], insight: tile, result: result?.trimmed),
             detail: tile.detail, readAt: result?.fetchedAt ?? now
@@ -94,7 +111,7 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         let previous = snapshot.previous[metric]
         let against = previous == nil ? nil : AskContext.against(metric)
         return AskAttachment(
-            id: "metric-\(metric.id)", kind: .cardNumber, projectId: project.id, title: label,
+            id: "metric-\(metric.id)-\(project.id.uuidString)", kind: .cardNumber, projectId: project.id, title: label,
             number: Number(metric: metric.id, value: value, previous: against == nil ? nil : previous, against: against, text: text),
             readAt: snapshot.fetchedAt
         )
@@ -141,7 +158,7 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         if let device = review.device { values["device"] = .string(device) }
         if let reply = review.reply?.text { values["reply"] = .string(String(reply.prefix(1_000))) }
         return AskAttachment(
-            id: "review-\(review.id)", kind: .record, projectId: review.projectId, title: title,
+            id: "review-\(review.id)-\(review.projectId.uuidString)", kind: .record, projectId: review.projectId, title: title,
             about: "A store review the person picked on the Store tab.", values: .object(values),
             record: Record(kind: .review, id: review.id), readAt: readAt
         )
@@ -163,7 +180,7 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         if let proceeds = order.proceeds { values["proceeds"] = .number((proceeds * 100).rounded() / 100) }
         if let count = order.count { values["orders"] = .number(Double(count)) }
         return AskAttachment(
-            id: "order-\(order.id)", kind: .record, projectId: order.projectId, title: title,
+            id: "order-\(order.id)-\(order.projectId.uuidString)", kind: .record, projectId: order.projectId, title: title,
             about: "One order the person picked on the Revenue tab.", values: .object(values),
             record: Record(kind: .order, id: order.id), readAt: readAt
         )

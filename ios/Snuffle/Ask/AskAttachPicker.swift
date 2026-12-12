@@ -82,9 +82,13 @@ struct AskAttachPicker: View {
         return AskPicking(
             order: { id in selection.order(of: id) },
             toggle: { item in
-                if selection.toggle(item) {
-                    feedback.select()
-                }
+                // Removal stays available after a grant is lost, including while this sheet is open.
+                if selection.order(of: item.id) != nil {
+                    selection.toggle(item)
+                } else if let selected = ask.selectedAttachment(item, in: conversation?.id) {
+                    guard selection.toggle(selected) else { return }
+                } else { return }
+                feedback.select()
             }
         )
     }

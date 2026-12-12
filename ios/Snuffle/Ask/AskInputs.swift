@@ -127,8 +127,8 @@ final class AskInputs {
 
     /// An all-project chart is only meaningful in its original all-project scope.
     func permits(_ attachments: [AskAttachment], in store: AskStore, conversation: UUID? = nil) -> Bool {
-        attachments.allSatisfy {
-            ($0.projectId.map(projectIds.contains) ?? (scope == nil)) && store.canReadAttachment($0, in: conversation)
-        }
+        attachments.count <= AskAttachment.limit
+            && attachments.allSatisfy { $0.projectId.map(projectIds.contains) ?? (scope == nil) }
+            && store.canReadAttachments(attachments, in: conversation)
     }
 }

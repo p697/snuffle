@@ -284,7 +284,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
   dashboards do. Choosing a day stays local until the person attaches the chart. The input lets them
   remove the selection independently, preserving the original charts. Tapping the same chart after choosing a
-  new day updates its selection. Leaving a conversation clears these draft attachments. A change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
+  new day updates its selection. Leaving a conversation clears these draft attachments.
+  Ordinary attachments retain a local digest of their original project grants and counting. A combined revenue chart
+  covers the projects it showed. Adding the same metric or dashboard chart for another project keeps both.
+  On send, consent dismissal and retry the app rechecks these grants and asks for a new selection on mismatch.
+  An older attachment without source proof remains readable on this phone. A change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
   conversation is one of a few surfaces (`Design/AskSurfaces.swift`): a card, the same card raised while it waits on
   the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt

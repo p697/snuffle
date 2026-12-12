@@ -2226,7 +2226,7 @@ final class SnuffleUITests: XCTestCase {
         input.typeText("为什么")
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
-        let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-4242-'")).firstMatch
         XCTAssertTrue(chip.exists)
         attach(app, name: "ask-quote-typing")
     }
@@ -4030,7 +4030,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(askChart.waitForExistence(timeout: 10))
         askChart.tap()
 
-        let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-1011-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the chart opens the input ready to type")
         XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the chart wait in the input")
@@ -4038,7 +4038,7 @@ final class SnuffleUITests: XCTestCase {
         askField(in: app).typeText("这张图是怎么算的？")
         app.buttons["askSend"].tap()
 
-        let sent = app.buttons["askAttached-chart-1011"]
+        let sent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-1011-'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 5))
         XCTAssertFalse(chip.exists, "the input starts empty again")
         attach(app, name: "chart-sent")
@@ -4051,6 +4051,34 @@ final class SnuffleUITests: XCTestCase {
 
     /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
     /// in as chips, and "@" typed at the end opens the list in its place.
+    func testAskPickerKeepsMatchingMetricsForTwoProjects() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        let open = app.buttons["askQuickAttach"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        let matching = NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'")
+        var keys: Set<String> = []
+        for project in ["Lumen Notes", "Pocket Ferry"] {
+            let chip = app.buttons["askAttachProject-" + project]
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            chip.tap()
+            let tile = app.buttons.matching(matching).firstMatch
+            XCTAssertTrue(waitUntil(5) { tile.exists && !keys.contains(tile.identifier) && tile.isHittable })
+            keys.insert(tile.identifier)
+            tile.tap()
+            XCTAssertTrue(tile.isSelected)
+        }
+        XCTAssertEqual(keys.count, 2)
+        app.buttons["askAttachDone"].tap()
+        for key in keys {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "two-project-metrics")
+    }
+
     func testAtAttachesFromTheList() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
@@ -4145,7 +4173,7 @@ final class SnuffleUITests: XCTestCase {
             let project = app.buttons["askAttachProject-Lumen Notes"]
             XCTAssertTrue(project.waitForExistence(timeout: 5))
             project.tap()
-            let table = app.buttons["askAttachRow-chart-10111"]
+            let table = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-10111-'")).firstMatch
             for _ in 0..<5 where !table.exists || !table.isHittable { app.swipeUp() }
             XCTAssertTrue(table.waitForExistence(timeout: 10), "table tile should load in \(language)")
             attach(app, name: "at-table-\(language)")
@@ -4160,7 +4188,7 @@ final class SnuffleUITests: XCTestCase {
     func testAnAttachedChartOpensAsItWas() {
         let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        let attached = app.buttons["askAttached-chart-4242"]
+        let attached = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
         XCTAssertTrue(attached.waitForExistence(timeout: 5))
         attach(app, name: "attached-question")
         attached.tap()
