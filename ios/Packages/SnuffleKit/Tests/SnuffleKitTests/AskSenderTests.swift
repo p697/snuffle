@@ -6,6 +6,20 @@ private let sender = #"{"property":"$lib","value":"posthog-ios"},{"property":"$a
 
 @Suite("Sender and event scopes")
 struct AskSenderTests {
+    @Test func eachFunnelStepKeepsItsOwnLibraryVersionAndPlatform() throws {
+        let steps = ["opened", "read", "paid"].map { event in
+            #"{"event":"\#(event)","where":[\#(sender)],"platform":"app:ios"}"#
+        }.joined(separator: ",")
+        let args = try AskToolsTests.read(FunnelTool(), #"{"steps":[\#(steps)],"through_end":true}"#)
+        let sql = AskQueries.funnel(steps: args.steps, span: try AskToolsTests.span("2026-11-02", "2026-11-08"),
+                                    windowDays: args.windowDays, mode: 1, clock: AskToolsTests.clock,
+                                    settings: AskToolsTests.settings, throughEnd: args.throughEnd)
+        let conditions = try #require(sql.components(separatedBy: " AS level,").first)
+        for pattern in ["iPadOS", "toString(properties.$lib) = 'posthog-ios'", "startsWith(toString(properties.$app_version), '3.')"] {
+            #expect(conditions.components(separatedBy: pattern).count - 1 == 3)
+        }
+    }
+
     @Test func acceptsOnlyTwoLiteralSenderFieldsAndChecksOtherNamesAgainstTheEvent() throws {
         for clause in [
             #"{"property":"$lib","value":3}"#, #"{"property":"$lib","value":" "}"#,

@@ -6,6 +6,8 @@ struct AskGroup: Equatable, Sendable {
     var values: [String]
     var sdk: String?
 
+    static let scope = "React Native and Flutter span systems. To compare with native SDKs, set platform to app:ios (includes iPadOS), app:android, app:mobile (both), a project platform or app:all (no sender filter)."
+
     static let parameter = ToolParameter("groups", [
         "type": "array",
         "description": "For app_version or property. Up to 5 disjoint groups, 12 values or trailing-* prefixes total. Group events before counting people.",
@@ -13,7 +15,7 @@ struct AskGroup: Equatable, Sendable {
             "type": "object", "additionalProperties": false,
             "properties": [
                 "label": ["type": "string"], "values": ["type": "array", "items": ["type": "string"]],
-                "sdk": ["type": ["string", "null"], "description": "app_version only. Exact observed $lib AND version match. Null for any SDK."]
+                "sdk": ["type": ["string", "null"], "description": .string("app_version only. Exact $lib AND version match. Null for any SDK. " + scope)]
             ],
             "required": ["label", "values", "sdk"]
         ]

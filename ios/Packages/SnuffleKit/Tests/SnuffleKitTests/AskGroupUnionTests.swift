@@ -5,6 +5,36 @@ import Testing
 private let versionGroups = #""breakdown":"app_version","groups":[{"label":"old","values":["1.*","2.*"],"sdk":"posthog-react-native"},{"label":"new","values":["3.*"],"sdk":"posthog-ios"}]"#
 
 struct AskGroupUnionTests {
+    @Test func mixedLibrariesRequireAnExplicitPopulationOnlyWhenComparingVersions() throws {
+        for shared in ["posthog-react-native", "posthog-flutter"] {
+            for native in ["posthog-ios", "posthog-android"] {
+                let groups = versionGroups.replacingOccurrences(of: "posthog-react-native", with: shared)
+                    .replacingOccurrences(of: "posthog-ios", with: native)
+                for tool in ["metric_daily", "metric_window"] {
+                    for missing in ["", #","platform":null"#, #","platform":12"#] {
+                        let failure = AskToolsTests.refusal(tool, #"{"metric":"active_users",\#(groups)\#(missing)}"#)
+                        #expect(failure?.contains("app:ios") == true && failure?.contains("app:mobile") == true)
+                    }
+                }
+            }
+        }
+        for platform in ["app:ios", "app:android", "app:mobile", "all", "configured"] {
+            let args = try AskToolsTests.read(MetricWindowTool(), #"{"metric":"active_users","platform":"\#(platform)",\#(versionGroups)}"#)
+            #expect(args.platform == platform)
+        }
+        for groups in [versionGroups.replacingOccurrences(of: "posthog-ios", with: "posthog-flutter"),
+                       versionGroups.replacingOccurrences(of: "posthog-react-native", with: "posthog-android")] {
+            #expect(AskToolsTests.refusal("metric_daily", #"{"metric":"active_users",\#(groups)}"#) == nil)
+        }
+        let single = try AskToolsTests.read(MetricDailyTool(), #"{"metric":"active_users","breakdown":"app_version","groups":[{"label":"v2","values":["2.*"],"sdk":"posthog-react-native"}]}"#)
+        #expect(single.platform == nil)
+        var settings = AskToolsTests.settings
+        settings.platformProperty = "client_os"
+        #expect(AskQueries.platformExpression(settings, asked: "all").contains("client_os"))
+        let ios = AskQueries.platformExpression(settings, asked: "app:ios")
+        #expect(ios.contains("iPadOS") && !ios.contains("client_os"))
+    }
+
     @Test func onlyOverlappingEventPredicatesConflict() throws {
         func input(_ sdk: JSONValue) -> String {
             let call: JSONValue = [
@@ -54,6 +84,25 @@ struct AskGroupUnionTests {
 }
 
 extension LiveProviderTests {
+    @Test func ambiguousLibraryComparisonDoesNotStartAQuery() async throws {
+        StubProtocol.reset([:])
+        let metric = #""metric":"event","event":"opened",\#(versionGroups)"#
+        let invalid = await ask("metric_daily", #"{\#(metric)}"#)
+        #expect(JSONValue.parse(invalid.output)?["error"] == "invalid")
+        #expect(StubProtocol.seen.isEmpty)
+        StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","",8],["2026-11-19","old",4],["2026-11-19","new",5]]}"#)])
+        let mobile = await ask("metric_daily", #"{"platform":"app:mobile","whole_days":1,\#(metric)}"#)
+        let sql = try #require(mobile.query)
+        #expect(sql.contains("iPadOS") && sql.contains("Android"))
+        #expect(StubProtocol.seen.count == 1)
+        let all = await ask("metric_daily", #"{"platform":"app:all","whole_days":1,\#(metric)}"#)
+        let result = try #require(JSONValue.parse(all.output))
+        #expect(result["platform"] == "app:all")
+        #expect(result["definition"]?.text?.contains("no additional sender filter") == true)
+        #expect(all.query?.contains("properties.$os") == false && all.query?.contains("app:all") == false)
+        #expect(StubProtocol.seen.count == 2)
+    }
+
     @Test func selectedGroupsUseAnIndependentUnionInBothTools() async throws {
         let metric = #""metric":"event","event":"opened","platform":"app:ios","groups_only":true,\#(versionGroups)"#
         StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","",8],["2026-11-19","old",4],["2026-11-19","new",5]]}"#)])
@@ -78,14 +127,14 @@ extension LiveProviderTests {
     @Test func defaultScopeKeepsUnmatchedEventsAndSelectedScopeRejectsThem() async throws {
         let broad = #"{"results":[["",11,0],["old",4,0],["new",5,0],["(other)",3,0]]}"#
         StubProtocol.reset([Self.query: (200, broad)])
-        let result = await ask("metric_window", #"{"metric":"active_users",\#(versionGroups)}"#)
+        let result = await ask("metric_window", #"{"metric":"active_users","platform":"app:all",\#(versionGroups)}"#)
         let json = try #require(JSONValue.parse(result.output))
         #expect(json["totalScope"] == "all" && json["total"]?["current"] == 11)
         #expect(json["definition"]?.string?.contains("missing and unmatched") == true)
         #expect(result.query?.contains(" IN ('old', 'new')") == false)
         for invalid in [broad, #"{"results":[["",11,0],["old",4,0],["new",5,0]]}"#] {
             StubProtocol.reset([Self.query: (200, invalid)])
-            let bad = await ask("metric_window", #"{"metric":"active_users","groups_only":true,\#(versionGroups)}"#)
+            let bad = await ask("metric_window", #"{"metric":"active_users","platform":"app:all","groups_only":true,\#(versionGroups)}"#)
             #expect(bad.failure != nil)
         }
     }
