@@ -2241,7 +2241,7 @@ final class SnuffleUITests: XCTestCase {
         input.typeText("为什么")
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
-        let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-4242-'")).firstMatch
         XCTAssertTrue(chip.exists)
         attach(app, name: "ask-quote-typing")
     }
@@ -3460,6 +3460,68 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskRevenueBaseline() throws { try checkRevenueBaseline(language: "zh-Hans") }
+    func testAskRevenueBaselineGerman() throws { try checkRevenueBaseline(language: "de") }
+    func testAskRevenueBaselineArabic() throws { try checkRevenueBaseline(language: "ar") }
+
+    /// One offline snapshot of the demo project. Changing the comparison must update
+    /// both the displayed values and the removable condition for the next message.
+    private func checkRevenueBaseline(language: String) throws {
+        let replay = #"""
+        [{"question":"Dec 1","draft":"$144","steps":[{
+          "id":"sales","title":"USD","source":"posthog","searching":false,"done":true,
+          "projectId":"6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A01","name":"r1",
+          "visual":{"kind":"bars","money":true,"currency":"USD","partialLast":false,"split":"plan",
+            "points":[{"label":"Pro","previous":210,"value":124},{"label":"Plus","previous":13,"value":20}],
+            "alternateRevenue":{"current":"2026-12-01","compared":"2026-11-24","sameWeekday":true,
+              "currency":"USD","source":"posthog","amount":144,"baseline":110,
+              "points":[{"label":"Pro","previous":80,"value":124},{"label":"Plus","previous":30,"value":20}]}
+          }
+        }],"answer":{"answer":"$144\n[[chart1]]","charts":["sales"],
+          "exploration":{"callId":"sales","panel":{"style":"change","labels":["11/30","12/1"],"money":true,
+            "currency":"USD","partialLast":false,"rows":[{"label":"Pro","values":[210,124],"delta":-86},
+            {"label":"Plus","values":[13,20],"delta":7}]}}}}]
+        """#
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-revenue-\(UUID().uuidString).json")
+        try Data(replay.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path,
+                           "-askServer", "http://127.0.0.1:1"], language: language)
+        app.launch()
+        let choose = app.buttons["askOtherBaseline"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 22))
+        if !choose.isHittable { app.swipeUp() }
+        choose.tap()
+        let restore = app.buttons["askRestoreBaseline"].firstMatch
+        XCTAssertTrue(restore.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["askRemoveSelection"].exists)
+        attach(app, name: "ask-alternative-\(language)")
+        if language == "zh-Hans" {
+            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Pro,", "44"))
+            XCTAssertEqual(row.count, 1, "Each comparison row is one accessibility element")
+            let share = app.buttons["askShare"].firstMatch
+            if !share.isHittable { app.swipeUp() }
+            share.tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 8))
+            attach(app, name: "ask-alternative-share")
+            app.buttons["shareClose"].tap()
+            XCTAssertTrue(restore.waitForExistence(timeout: 6))
+            let add = app.buttons["askAttachChart"].firstMatch
+            if !add.isHittable { app.swipeDown() }
+            add.tap()
+            let filter = app.buttons["askRemoveSelection"].firstMatch
+            XCTAssertTrue(filter.waitForExistence(timeout: 4))
+            XCTAssertTrue(filter.label.contains("24"), filter.label)
+            attach(app, name: "ask-selected-baseline")
+            filter.tap()
+            XCTAssertFalse(filter.exists)
+        }
+        if !restore.isHittable { app.swipeUp() }
+        restore.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 4))
+        XCTAssertFalse(restore.exists)
+    }
+
     func testAskExplorationDays() { checkAskPanelDays(language: "zh-Hans") }
     func testAskExplorationGermanLayout() { checkAskPanelDays(language: "de") }
     func testAskExplorationArabicLayout() { checkAskPanelDays(language: "ar") }
@@ -4045,7 +4107,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(askChart.waitForExistence(timeout: 10))
         askChart.tap()
 
-        let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-1011-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the chart opens the input ready to type")
         XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the chart wait in the input")
@@ -4053,7 +4115,7 @@ final class SnuffleUITests: XCTestCase {
         askField(in: app).typeText("这张图是怎么算的？")
         app.buttons["askSend"].tap()
 
-        let sent = app.buttons["askAttached-chart-1011"]
+        let sent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-1011-'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 5))
         XCTAssertFalse(chip.exists, "the input starts empty again")
         attach(app, name: "chart-sent")
@@ -4062,6 +4124,71 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         attach(app, name: "chart-as-it-was")
         done.tap()
+    }
+
+    /// Equal metric ids must stay distinct and removable in a cross-project comparison.
+    func testAskPickerKeepsMatchingMetricsForTwoProjects() {
+        let arguments = ["-askConsented", "-askServer", "http://127.0.0.1:1"]
+        let app = launch(arguments)
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        checkMatchingMetrics(in: app, language: "zh-Hans")
+        app.terminate()
+        // Reuse the same local demo refresh for the long-label and right-to-left layouts.
+        for language in ["de", "ar"] {
+            let localized = makeApp(["-demo", "-tab", "ask"] + arguments, language: language)
+            localized.launch()
+            checkMatchingMetrics(in: localized, language: language)
+            localized.terminate()
+        }
+    }
+
+    private func checkMatchingMetrics(in app: XCUIApplication, language: String) {
+        let open = app.buttons["askQuickAttach"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        let matching = NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'")
+        var keys: [String] = []
+        for project in ["Lumen Notes", "Pocket Ferry"] {
+            let chip = app.buttons["askAttachProject-" + project]
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            chip.tap()
+            let tile = app.buttons.matching(matching).firstMatch
+            XCTAssertTrue(waitUntil(5) { tile.exists && !keys.contains(tile.identifier) && tile.isHittable })
+            keys.append(tile.identifier)
+            tile.tap()
+            XCTAssertTrue(tile.isSelected)
+        }
+        XCTAssertEqual(keys.count, 2)
+        app.buttons["askAttachDone"].tap()
+        // The plus and send controls mark the two inside edges, also with a side rail and in RTL.
+        let plus = app.buttons["askAddAttachment"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 5) && send.waitForExistence(timeout: 5), language)
+        let bounds = plus.frame.union(send.frame)
+        for key in keys {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            let chip = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            let value = chip.staticTexts["askAttachmentValue"].firstMatch
+            XCTAssertTrue(value.exists && !value.label.isEmpty, language)
+            XCTAssertTrue(value.frame.minX >= bounds.minX && value.frame.maxX <= bounds.maxX,
+                          "\(language) value \(value.frame) clipped in \(bounds)")
+        }
+        for name in ["Lumen Notes", "Pocket Ferry"] {
+            let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)
+            XCTAssertTrue(app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "two-project-metrics-\(language)")
+        guard language == "zh-Hans" else { return }
+        let removeFirst = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Lumen Notes' AND label CONTAINS '移除'")).firstMatch
+        XCTAssertTrue(removeFirst.waitForExistence(timeout: 3))
+        removeFirst.tap()
+        for (index, key) in keys.enumerated() {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            let item = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(index == 0 ? item.waitForNonExistence(timeout: 3) : item.exists)
+        }
     }
 
     /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
@@ -4160,7 +4287,7 @@ final class SnuffleUITests: XCTestCase {
             let project = app.buttons["askAttachProject-Lumen Notes"]
             XCTAssertTrue(project.waitForExistence(timeout: 5))
             project.tap()
-            let table = app.buttons["askAttachRow-chart-10111"]
+            let table = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-10111-'")).firstMatch
             for _ in 0..<5 where !table.exists || !table.isHittable { app.swipeUp() }
             XCTAssertTrue(table.waitForExistence(timeout: 10), "table tile should load in \(language)")
             attach(app, name: "at-table-\(language)")
@@ -4175,12 +4302,27 @@ final class SnuffleUITests: XCTestCase {
     func testAnAttachedChartOpensAsItWas() {
         let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        let attached = app.buttons["askAttached-chart-4242"]
+        let attached = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
         XCTAssertTrue(attached.waitForExistence(timeout: 5))
         attach(app, name: "attached-question")
         attached.tap()
         XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
         attach(app, name: "attached-opened")
+    }
+
+    func testAskLegacyAttachmentNeedsReselection() {
+        let app = launch(["-askConsented", "-askAttachedFixture", "-askFailedAttachment", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "A regular invalid request still offers retry.")
+        retry.tap()
+        let reason = app.staticTexts["原来的数据已无法访问，请重新选择。"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
+        attach(app, name: "attachment-needs-selection")
+        let old = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
+        old.tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5), "The original chart is still readable on this phone.")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.

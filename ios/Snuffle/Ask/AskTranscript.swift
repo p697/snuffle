@@ -164,7 +164,7 @@ struct AskTranscript: View {
         .onScrollPhaseChange { _, value in
             phase = value
             if value == .interacting, let last, last.isRunning, !ask.draft(for: last).isEmpty {
-                ask.reportReading.open(last.questionId)
+                ask.answerReading.open(last.questionId)
             }
         }
         .environment(\.askComposerInset, bottomInset)
@@ -215,7 +215,7 @@ struct AskTranscript: View {
                     values["unit"] = .string(card.unit?.rawValue ?? card.format)
                     if let currency = card.currency { values["currency"] = .string(currency) }
                     var item = AskAttachment.screenChart(
-                        id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
+                        id: "cited-\(turn.id.uuidString)-\(shown.index)",
                         title: card.label,
                         about: "A cited number [\(shown.index)] from an earlier answer in this conversation: \(card.label) = \(card.text(card.value)).",
                         values: .object(values),
@@ -1391,9 +1391,22 @@ private struct AskAnswerView: View {
     @State private var replying: ShownReview?
     /// This answer's displayed figures, attachments and share image use the same choice
     /// even when a chart is recreated after scrolling. Never invalidate other turns.
-    @State private var selections: [String: AskChartSelection] = [:]
+    @State private var localPage: AskAnswerReading.Page?
+    private var page: AskAnswerReading.Page {
+        if let localPage, localPage.question == turn.questionId { return localPage }
+        return ask.answerReading.page(turn.questionId)
+    }
+
+    private func select(_ choice: AskChartSelection, for id: String) {
+        var next = page
+        // Interacting with a streamed chart counts as reading the full report.
+        if turn.isRunning { next.expanded = true }
+        next.selections[id] = choice
+        ask.answerReading.remember(next)
+        localPage = next
+    }
+
     @State private var copied = false
-    @State private var expanded: UUID?
     @State private var overlapsJump = false
     @Environment(\.askComposerInset) private var composerInset
 
@@ -1406,7 +1419,7 @@ private struct AskAnswerView: View {
 
     var body: some View {
         let draft = ask.draft(for: turn)
-        let folded = answer?.summaryParagraphs != nil && expanded != turn.questionId && !ask.reportReading.contains(turn.questionId)
+        let folded = answer?.summaryParagraphs != nil && !page.expanded
         let preview = folded ? turn.reportSummary : nil
         let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
@@ -1443,9 +1456,11 @@ private struct AskAnswerView: View {
     private var expand: some View {
         let inset = composerInset
         return Button {
-            guard expanded != turn.questionId else { return }
-            ask.reportReading.open(turn.questionId)
-            expanded = turn.questionId
+            guard !page.expanded else { return }
+            var next = page
+            next.expanded = true
+            ask.answerReading.remember(next)
+            localPage = next
             Analytics.askEvidence(.expandReport)
         } label: {
             HStack(spacing: 7) {
@@ -1609,12 +1624,12 @@ private struct AskAnswerView: View {
             if let exploration = turn.exploration(for: id) {
                 AskExplorationView(exploration: exploration, step: step, companion: turn.step(exploration.companionCallId),
                                    detailSource: turn.step(exploration.detail?.callId), attachments: turn.chartAttachments(exploration),
-                                   snapshot: selections[id], onSelection: { selections[id] = $0 })
+                                   snapshot: page.selections[id], onSelection: { select($0, for: id) })
             } else if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
                 AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment, evidence: step,
-                             snapshot: selections[id], onSelection: { selections[id] = $0 })
+                             snapshot: page.selections[id], onSelection: { select($0, for: id) })
             }
         }
     }
@@ -1671,7 +1686,7 @@ private struct AskAnswerView: View {
             .accessibilityIdentifier("askCopy")
             button("square.and.arrow.up", label: String(localized: "分享")) {
                 model.feedback.tap()
-                sheets.openShare(.answer(turn, selections: selections), from: .answer)
+                sheets.openShare(.answer(turn, selections: page.selections), from: .answer)
             }
             .accessibilityIdentifier("askShare")
             if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {
@@ -1767,7 +1782,9 @@ private struct AskFailureView: View {
 
     private var offersPro: Bool { code == "plan" || code == "project_locked" }
 
-    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code) }
+    private var canRetry: Bool {
+        turn.failure != .attachment && !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code)
+    }
 
     /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
     /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
@@ -1781,13 +1798,15 @@ private struct AskFailureView: View {
 
     /// A source the answer needed asked to be signed in to again.
     private var signIn: (platform: ConnectorID, projectId: UUID)? {
-        guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
+        guard turn.failure != .attachment,
+              let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
               let projectId = step.projectId ?? projectId else { return nil }
         return (failure.connector, projectId)
     }
 
     private var title: String {
         if turn.status == .stopped { return String(localized: "已停止") }
+        if turn.failure == .attachment { return String(localized: "原来的数据已无法访问，请重新选择。") }
         switch code {
         case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")

@@ -261,8 +261,11 @@ extension AskAttachment {
     /// order or a review, which are drawn from their own values).
     public func thumb(zone: TimeZone, now: Date = Date()) -> AskThumb? {
         if let number { return AskThumb(value: number.text) }
-        guard let chart else { return nil }
+        guard let chart = selectedChart else { return nil }
         let original = AskThumb(chart, zone: zone, now: now)
+        if let other = selectedRevenue {
+            return AskThumb(value: chart.text(other.amount), note: chart.text(other.baseline), figure: original?.figure)
+        }
         guard let selection else { return original }
         if let day = selection["retentionDay"]?.int,
            let reading = chart.retentionDays?.first(where: { $0.day == day }) {

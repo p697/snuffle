@@ -293,13 +293,22 @@ The unannotated steps remain the source for numeric verification.
   between, a last turn longer than 100,000 characters), it begins afresh with the newest 6 as plain words; an earlier
   question then names what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on
   dashboard 77`), without the snapshot.
-  The phone binds each checkpoint to its readable projects, resources and connections. On a scope change it
+  The phone binds each checkpoint to the recipient as well as readable projects, resources and connections.
+  An own-key recipient is bound to the provider, model, endpoint and a random local revision rotated on key
+  changes. No key material enters the stamp. Both official APIs share the consented relay identity. A recipient
+  change stops automatic retries, pending consent sends and implicit history, even on the same API.
+  Only the last accepted destination may receive a new question or photo. Switching destinations
+  requires the notice again before sending, including a switch after losing Pro. A legacy yes/no
+  grant applies only to the relay on installs without any saved model configuration. The current
+  message can still be sent explicitly as a fresh attempt. On a scope change the phone
   omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
   Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
   earlier injected notes, tool results and thinking. An automatic resume needs a matching, unfinished checkpoint
   from that exact attempt with only known reads. Writes, unknown steps or a missing checkpoint require a manual
   retry. An automatic API switch also stops after a write. Withdrawing consent prevents earlier turns from
   entering follow-ups or resuming automatically after consent is granted again.
+  On foregrounding, the phone considers at most the 60 most recent interrupted attempts from the last
+  ten minutes using a local index. Anything older stays available for explicit retry.
   A separate, local digest covers the sources and rules for people and revenue metrics. It excludes
   changing totals, refresh dates and display names. When it changes, the app starts with fresh context
   and skips old data-bearing turns. Ordinary conversation can still carry over. A turn that edited its
@@ -399,6 +408,10 @@ An explicit follow-up can include `selected` on a chart. It holds a calendar `da
 row's verified `series` as names and values. Two independent charts each keep their query and the same selected
 date. The question takes precedence over this temporary selection. Removing it leaves the original snapshot.
 Earlier attachment mentions retain the choice without the series values. Local turn identifiers stay on the phone.
+The phone also binds ordinary attachments to the project grants and counting at selection time. A combined
+revenue snapshot covers every project it showed. It checks the binding again before sending, after consent
+and on retry. Missing or mismatched proof prevents retransmission, including of older unverified attachments.
+Neither local picker ids nor these fingerprints are part of the request or feedback.
 
 A long `shown` is cut first, so the ids and the query always go. `</` inside is written `<\/`, so nothing in a name
 closes the block. A card whose number comes from an attachment has source `context` and is checked against the
@@ -622,6 +635,11 @@ whole object:
   a unique change of leader in source order. Ties do not establish a new leader.
   For daily summaries a card carries the measured period. Days in progress are excluded from
   whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
+  A complete single-day revenue breakdown can offer a different baseline if a full local history was
+  already read. Previous day and previous week are the only supported choices. A scoped PostHog read
+  covers just its two requested windows and does not qualify. The first answer and query do not change.
+  Explicitly attaching the alternative sends its actual dates, totals and split in place of the original
+  breakdown. Removing the selection restores the original snapshot. Switching never issues a request.
   An optional `title` describes the measure in plain language, without markup, event keys or numeric
   claims. Series use `labels`. Native stages and technical property rows use `rowNames` in source order.
   `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,

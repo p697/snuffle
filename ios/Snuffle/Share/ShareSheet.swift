@@ -135,10 +135,18 @@ struct ShareSheet: View {
         if single.grows { tall(single) } else { pages }
     }
 
+    /// During presentation the container can be narrower than the preview's two margins.
+    /// Tall answers scroll, while fixed cards must fit the available height too.
+    static func previewScale(_ size: CGSize, scrolling: Bool) -> CGFloat {
+        let width = max(0, size.width - 48) / ShareCardView.size.width
+        let height = scrolling ? 1 : max(0, size.height) / ShareCardView.size.height
+        return min(width, height, 1)
+    }
+
     /// A card as tall as an answer, scrolled through at the width it fits.
     private func tall(_ content: ShareContent) -> some View {
         GeometryReader { proxy in
-            let scale = min((proxy.size.width - 48) / ShareCardView.size.width, 1)
+            let scale = Self.previewScale(proxy.size, scrolling: true)
             ScrollView {
                 card(content, scale: scale, height: tallHeight)
                     .frame(maxWidth: .infinity)
@@ -151,7 +159,7 @@ struct ShareSheet: View {
 
     private var pages: some View {
         GeometryReader { proxy in
-            let scale = min((proxy.size.width - 48) / ShareCardView.size.width, proxy.size.height / ShareCardView.size.height, 1)
+            let scale = Self.previewScale(proxy.size, scrolling: false)
             Group {
                 if styles.isEmpty {
                     card(content(.big), scale: scale)

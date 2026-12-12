@@ -18,17 +18,35 @@ final class AskReportTests: XCTestCase {
     }
 
     func testAnOpenReportSurvivesPaneChangesWithoutGrowingWithHistory() {
-        var reading = AskReportReading()
+        var reading = AskAnswerReading()
         let first = UUID()
         reading.open(first)
         reading.open(first)
         for _ in 1..<AskTranscript.page { reading.open(UUID()) }
-        XCTAssertTrue(reading.contains(first))
+        XCTAssertTrue(reading.page(first).expanded)
         let retry = UUID()
-        XCTAssertFalse(reading.contains(retry))
+        XCTAssertFalse(reading.page(retry).expanded)
         reading.open(retry)
-        XCTAssertTrue(reading.contains(retry))
-        XCTAssertFalse(reading.contains(first))
+        XCTAssertTrue(reading.page(retry).expanded)
+        XCTAssertFalse(reading.page(first).expanded)
+    }
+
+    func testSelectionsSurvivePaneChangesButDoNotCrossRetriesOrDisplaceARecentRead() {
+        var reading = AskAnswerReading()
+        let first = UUID(), second = UUID()
+        var page = reading.page(first)
+        page.selections["sales"] = AskChartSelection(otherBaseline: true)
+        page.selections["trend"] = AskChartSelection(expanded: true, row: 2, date: "2026-12-01")
+        reading.remember(page)
+        reading.open(second)
+        for _ in 2..<AskTranscript.page { reading.open(UUID()) }
+        reading.open(first)
+        let retry = UUID()
+        reading.open(retry)
+        XCTAssertTrue(reading.page(first).expanded)
+        XCTAssertEqual(reading.page(first).selections, page.selections)
+        XCTAssertTrue(reading.page(retry).selections.isEmpty)
+        XCTAssertFalse(reading.page(second).expanded)
     }
 
     func testTheJumpArrowYieldsToAnOverlappingReportButtonOnly() {
@@ -57,6 +75,10 @@ final class AskReportTests: XCTestCase {
         turn.answer = AskAnswer(answer: whole, charts: ["a", "b"])
         XCTAssertNil(turn.reportSummary)
         turn.answer?.summaryParagraphs = 2
+        XCTAssertEqual(turn.reportSummary, opening)
+        turn.memoryRejected = true
+        XCTAssertNil(turn.reportSummary)
+        turn.memoryRejected = nil
         XCTAssertEqual(turn.reportSummary, opening)
         XCTAssertEqual(turn.answer?.answer, whole)
         XCTAssertEqual(turn.answer?.charts, ["a", "b"])
