@@ -610,7 +610,9 @@ final class AskStore {
         let demo = model.settings.demoMode
         let unread = all.contains { $0.demo == demo && $0.unread }
         if hasUnread != unread { hasUnread = unread }
-        let answering = all.contains { $0.demo == demo && $0.isRunning }
+        // The active streams already identify in-flight answers. Never walk old messages
+        // on every tool update to find a running turn at the end of a long conversation.
+        let answering = runs.values.contains { $0.demo == demo }
         if isAnswering != answering { isAnswering = answering }
     }
 
@@ -1131,7 +1133,7 @@ final class AskStore {
             return
         }
         let inputs = inputs ?? AskInputs(self, scope: conversation.projectId)
-        let stream = AskStream()
+        let stream = AskStream(demo: conversation.demo)
         runs[turnId] = stream
         update(turnId) {
             $0.access = inputs.stamp
@@ -2252,7 +2254,7 @@ final class AskStore {
         let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
         all.append(conversation)
         openId = conversation.id
-        let stream = AskStream()
+        let stream = AskStream(demo: conversation.demo)
         runs[turn.id] = stream
         stream.task = Task { @MainActor [weak self] in
             // From when 问问 is on screen, so it can be watched from the start.
