@@ -78,7 +78,11 @@ final class AppModel {
     // MARK: Stored state
 
     private(set) var settings: AppSettings
-    private(set) var workspace: Workspace
+    private(set) var workspace: Workspace {
+        didSet { workspaceRevision &+= 1 }
+    }
+    /// Lets an active question recheck project and connector grants only after a workspace edit.
+    @ObservationIgnored private(set) var workspaceRevision: UInt64 = 0
     private(set) var cache: RefreshCache {
         didSet { syncUnseenReviews() }
     }

@@ -20,7 +20,7 @@ public struct MemoryNote: Codable, Hashable, Identifiable, Sendable {
         self.fromChat = fromChat
     }
 
-    /// How many notes are kept, and how long one may be: together at most a few hundred tokens a question.
+    /// The same limits apply to the whole book, including notes outside this question's scope.
     public static let limit = 40
     public static let maxLength = 200
 
@@ -40,35 +40,105 @@ public struct MemoryBook: Sendable {
         self.notes = notes
     }
 
-    /// What an answer did to a note: kept it, dropped it, or could not keep it because memory is full.
+    /// A correction keeps its old value for one-step undo. Both values have the same id.
     public struct Change: Hashable, Sendable {
         public enum Kind: Hashable, Sendable { case saved, forgotten, full }
         public var note: MemoryNote
         public var kind: Kind
+        public var previous: MemoryNote?
+
+        public init(note: MemoryNote, kind: Kind, previous: MemoryNote? = nil) {
+            self.note = note
+            self.kind = kind
+            self.previous = previous
+        }
     }
 
-    /// Applies an answer's `forget`, then its `remember`, for a question about `scope`. A note it already keeps, an id
-    /// that names no single note and an unknown project (the note is then about `scope`) change nothing more. The
-    /// caller skips this while a task runs: only the person's words become a note.
+    /// The same visibility rule for reading and writing. The caller passes only projects the question may read.
+    public func visible(in ids: Set<UUID>) -> [MemoryNote] {
+        notes.filter { $0.projectId.map(ids.contains) ?? true }
+    }
+
+    /// A correction pairs a forgotten id and a replacement in order, before any standalone changes. Validate the
+    /// entire request before dropping anything, so a bad id or a missing replacement cannot erase a good note.
     public mutating func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?, now: Date = .now) -> [Change] {
-        var changes: [Change] = []
+        guard !answer.remember.isEmpty || !answer.forget.isEmpty,
+              answer.remember.count <= AskNote.limit, answer.forget.count <= MemoryNote.limit else { return [] }
+        let projects = scope.map { id in projects.filter { $0.id == id } } ?? projects
+        guard scope == nil || projects.count == 1 else { return [] }
+        let visible = visible(in: Set(projects.map(\.id)))
+        let byId = Dictionary(grouping: visible, by: Self.shortId)
+        var removed: [MemoryNote] = []
         for id in answer.forget {
-            let matching = notes.indices.filter { notes[$0].id.uuidString.lowercased().hasPrefix(id) }
-            guard matching.count == 1, let index = matching.first else { continue }
-            changes.append(Change(note: notes.remove(at: index), kind: .forgotten))
+            guard let matches = byId[id], matches.count == 1, !removed.contains(matches[0]) else { return [] }
+            removed.append(matches[0])
         }
-        for asked in answer.remember {
-            let projectId = asked.project.flatMap { AskRun.project($0, in: projects)?.id } ?? scope
-            guard !notes.contains(where: { $0.text.caseInsensitiveCompare(asked.text) == .orderedSame && $0.projectId == projectId }) else { continue }
-            let note = MemoryNote(text: asked.text, projectId: projectId, created: now, fromChat: true)
+        var writes: [MemoryNote] = []
+        for (index, asked) in answer.remember.enumerated() {
+            let text = MemoryNote.clean(asked.text)
+            guard !text.isEmpty else { return [] }
+            let previous = removed.indices.contains(index) ? removed[index] : nil
+            let projectId: UUID?
+            switch asked.project {
+            case AskNote.allProjects: projectId = nil
+            case nil: projectId = previous.map(\.projectId) ?? scope
+            case let id?:
+                guard let project = AskContext.project(id, in: projects) else { return [] }
+                projectId = project.id
+            }
+            writes.append(MemoryNote(id: previous?.id ?? UUID(), text: text, projectId: projectId, created: now, fromChat: true))
+        }
+        var changes: [Change] = []
+        let dropped = Set(removed.map(\.id))
+        notes.removeAll { dropped.contains($0.id) }
+        for (index, note) in writes.enumerated() {
+            let previous = removed.indices.contains(index) ? removed[index] : nil
+            if let previous, previous.matches(note) {
+                insert(previous)
+                continue
+            }
+            if notes.contains(where: { $0.matches(note) }) {
+                if let previous { changes.append(Change(note: previous, kind: .forgotten)) }
+                continue
+            }
             guard notes.count < MemoryNote.limit else {
                 changes.append(Change(note: note, kind: .full))
                 continue
             }
             notes.append(note)
-            changes.append(Change(note: note, kind: .saved))
+            changes.append(Change(note: note, kind: .saved, previous: previous))
         }
+        changes += removed.dropFirst(writes.count).map { Change(note: $0, kind: .forgotten) }
         return changes
+    }
+
+    /// An old undo must never remove a later edit, duplicate a note or evict another one to make room.
+    public func canUndo(_ change: Change) -> Bool {
+        switch change.kind {
+        case .full: return false
+        case .forgotten:
+            return notes.count < MemoryNote.limit && !notes.contains { $0.id == change.note.id || $0.matches(change.note) }
+        case .saved:
+            guard notes.contains(change.note) else { return false }
+            guard let previous = change.previous else { return true }
+            return previous.id == change.note.id && !notes.contains { $0.id != previous.id && $0.matches(previous) }
+        }
+    }
+
+    @discardableResult
+    public mutating func undo(_ change: Change) -> Bool {
+        guard canUndo(change) else { return false }
+        if change.kind == .forgotten {
+            insert(change.note)
+        } else {
+            notes.removeAll { $0.id == change.note.id }
+            if let previous = change.previous { insert(previous) }
+        }
+        return true
+    }
+
+    private mutating func insert(_ note: MemoryNote) {
+        notes.insert(note, at: notes.firstIndex { $0.created > note.created } ?? notes.endIndex)
     }
 
     /// How the model names a note: the start of its id.
@@ -76,17 +146,19 @@ public struct MemoryBook: Sendable {
 
     /// The notes as the model reads them, oldest first, and a line when memory is full; nil when there is neither.
     public static func context(_ notes: [MemoryNote], projects: [Project], full: Bool = false) -> String? {
-        let fullLine = "Memory is full (\(MemoryNote.limit) notes): remember keeps nothing more until the person deletes some."
+        let lookup = Dictionary(projects.map { ($0.id, AskContext.id($0)) }, uniquingKeysWith: { first, _ in first })
+        let notes = MemoryBook(notes: notes).visible(in: Set(lookup.keys))
+        let fullLine = "Memory is full (\(MemoryNote.limit) notes). Corrections still work, additions need a free slot."
         guard !notes.isEmpty else { return full ? fullLine : nil }
         let list = AskJSON.array(notes.map { note in
-            let project = note.projectId.flatMap { id in projects.first { $0.id == id } }
+            let project = note.projectId.flatMap { lookup[$0] }
             return .obj([
                 "id": .string(shortId(note)),
                 "note": .string(note.text),
-                "project": project.map { .string(AskRun.id(of: $0)) },
+                "project": project.map(AskJSON.string),
                 "saved": .string(day(note.created))
             ])
-        }).text
+        }).text.replacingOccurrences(of: "</", with: "<\\/")
         return full ? list + "\n" + fullLine : list
     }
 
@@ -94,5 +166,11 @@ public struct MemoryBook: Sendable {
     private static func day(_ date: Date) -> String {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+}
+
+extension MemoryNote {
+    func matches(_ other: MemoryNote) -> Bool {
+        projectId == other.projectId && text.caseInsensitiveCompare(other.text) == .orderedSame
     }
 }

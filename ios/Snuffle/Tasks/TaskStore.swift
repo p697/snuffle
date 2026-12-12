@@ -198,7 +198,7 @@ final class TaskStore {
                     await provider.ask(call, projects: projects, cache: cache)
                 }
                 guard model.settings.demoMode == demo else { return }
-                let delivered = ask.deliver(brief, question: Self.title(of: task, scheduled: scheduled), seconds: Date.now.timeIntervalSince(started), for: task)
+                let delivered = ask.deliver(brief, question: Self.title(of: task, scheduled: scheduled), seconds: Date.now.timeIntervalSince(started), for: task, projects: projects)
                 var run = pending
                 run.turnId = delivered.turn
                 if brief.failed > 0, brief.totals.isEmpty {

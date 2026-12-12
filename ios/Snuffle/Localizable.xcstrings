@@ -64156,6 +64156,118 @@
         }
       }
     },
+    "已无法访问这次问答的数据，不能发送反馈。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتعذّر إرسال الملاحظات لأن بيانات هذه الإجابة لم تعد متاحة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Daten zu dieser Antwort sind nicht mehr verfügbar. Du kannst kein Feedback senden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback can’t be sent because the data for this answer is no longer accessible."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puedes enviar comentarios porque ya no tienes acceso a los datos de esta respuesta."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puedes enviar comentarios porque ya no tienes acceso a los datos de esta respuesta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’envoyer un commentaire, car les données de cette réponse ne sont plus accessibles."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस जवाब का डेटा अब उपलब्ध नहीं है, इसलिए फ़ीडबैक नहीं भेजा जा सकता।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non puoi inviare un feedback perché i dati di questa risposta non sono più accessibili."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この回答のデータにアクセスできなくなったため、フィードバックを送信できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 답변의 데이터에 더 이상 접근할 수 없어 피드백을 보낼 수 없어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível enviar feedback porque os dados desta resposta não estão mais acessíveis."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível enviar feedback porque os dados desta resposta já não estão acessíveis."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные этого ответа больше недоступны, поэтому отправить отзыв нельзя."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งความคิดเห็นไม่ได้เนื่องจากไม่สามารถเข้าถึงข้อมูลของคำตอบนี้ได้อีกต่อไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu yanıtın verilerine artık erişilemediği için geri bildirim gönderilemiyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дані цієї відповіді більше недоступні, тому надіслати відгук неможливо."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể gửi phản hồi vì bạn không còn truy cập được dữ liệu của câu trả lời này."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已無法存取這次問答的資料，無法傳送意見回饋。"
+          }
+        }
+      }
+    },
     "已暂停" : {
       "localizations" : {
         "ar" : {
