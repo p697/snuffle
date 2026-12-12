@@ -213,6 +213,18 @@ struct AskEvidenceTests {
         #expect(followUp.verified(in: attached).cards.first?.unit == .minutes)
     }
 
+    @Test func attachedPercentBarsCannotBecomeCounts() throws {
+        let project = AskToolsTests.project()
+        let visual = AskVisual(kind: .bars, points: [.init(label: "A", value: 5.2), .init(label: "B", value: 0)], unit: .percent)
+        let item = AskAttachment.answerChart(step: "b", title: "Share", visual: visual, query: nil, project: project.id, at: .now)
+        var thread = Self.thread([])
+        thread.attached = try #require(AskAttachment.context([item], projects: [project]))
+        let share = AskCard(label: "A", value: 5.2, format: "percent", source: "context")
+        let count = AskCard(label: "A", value: 5.2, format: "number", source: "context")
+        #expect(AskAnswer(answer: "5.2%[1]", cards: [share]).verified(in: thread).cards.first?.format == "percent")
+        #expect(AskAnswer(answer: "5.2[1]", cards: [count]).verified(in: thread).cards.isEmpty)
+    }
+
     @Test func dayThirtyUsesOnlyEligiblePeopleAndDoesNotInventInterveningDays() throws {
         let span = try AskToolsTests.span("2026-10-12", "2026-11-22")
         let first = AskDay("2026-10-12")!, second = AskDay("2026-10-19")!

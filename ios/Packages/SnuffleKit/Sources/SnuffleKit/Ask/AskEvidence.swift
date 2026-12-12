@@ -298,7 +298,8 @@ struct AskEvidence {
                     let role = key.hasSuffix("Before") ? String(key.dropLast(6)) : key == "previous" ? "value" : key
                     guard var unit = Self.unit(role) else { continue }
                     if role == "value" {
-                        if display == "minutes" { unit = "minutes" }
+                        if let display, ["minutes", "percent", "rating", "number"].contains(display) { unit = display }
+                        if display == "amount" { unit = "number" }
                         if money != nil && source == "context" && (path.hasPrefix("attached.") || measure.flatMap(Metric.init(id:))?.isMoney == true) {
                             unit = "money"
                         }
