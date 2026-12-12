@@ -165,11 +165,20 @@ public enum AskContext {
             var fields: [String: JSONValue] = ["store": .string(platform.rawValue)]
             if let rating = listing?.rating { fields["rating"] = .number(rounded(rating)) }
             if let count = listing?.ratingCount { fields["ratings"] = .number(Double(count)) }
+            if let listing {
+                let snapshot = AskRating(listing, platform: platform, now: now)
+                if let date = listing.readAt { fields["ratingsReadAt"] = .string(date.formatted(.iso8601)) }
+                if snapshot.stale { fields["ratingsStale"] = true }
+                if let status = snapshot.splitStatus { fields["starsStatus"] = .string(status) }
+                if let stars = snapshot.stars { fields["starsOneToFive"] = .array(stars.map { .number(Double($0)) }) }
+                if let low = snapshot.low { fields["ratingsOneOrTwoStars"] = .number(Double(low)) }
+            }
             if let listing, let version = listing.version {
                 fields["version"] = .string(version)
                 if platform == .appStore, !listing.hasFreshVersion(at: now) { fields["versionStale"] = .bool(true) }
             }
             let mine = reviews.filter { $0.platform == platform }
+            fields["scope"] = "cumulative ratings include votes without text, reviews only those saved on device"
             fields["toAnswer"] = .number(Double(mine.count { cache.waitsForReply($0, at: now) }))
             let week = mine.filter { now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
             fields["reviewsLast7Days"] = .number(Double(week.count))
