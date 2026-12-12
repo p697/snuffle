@@ -214,8 +214,8 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .modifier(YieldNudgeOnScroll())
+            .modifier(OverviewPullGesture(refresh: model.pullOverview))
             .clearsTabBar()
-            .refreshable { model.pullOverview() }
         }
         .background(Palette.paper)
         .ignoresSafeArea(.container, edges: row == nil ? [] : .top)
