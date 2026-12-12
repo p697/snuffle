@@ -312,7 +312,7 @@ struct AskEvidence {
                 let display = node["unit"]?.text ?? display
                 for (key, value) in fields {
                     let next = path.isEmpty ? key : "\(path).\(key)"
-                    if key == "rows" || key == "filter" || key == "trimmedList" { continue }
+                    if key == "rows" || key == "filter" || key == "trimmedList" || (root == "attached" && key == "selected") { continue }
                     if value.fields != nil || value.items != nil {
                         if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive", "activeLast14Days"].contains(key),
                            let list = value.items, !multiple || store == source {
