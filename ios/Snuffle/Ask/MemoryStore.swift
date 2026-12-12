@@ -176,10 +176,14 @@ final class MemoryScopes {
     /// A picker only needs names. Compute the definitions once from the same revision on first use.
     /// Release the source snapshot as soon as its fixed-size digests are available.
     private var sources: [Project]
-    private(set) lazy var counting: AskCounting = {
-        defer { sources = [] }
-        return AskCounting(projects: sources)
-    }()
+    private var definitions: AskCounting?
+    var counting: AskCounting {
+        if let definitions { return definitions }
+        let result = AskCounting(projects: sources)
+        sources = []
+        definitions = result
+        return result
+    }
     private let names: [UUID: String]
     private let readable: Set<UUID>
 

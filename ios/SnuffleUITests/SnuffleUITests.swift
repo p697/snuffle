@@ -4200,7 +4200,8 @@ final class SnuffleUITests: XCTestCase {
         let send = app.buttons["askSend"]
         XCTAssertTrue(plus.waitForExistence(timeout: 5) && send.waitForExistence(timeout: 5), language)
         let bounds = plus.frame.union(send.frame)
-        for key in keys {
+        let metric = ["de": "Nutzer gesamt", "ar": "إجمالي المستخدمين"][language] ?? "累计用户"
+        for (index, key) in keys.enumerated() {
             let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
             let chip = app.descendants(matching: .any)[id].firstMatch
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
@@ -4210,6 +4211,8 @@ final class SnuffleUITests: XCTestCase {
                           "\(language) value \(value.frame) clipped in \(bounds)")
             let remove = chip.buttons.firstMatch
             XCTAssertTrue(remove.isHittable, language)
+            XCTAssertTrue(remove.label.contains(metric) && remove.label.contains(index == 0 ? "Lumen Notes" : "Pocket Ferry"),
+                          "The accessible name must include both the full project and metric: \(remove.label)")
             XCTAssertTrue(remove.frame.midX - 7 >= bounds.minX && remove.frame.midX + 7 <= bounds.maxX,
                           "\(language) remove icon \(remove.frame) clipped in \(bounds)")
         }
