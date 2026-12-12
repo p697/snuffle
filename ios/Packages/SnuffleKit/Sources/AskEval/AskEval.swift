@@ -205,14 +205,13 @@ struct Eval: Sendable {
         } catch {
             return (Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0), nil)
         }
-        let visible = Set(projects.map(\.id))
-        let relevant = notes.filter { $0.projectId.map(visible.contains) ?? true }
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
-            memory: MemoryBook.context(relevant, projects: projects, full: notes.count >= MemoryNote.limit),
+            memory: MemoryBook.context(notes, projects: projects, full: notes.count >= MemoryNote.limit),
             attached: AskAttachment.context(attached, projects: projects),
             attachedReviews: AskAttachment.reviewRefs(attached),
-            history: history, previous: previous, tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
+            history: history, previous: previous, tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans",
+            timeZone: zone.identifier, access: AskAccess(projects: projects)
         )
         let meter = Meter()
         let (read, cache, environment) = (read, cache, environment)
