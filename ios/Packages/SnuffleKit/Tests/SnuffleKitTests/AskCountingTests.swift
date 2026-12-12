@@ -164,7 +164,8 @@ struct AskCountingTests {
     func shortNaturalPreferencesWorkAcrossLanguages(_ words: String) throws {
         var book = MemoryBook(notes: [])
         let answer = AskAnswer(answer: "OK", remember: [.init(text: words, project: "all", quote: words)])
-        let changes = try #require(book.apply(answer, projects: [], scope: nil, question: words))
+        let saved = book.apply(answer, projects: [], scope: nil, question: words)
+        let changes = try #require(saved)
         #expect(changes.count == 1 && changes.first?.note.text == words)
     }
 
