@@ -1047,8 +1047,9 @@ final class AskStore {
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }
 
     private func drive(_ turnId: UUID, _ conversationId: UUID, stream: AskStream, inputs: AskInputs, checkpoint: AskThread?) async {
-        guard canSendToModel, let conversation = conversation(conversationId),
-              let index = conversation.turns.lastIndex(where: { $0.id == turnId }) else { return }
+        guard canSendToModel, let (c, index) = locate(turnId, in: conversationId),
+              all[c].demo == model.settings.demoMode else { return }
+        let conversation = all[c]
         let turn = conversation.turns[index]
         let projects = inputs.projects
         let scopeFailure = projects.isEmpty ? accessFailure(for: conversation.projectId) : nil
