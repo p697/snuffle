@@ -514,6 +514,8 @@ final class AskStore {
             turn.answer = AskAnswer(answer: "Took the 14-day bars off.")
             let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
             all.append(conversation)
+            // arrange and update look up this turn before the final fixture index is built.
+            indexTurns(conversation)
             openId = conversation.id
             if let project = model.projects.first(where: { $0.posthog != nil }) {
                 let set = #"{"trend":\#(!project.card.trend)}"#
