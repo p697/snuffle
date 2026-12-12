@@ -646,6 +646,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
     }
 
+    func testOverviewRepeatedPullsSettleWithoutAnotherSwipe() {
+        let app = launch(["-scenario", "quiet"])
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        // Refreshing can add the midnight hint to the chart, changing the card's height.
+        let top = card.frame.minY
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.08))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 45)))
+        XCTAssertEqual(app.buttons["refreshButton"].label, "刷新全部项目")
+        for round in 1...2 {
+            let end = start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.52))
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.5)
+            let done = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@", "第 \(round) 次"), object: refreshStatus(app))
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
+            // Do not touch the screen between release and checking the idle list.
+            XCTAssertEqual(app.buttons["refreshButton"].label, "刷新全部项目")
+            XCTAssertEqual(card.frame.minY, top, accuracy: 5)
+            XCTAssertFalse(app.activityIndicators.firstMatch.exists)
+        }
+        attach(app, name: "overview-pull-idle")
+    }
+
     func testOverviewPullReleasesTheListWhileReadsContinue() {
         let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let card = app.buttons["card-Lumen Notes"]
