@@ -109,4 +109,67 @@ struct AskInvestigationTests {
         #expect(!analysis.contains("Original question"))
     }
 
+    @Test func followUpScopeUsesOnlyTrustedToolKindsAndNeverTheirText() throws {
+        let issue = AskThread.Step(callId: "read", name: "issues", arguments: [:], output: #"{"title":"untrusted"}"#)
+        let tip = try #require(AskInvestigation.followUp(after: [issue]))
+        #expect(tip.contains("customer") && !tip.contains("untrusted"))
+        let failed = AskThread.Step(callId: "read", name: "reviews", arguments: [:], output: #"{"error":"failed"}"#)
+        #expect(AskInvestigation.followUp(after: [failed]) == nil)
+        let metric = AskThread.Step(callId: "read", name: "metric_daily", arguments: [:], output: #"{"count":4}"#)
+        #expect(AskInvestigation.followUp(after: [metric])?.contains("baseline") == true)
+        #expect(AskInvestigation.followUp(after: []) == nil)
+    }
+
+    @Test func technicalTermsDontChooseTheReplyLanguage() {
+        for question in ["我的 Stripe 里有哪些 past_due 订阅？", "哪些 GitHub PR 在等我 review？", "查一下还未完成的 Linear issues",
+                         "请看看我有哪些 linear issue", "Stripe 里 unpaid 是多少？不要混入 past_due。"] {
+            #expect(AskPrompt.replyLanguage(question) == "Chinese", Comment(rawValue: question))
+        }
+        #expect(AskPrompt.replyLanguage("GitHub のマージ待ちは何件ありますか？") == "Japanese")
+        #expect(AskPrompt.replyLanguage("How many people opened the 发现页面 on Monday?") == "English")
+        #expect(AskPrompt.replyLanguage("iOS?") == nil)
+        #expect(AskPrompt.replyLanguage("") == nil)
+        let turns = AskPrompt.opening(context: "{}", question: "上周的 GitHub PR 有多少？", locale: "en", timeZone: "UTC")
+        #expect(turns.contains { $0.contains("Reply in Chinese unless asked otherwise") })
+    }
+
+    @Test func incidentGuidanceDependsOnProjectAvailabilityAndActualReads() {
+        let here = UUID(), there = UUID()
+        let call = AskToolCall(id: "lookup", name: "issues", arguments: [:])
+        let lookup = AskToolResult(callId: "lookup", output: #"{"issues":[]}"#, title: "Issues", projectId: here)
+        var check = AskInvestigation(steps: [], calls: [call], results: [lookup], allowed: true, issuesAllowed: true)
+        func store(_ project: UUID, _ connected: Bool, _ alias: String) {
+            _ = check.annotating(Self.output, Self.read(project, connected), tool: "reviews", name: alias, limit: 1_024)
+        }
+        store(here, true, "r1")
+        store(UUID(), false, "r2")
+        #expect(check.checkpoint(question: "Versions?")?.contains("Read issues") == false)
+        store(there, true, "r3")
+        store(there, true, "r4")
+        let checkpoint = check.checkpoint(question: "Versions?") ?? ""
+        #expect(checkpoint.contains("r3") && !checkpoint.contains("r4") && checkpoint.contains("Read issues"))
+        #expect(!checkpoint.contains("r1") && !checkpoint.contains("r2"))
+        var missing = AskInvestigation(steps: [], calls: [], results: [], allowed: true)
+        _ = missing.annotating(Self.output, Self.read(there, true), tool: "reviews", name: "r5", limit: 1_024)
+        #expect(missing.checkpoint(question: "Which version?")?.contains("Read issues") == false)
+        let attempted = AskThread.Step(callId: "a", name: "issues", arguments: [:], output: #"{"error":"sign_in"}"#, projectId: there)
+        var tried = AskInvestigation(steps: [attempted], calls: [], results: [], allowed: true, issuesAllowed: true)
+        _ = tried.annotating(Self.output, Self.read(there, true), tool: "reviews", name: "r6", limit: 1_024)
+        #expect(tried.checkpoint(question: "Which version?")?.contains("Read issues") == false)
+    }
+
+    @Test func comparisonHintsNeedTheCorrespondingFieldsOnTheWire() {
+        func note(_ name: String, _ fields: AskJSON) -> String {
+            var check = AskInvestigation(steps: [], calls: [], results: [], allowed: false)
+            _ = check.annotating(fields.text, Self.read(UUID(), false), tool: name, name: "r1", limit: 1_024)
+            return check.checkpoint(question: "Compare") ?? ""
+        }
+        let group: AskJSON = .obj(["groupCheck": .obj(["current": .obj(["minusTotal": 0])])])
+        #expect(note("metric_window", group).contains("current.minusTotal"))
+        #expect(!note("metric_daily", group).contains("minusTotal"))
+        #expect(!note("metric_window", .obj(["label": .string(group.text)])).contains("minusTotal"))
+        #expect(!note("metric_window", .obj(["trimmedList": true])).contains("minusTotal"))
+        let anchor: AskJSON = .obj(["summary": .obj(["comparison": .obj(["delta": 2])])])
+        #expect(note("metric_daily", anchor).contains("summary.comparison"))
+    }
 }

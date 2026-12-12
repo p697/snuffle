@@ -48,17 +48,23 @@ struct AskGroup: Equatable, Sendable {
                 }
                 sdk = name
             }
+            // Inside one group the predicate is a union. A family prefix can subsume a
+            // literal in that same group. Check overlap only against earlier groups, and
+            // keep every supplied value in the input budget even when it is redundant.
+            let earlier = seen[...]
             var values: [String] = []
             for value in raw {
                 guard let text = value.text, safe(text), text != "*", !text.dropLast().contains("*"),
                       text != AskQueries.missing, text != AskQueries.other,
-                      !seen.contains(where: { prior in
+                      !earlier.contains(where: { prior in
                           (sdk == nil || prior.sdk == nil || prior.sdk == sdk)
                               && (matches(prior.value, text) || matches(text, prior.value))
                       }) else {
                     throw ToolInvalid(detail: "Group values must be disjoint. Only a trailing * denotes a prefix.")
                 }
                 seen.append((text, sdk))
+                if values.contains(where: { matches($0, text) }) { continue }
+                values.removeAll { matches(text, $0) }
                 values.append(text)
             }
             groups.append(Self(label: label, values: values, sdk: sdk))
