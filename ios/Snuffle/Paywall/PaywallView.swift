@@ -28,13 +28,15 @@ struct PaywallView: View {
     @State private var sheetWidth: CGFloat = 0
     private let focus: ProPerk?
     private let reason: PaywallReason
+    private let didUpgrade: (() -> Void)?
 
     /// Room above the panel for the cat's head once it is out; sized so the compact cat's ears sit cleanly
     /// below the last perk row on short screens such as iPhone Duo's outer display.
     private var catHeadroom: CGFloat { adaptive.isShortHeight ? 66 : 84 }
 
-    init(reason: PaywallReason) {
+    init(reason: PaywallReason, didUpgrade: (() -> Void)? = nil) {
         self.reason = reason
+        self.didUpgrade = didUpgrade
         focus = ProPerk(reason)
     }
 
@@ -408,9 +410,11 @@ struct PaywallView: View {
         defer { buying = false }
         let trial = product.id == ProStore.yearly && model.pro.availableTrialDays != nil
         do {
+            let wasPro = model.pro.isPro
             let outcome = try await model.pro.purchase(product)
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: outcome)
             guard outcome == .purchased else { return }
+            if !wasPro, model.pro.isPro, !Task.isCancelled { didUpgrade?() }
             await celebrate()
             if product.id == ProStore.lifetime, model.pro.subscriptionRenews {
                 closeAfterManage = true
@@ -442,9 +446,11 @@ struct PaywallView: View {
         restoring = true
         defer { restoring = false }
         message = nil
-        await model.pro.restore()
+        let wasPro = model.pro.isPro
+        let synced = await model.pro.restore()
         Analytics.restoreResolved(.paywall, restored: model.pro.isPro)
         if model.pro.isPro {
+            if synced, !wasPro, !Task.isCancelled { didUpgrade?() }
             model.feedback.success()
             dismiss()
         } else {

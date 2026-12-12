@@ -1672,9 +1672,12 @@ final class AppModel {
     /// with (`DashboardShelf.starters`). Dashboards gone from PostHog drop out and renamed ones take their new name once
     /// the list is read; nil while there is nothing to show yet.
     func shelf(for project: Project) -> [DashboardRef]? {
-        let list = dashboardLists[project.id]
         // As kept now: the page may hold the project from before a change.
-        let project = projects.first { $0.id == project.id } ?? project
+        currentShelf(for: projects.first { $0.id == project.id } ?? project)
+    }
+
+    private func currentShelf(for project: Project) -> [DashboardRef]? {
+        let list = dashboardLists[project.id]
         guard let saved = project.boards else {
             let following = [project.metrics.dashboard].compactMap { $0 } + project.cardCharts.map(\.dashboard)
             return list.map { DashboardShelf.starters($0, following: following) }
@@ -1762,9 +1765,6 @@ final class AppModel {
         Analytics.projectDeleted(project, projectCount: workspace.projects.count)
     }
 
-    /// Connections saved since launch, new or signed in to again: 问问's sign-in button waits for the next.
-    private(set) var signIns = 0
-
     /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
     func add(connection: Connection, credential: Credential) throws -> Connection {
@@ -1776,7 +1776,6 @@ final class AppModel {
         workspace.connections.removeAll { $0.id == connection.id }
         workspace.connections.append(connection)
         SharedContainer.workspace.save(workspace)
-        signIns += 1
         return connection
     }
 
@@ -2026,21 +2025,26 @@ extension AppModel {
         return (settings.demoMode ? demoChangeLog : changeLog).entry(id)
     }
 
-    /// The app as the table reads it (`AppActions`). `titled` names each number as the cards do, for 问问.
-    func arrangement(titled: Bool = false) -> AppState {
-        let projects = projects
+    /// Local edits and undo have the whole layout.
+    func arrangement() -> AppState {
+        AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: allToDos)
+    }
+
+    /// Build Ask's view from the same readable projects as the other tools. An incomplete
+    /// project list is never the home order, even in an all-project conversation.
+    func askArrangement(projects: [Project], scope: UUID?) -> AppState {
+        let access: AppState.Scope = scope != nil ? .project : projects.count == self.projects.count ? .all : .limited
         var shelves: [UUID: [DashboardRef]] = [:]
         var titles: [String: String] = [:]
-        if titled {
-            for project in projects {
-                shelves[project.id] = shelf(for: project)
-                for metric in Metric.library + project.card.metrics + CardLayout.perSurfaceChoices {
-                    titles[project.id.uuidString + metric.id] = metric.title(in: project)
-                }
+        for project in projects {
+            shelves[project.id] = currentShelf(for: project)
+            for metric in Metric.library + project.card.metrics + CardLayout.perSurfaceChoices {
+                titles[project.id.uuidString + metric.id] = metric.title(in: project)
             }
         }
         let named = titles
-        return AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: allToDos, shelves: shelves) { metric, project in
+        return AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: access == .all ? allToDos : [],
+                        shelves: shelves, scope: access) { metric, project in
             named[project.id.uuidString + metric.id] ?? metric.title
         }
     }
@@ -2089,7 +2093,7 @@ extension AppModel {
             let next = state.settings
             update { $0 = next }
         case .home:
-            guard reorder(state.projects.map(\.id)) else { return }
+            guard state.scope != .project, state.scope == .limited || reorder(state.projects.map(\.id)) else { return }
             setToDos(state.toDos)
             saveWorkspace()
         case .card, .project, .counting:

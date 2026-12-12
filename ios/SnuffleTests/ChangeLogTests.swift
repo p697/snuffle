@@ -63,6 +63,28 @@ final class ChangeLogTests: XCTestCase {
         XCTAssertTrue(model.changes.isEmpty, "demo mode starts again from the samples")
     }
 
+    func testLimitedAskCanHideToDosWithoutMovingTheOtherProjects() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let projects = model.projects
+        XCTAssertGreaterThan(projects.count, 1)
+        let first = try XCTUnwrap(projects.first)
+        var state = model.askArrangement(projects: [first], scope: nil)
+        XCTAssertEqual(state.scope, .limited)
+        XCTAssertEqual(state.projects.map(\.id), [first.id])
+        XCTAssertTrue(state.cells.isEmpty)
+        let call = AskToolCall(id: "hide", name: AppTools.change, arguments: ["part": "home", "set": #"{"todo_hidden":true}"#])
+        let edit = try XCTUnwrap(AppActions.run(call, state: &state, fromTask: false).edit)
+        model.apply(state, edit: edit, by: ChangeAuthor(source: .ask, id: call.id, summary: "Hide", conversationId: nil))
+        XCTAssertTrue(model.toDoLayout.hidden)
+        XCTAssertEqual(model.projects.map(\.id), projects.map(\.id))
+        XCTAssertEqual(model.undo(edit, entry: call.id), ["todo_hidden"])
+        XCTAssertFalse(model.toDoLayout.hidden)
+        XCTAssertEqual(model.projects.map(\.id), projects.map(\.id))
+    }
+
     func testAsksChangeTakesBackOnlyWhatIsStillSo() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
@@ -70,7 +92,7 @@ final class ChangeLogTests: XCTestCase {
         model.update { $0.demoMode = true }
         let project = try XCTUnwrap(model.projects.first { $0.posthog != nil })
 
-        var state = model.arrangement(titled: true)
+        var state = model.askArrangement(projects: [project], scope: project.id)
         let call = AskToolCall(id: "c1", name: AppTools.change, arguments: .object([
             "part": "card", "project": .string(AskContext.id(project)), "set": .string(#"{"trend":\#(!project.card.trend),"split":\#(!project.card.split)}"#)
         ]))
