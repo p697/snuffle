@@ -4099,9 +4099,19 @@ final class SnuffleUITests: XCTestCase {
         }
         XCTAssertEqual(keys.count, 2)
         app.buttons["askAttachDone"].tap()
+        // The plus and send controls mark the two inside edges, also with a side rail and in RTL.
+        let plus = app.buttons["askAddAttachment"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 5) && send.waitForExistence(timeout: 5), language)
+        let bounds = plus.frame.union(send.frame)
         for key in keys {
             let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
-            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 5))
+            let chip = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            let value = chip.staticTexts["askAttachmentValue"].firstMatch
+            XCTAssertTrue(value.exists && !value.label.isEmpty, language)
+            XCTAssertTrue(value.frame.minX >= bounds.minX && value.frame.maxX <= bounds.maxX,
+                          "\(language) value \(value.frame) clipped in \(bounds)")
         }
         for name in ["Lumen Notes", "Pocket Ferry"] {
             let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)
