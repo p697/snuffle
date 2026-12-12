@@ -506,7 +506,7 @@ final class AskStore {
             all.append(conversation)
             openId = conversation.id
         }
-        if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        if arguments.contains("-askImageFixture") { all.append(imageFixture(demo: model.settings.demoMode)) }
         // As a question that rearranged a card and put a button under its answer leaves it, made the same way.
         if arguments.contains("-askAppFixture") {
             var turn = AskTurn(question: "Make the card cleaner")
@@ -1848,15 +1848,22 @@ final class AskStore {
 
     // MARK: Feedback
 
-    /// Check on a tap, never during rendering. Adding a project need not block access to an earlier answer.
+    /// A tap or a cache miss may need an earlier grant after the person adds a project.
+    /// Skip the checkpoint's model items and outputs. The local question and exact stamp must still agree.
+    private nonisolated struct ThreadGrant: Codable, Sendable {
+        let question: String
+        let access: AskAccess
+    }
+
     func canReadTurn(_ turnId: UUID, in conversation: UUID? = nil) -> Bool {
         guard let (c, t) = locate(turnId, in: conversation), all[c].demo == model.settings.demoMode else { return false }
         if all[c].demo { return true }
         guard let stamp = all[c].turns[t].access else { return false }
         let current = AskAccess(projects: projects(for: all[c].projectId))
         if current.stamp == stamp { return true }
-        guard let required = thread(turnId).load()?.access else { return false }
-        return current.includes(required)
+        guard let grant = checkpoint(turnId, as: ThreadGrant.self).load(),
+              grant.question == all[c].turns[t].question, grant.access.stamp == stamp else { return false }
+        return current.includes(grant.access)
     }
 
     func canReport(_ turnId: UUID) -> Bool {
@@ -1969,6 +1976,10 @@ final class AskStore {
     /// Where a turn's thread is kept: the model's conversation, the context and every step's output. It stays on
     /// the phone, for going on after an interruption and for feedback, and goes with its conversation.
     private func thread(_ turnId: UUID) -> FileStore<AskThread> {
+        checkpoint(turnId, as: AskThread.self)
+    }
+
+    private func checkpoint<T: Codable & Sendable>(_ turnId: UUID, as _: T.Type) -> FileStore<T> {
         FileStore(directory: directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
@@ -2038,7 +2049,6 @@ final class AskStore {
         return conversation
     }
 
-    /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
     /// An answer long enough to scroll, with questions to go on with at its foot.
     private static func followUpFixture(demo: Bool) -> AskConversation {
         var turn = AskTurn(question: "用户主要来自哪里？") // l10n-ignore
@@ -2229,12 +2239,25 @@ final class AskStore {
         }
     }
 
-    private static func imageFixture(demo: Bool) -> AskConversation {
-        let urls = ["https://snuffle.ai/media/og/en.jpg", "https://snuffle.ai/media/en/overview.webp", "https://snuffle.ai/media/missing.png"]
+    /// Offline UI fixture: one wide image, one tall image and one unavailable image.
+    private func imageFixture(demo: Bool) -> AskConversation {
+        let urls = ["https://example.invalid/wide", "https://example.invalid/tall", "https://example.invalid/missing"]
         let images = urls.map { AskImage(source: .github, connectionId: nil, url: URL(string: $0)!).id }
         var turn = AskTurn(question: "圣诞装扮长什么样？") // l10n-ignore
         turn.status = .done
         turn.answer = AskAnswer(answer: "评论里有三张图，第一张是分享卡，第二张是总览。", images: images) // l10n-ignore
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sizes = [CGSize(width: 640, height: 360), CGSize(width: 360, height: 640)]
+        for (id, size) in zip(images, sizes) {
+            let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+                UIColor.systemYellow.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let mark = UIImage(systemName: "chart.bar.fill")?.withTintColor(.black, renderingMode: .alwaysOriginal)
+                mark?.draw(in: CGRect(x: size.width / 2 - 88, y: size.height / 2 - 80, width: 176, height: 160))
+            }
+            keepImage(data, at: imageFile(id, of: turn.id))
+        }
         return AskConversation(demo: demo, turns: [turn])
     }
     #endif
@@ -2247,21 +2270,54 @@ final class AskStore {
         directory.appending(path: "images").appending(path: turnId.uuidString)
     }
 
-    /// A picture an answer shows (`AskImage.id`): kept on the phone with its turn, fetched the first time with the
-    /// person's own sign-in. Nil when it cannot be read (gone, signed out, or a GitHub link that has run out).
-    func image(_ id: String, of turnId: UUID) async -> Data? {
+    private func imageFile(_ id: String, of turnId: UUID) -> URL {
         let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-        let file = imagesDirectory(turnId).appending(path: name)
+        return imagesDirectory(turnId).appending(path: name)
+    }
+
+    private func keepImage(_ data: Data, at file: URL) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// A stream can show an image before its final answer lands. Require the completed read that
+    /// supplied that image, its current project grant and the same question on both sides of the fetch.
+    private func imageOwner(_ image: AskImage, id: String, turnId: UUID) -> UUID? {
+        guard consented, !model.settings.demoMode, image.source == .github || image.source == .linear,
+              let connection = image.connectionId, let (c, t) = locate(turnId), !all[c].demo else { return nil }
+        let turn = all[c].turns[t]
+        guard turn.askedAt > revokedAt,
+              turn.isRunning || turn.answer?.images.prefix(AskFigure.Kind.image.limit).contains(id) == true,
+              let step = turn.steps.first(where: {
+                  $0.done && $0.failure == nil && $0.source == image.source && $0.items?.kind == .image
+                      && $0.items?.ids.contains(id) == true
+              }),
+              let projectId = step.projectId, all[c].projectId == nil || all[c].projectId == projectId,
+              let project = project(projectId), !model.isLocked(project),
+              project.links(image.source).contains(where: { $0.connectionId == connection }),
+              model.workspace.connections.contains(where: { $0.id == connection && $0.connector == image.source }),
+              canReadTurn(turnId, in: all[c].id) else { return nil }
+        return turn.questionId
+    }
+
+    /// Reading an existing local picture needs no connection. Only a miss can start a new request.
+    func image(_ id: String, of turnId: UUID) async -> Data? {
+        await image(id, of: turnId, fetch: model.askImage)
+    }
+
+    func image(_ id: String, of turnId: UUID, fetch: @escaping @MainActor (AskImage) async throws -> Data) async -> Data? {
+        let file = imageFile(id, of: turnId)
         if let running = imageLoads[file] { return await running.value }
         let demo = model.settings.demoMode
-        let model = model
         let load = Task { () -> Data? in
             let kept = await Task.detached { try? Data(contentsOf: file) }.value
+            guard !Task.isCancelled else { return nil }
             if let kept { return kept }
-            guard !demo, !model.settings.demoMode, !Task.isCancelled, let image = AskImage(id: id),
-                  let data = try? await model.askImage(image), !Task.isCancelled else { return nil }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            guard !demo, let image = AskImage(id: id),
+                  let question = imageOwner(image, id: id, turnId: turnId),
+                  let data = try? await fetch(image), !Task.isCancelled,
+                  imageOwner(image, id: id, turnId: turnId) == question else { return nil }
+            keepImage(data, at: file)
             return data
         }
         imageLoads[file] = load
