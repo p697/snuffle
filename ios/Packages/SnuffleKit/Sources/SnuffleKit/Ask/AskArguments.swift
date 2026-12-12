@@ -41,6 +41,8 @@ struct AskMeasure: Equatable, Sendable {
     var filters: [AskFilter] = []
     /// For `event` split by breakdown `property`: the property.
     var property: String?
+    var groups: [AskGroup] = []
+    var order: AskWindowOrder = .current
 
     init(_ metric: AskMetric, event: String? = nil, people: Bool = true, filters: [AskFilter] = [], property: String? = nil) {
         self.metric = metric
@@ -79,6 +81,38 @@ enum AskBreakdown: String, CaseIterable, Sendable {
     case country, product
     /// One of the event's own properties (`AskMeasure.property`).
     case property
+}
+
+/// The requested metric must rank the full result before the query's top-15 cut. A group's share uses the
+/// independent total, so its rank is the count rank, unlike growth or occurrences per person.
+enum AskWindowOrder: String, CaseIterable, Sendable {
+    case current, share, increase, decrease, growth, events
+    case perPerson = "events_per_person"
+
+    var sql: String {
+        let rank = switch self {
+        case .current, .share: ""
+        case .increase: "toFloat(current) - toFloat(previous) DESC, "
+        case .decrease: "toFloat(previous) - toFloat(current) DESC, "
+        case .growth: "current / nullIf(previous, 0) DESC, "
+        case .events: "current_events DESC, "
+        case .perPerson: "current_events / nullIf(current, 0) DESC, "
+        }
+        let defined = self == .growth ? "previous > 0 DESC, " : self == .perPerson ? "current > 0 DESC, " : ""
+        let unranked = self == .current ? "" : "b IN ('(none)', '(other)') ASC, "
+        return defined + unranked + rank + "current DESC, previous DESC, b"
+    }
+
+    func score(current: Double, previous: Double, events: Int) -> Double {
+        switch self {
+        case .current, .share: current
+        case .increase: current - previous
+        case .decrease: previous - current
+        case .growth: previous > 0 ? current / previous : -.infinity
+        case .events: Double(events)
+        case .perPerson: current > 0 ? Double(events) / current : -.infinity
+        }
+    }
 }
 
 enum AskWindow: String, CaseIterable, Sendable {

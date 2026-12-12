@@ -592,7 +592,8 @@ public struct LiveProvider: DataProvider {
     }
 
     /// Ask only needs aggregate splits. Skip the order listing and proceeds work of the revenue screen.
-    func salesDays(for project: Project, now: Date, breakdownOnly: Bool = false) async throws -> [RevenueDetail.Day] {
+    func salesDays(for project: Project, now: Date, comparing: (Range<Int>, Range<Int>)? = nil) async throws -> [RevenueDetail.Day] {
+        let breakdownOnly = comparing != nil
         switch project.metrics.revenue {
         case .stripe:
             return try await stripe(project).days(project: project, ending: now, count: RevenueDetail.span, orders: !breakdownOnly, byCountry: true)
@@ -606,15 +607,17 @@ public struct LiveProvider: DataProvider {
             let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
             let span = RevenueDetail.span
             return try await withPostHog(link.connectionId) { client in
-                async let days = client.query(projectId: link.projectId, PostHogQueries.salesDays(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_sales_days")
-                if breakdownOnly {
-                    let rows = try await days
+                if let comparing {
+                    let sql = PostHogQueries.salesDays(event: event, valueProperty: property, clock: clock, comparing: comparing)
+                    let rows = try await client.query(projectId: link.projectId, sql, name: "snuffle_sales_days")
                     guard rows.count < PostHogQueries.rowLimit,
-                          rows.allSatisfy({ $0.count >= 11 && $0[9].int != nil && $0[10].double?.isFinite == true }) else {
+                          rows.allSatisfy({ $0.count >= 11 && $0[9].int != nil }) else {
                         throw SourceError.invalidResponse(.posthog, "Incomplete revenue breakdown")
                     }
+                    guard rows.allSatisfy({ PostHogParsing.validAmount($0[10]) }) else { throw PostHogParsing.incompleteRevenue }
                     return PostHogParsing.salesDays(rows, orders: [], projectId: project.id, clock: clock, days: span)
                 }
+                async let days = client.query(projectId: link.projectId, PostHogQueries.salesDays(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_sales_days")
                 async let orders = client.query(projectId: link.projectId, PostHogQueries.orders(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_orders")
                 let listed = PostHogParsing.orders(try await orders, projectId: project.id)
                 return PostHogParsing.salesDays(try await days, orders: listed, projectId: project.id, clock: clock, days: span)
