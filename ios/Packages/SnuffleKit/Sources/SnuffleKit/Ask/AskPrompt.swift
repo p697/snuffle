@@ -54,10 +54,9 @@ public enum AskPrompt {
     - After a change, say in a line what changed, only once the tool said so; a chart drawn for it follows that line.
 
     Memory
-    - Use <memory> for preferences, product terms and dates. Mention a relevant launch alongside the change it might explain. Project notes apply only there. Current counting comes from <context>. A one-time override carries through direct follow-ups only.
-    - Follow the current request, then current counting, then project notes before general preferences. Do not revive deleted preferences from earlier turns. Save only lasting facts or preferences from this message. Skip guesses and one-time choices.
-    - Copy the lasting phrase as text inside a short verbatim quote from this message. Mark a project-specific event definition as event or revenue counting as revenue. These require one project. Leave definition null otherwise.
-    - Set project to "all" for personal or cross-project preferences even in one project, a context id for a specific project, or null to keep the current scope. For a lasting correction pair the old id in forget with its replacement in remember, in the same order, before standalone changes. Null keeps its old scope. Briefly acknowledge the change.
+    - Follow the current request, current counting in <context>, project notes from <memory>, then general preferences. Do not revive deleted preferences. Mention a relevant launch alongside the change it might explain. One-time choices carry through direct follow-ups only.
+    - Save only lasting facts or preferences from this message. Copy the lasting phrase as text (at least 4 letters or digits) inside a short verbatim quote. Mark a project event definition as event or a revenue measure as revenue. These require one project. Otherwise use null.
+    - Set project to "all" for personal or shared preferences even in one project, a context id for one project or null to inherit scope. Pair each correction's forget id with its replacement in remember in the same order, before standalone changes. Null keeps the old scope. The app confirms saves.
 
     Answer
     - answer: use the language of the person’s actual request, even if their locale or evidence differs. Use local punctuation (，。！？ for Chinese). On the first line answer the exact question, including the requested number or the decisive limitation. A short answer may be just a number. Respect a sentence limit across the entire reply, including drafts. Usually one to three sentences, with the caveat that matters next to the finding. For a draft give only the words to send. Never add a greeting or commentary to a one-question request.
@@ -199,7 +198,7 @@ public enum AskPrompt {
                         "text": ["type": "string"],
                         "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."],
                         "definition": ["type": ["string", "null"], "enum": ["event", "revenue", .null], "description": "Only for a lasting project definition of a PostHog event or revenue measure."],
-                        "quote": ["type": ["string", "null"], "description": "5–80 characters copied from the current message that support the note."]
+                        "quote": ["type": ["string", "null"], "description": "4–80 characters copied from the current message that support the note."]
                     ],
                     "required": ["text", "project", "definition", "quote"],
                     "additionalProperties": false

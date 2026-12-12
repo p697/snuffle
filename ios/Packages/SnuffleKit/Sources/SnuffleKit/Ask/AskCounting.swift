@@ -57,14 +57,16 @@ public struct AskCounting: Sendable {
             return String(decoding: data, as: UTF8.self)
         }
         func link(_ source: ConnectorID) -> [String]? {
-            guard let link = project.link(source), !link.resourceId.isEmpty else { return nil }
-            return [project.id.uuidString, source.rawValue, link.connectionId?.uuidString ?? "", link.resourceId]
+            guard source != .posthog || people != nil, let link = project.link(source),
+                  let connection = link.connectionId, !link.resourceId.isEmpty else { return nil }
+            return [project.id.uuidString, source.rawValue, connection.uuidString, link.resourceId]
         }
         let event = link(.posthog).map(digest)
         let revenue = project.revenueConnector.flatMap(link).map { identity in
             digest(identity + [encoded(project.metrics.revenue), project.askRevenueCurrency ?? "",
                                project.revenueConnector == .posthog ? people?.timeZone ?? "" : "UTC"])
         }
+        guard event != nil || revenue != nil else { return nil }
         var rules = [project.id.uuidString, event?.base64EncodedString() ?? "", revenue?.base64EncodedString() ?? ""]
         if let people {
             var metrics = project.metrics.inEffect

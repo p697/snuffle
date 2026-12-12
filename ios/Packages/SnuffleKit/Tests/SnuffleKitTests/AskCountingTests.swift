@@ -16,6 +16,7 @@ struct AskCountingTests {
         let other = ScheduledTaskTests.lumen
         project.payments = .init(events: [.init(event: "purchase", amount: "amount", count: 10)], checkedAt: .now)
         project.metrics.conditions = ["first", "second"]
+        project.metrics.since = Date(timeIntervalSinceReferenceDate: 815_123_456.1234567)
         project.metrics.excludedSurfaces = [.visitors]
         let before = AskCounting(projects: [project, other])
         let saved = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
@@ -130,6 +131,10 @@ struct AskCountingTests {
         #expect(euros.basis(for: .revenue, in: project.id) != revenue)
         project.links.remove(at: index)
         #expect(AskCounting(projects: [project]).basis(for: .revenue, in: project.id) == nil)
+        project.posthog = nil
+        #expect(AskCounting(projects: [project]).stamp == nil)
+        project.links.append(SourceLink(connector: .stripe, connectionId: nil, resourceId: "live:shop", name: "Unconnected"))
+        #expect(AskCounting(projects: [project]).stamp == nil)
     }
 
     @Test func unsupportedProposalsAreRejectedTogetherAndOldNotesAreStillReadable() throws {
@@ -153,6 +158,24 @@ struct AskCountingTests {
         let undone = book.undo(change)
         #expect(undone)
         #expect(book.notes == [old])
+    }
+
+    @Test(arguments: ["叫我阿宝", "以后叫我小玉", "用中文回答", "Call me Jane", "Réponds en français", "نادني بسارة"])
+    func shortNaturalPreferencesWorkAcrossLanguages(_ words: String) throws {
+        var book = MemoryBook(notes: [])
+        let answer = AskAnswer(answer: "OK", remember: [.init(text: words, project: "all", quote: words)])
+        let changes = try #require(book.apply(answer, projects: [], scope: nil, question: words))
+        #expect(changes.count == 1 && changes.first?.note.text == words)
+    }
+
+    @Test(arguments: ["好", "对", "OK", "ok!", "yes", "好的呀", "sí", "はい", "哈哈哈哈"])
+    func aShortAssentCannotSaveItselfOrAnOlderFact(_ words: String) {
+        var book = MemoryBook(notes: [])
+        for text in [words, "Use net revenue everywhere"] {
+            let answer = AskAnswer(answer: "OK", remember: [.init(text: text, project: "all", quote: words)])
+            let changes = book.apply(answer, projects: [], scope: nil, question: words)
+            #expect(changes == nil && book.notes.isEmpty)
+        }
     }
 
     @Test(arguments: [AskAPI.messages, .responses, .chat])

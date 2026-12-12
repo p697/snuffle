@@ -396,7 +396,7 @@ public struct AskNote: Codable, Hashable, Sendable {
         let anchor = normalized(quote)
         let note = normalized(text)
         let letters = anchor.filter { $0.isLetter || $0.isNumber }
-        guard letters.count >= 5, Set(letters).count >= 3, normalized(question).contains(anchor) else { return false }
+        guard letters.count >= 4, Set(letters).count >= 3, normalized(question).contains(anchor) else { return false }
         return note.filter { $0.isLetter || $0.isNumber }.count >= 4 && anchor.contains(note)
     }
 
