@@ -433,7 +433,9 @@ public struct AskNote: Codable, Hashable, Sendable {
         var remember: [AskNote] = []
         var forget: [String] = []
         for (index, item) in requested.enumerated() {
-            guard case .string(let value) = item["text"] else { return ([], []) }
+            // A single verbatim field avoids asking the model to duplicate the same phrase.
+            // A separate proposed text, if present, must still pass the same containment check.
+            guard case .string(let value) = item["text"] ?? item["quote"] else { return ([], []) }
             let text = MemoryNote.clean(value)
             let project: String?
             switch item["project"] {
@@ -447,7 +449,7 @@ public struct AskNote: Codable, Hashable, Sendable {
             guard !text.isEmpty else { return ([], []) }
             let kind: AskCounting.Kind?
             switch item["definition"] {
-            case nil, .null: kind = nil
+            case nil, .null, .string("note"): kind = nil
             case .string(let value):
                 guard let parsed = AskCounting.Kind(rawValue: value) else { return ([], []) }
                 kind = parsed
