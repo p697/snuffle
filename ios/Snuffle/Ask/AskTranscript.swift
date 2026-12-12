@@ -24,6 +24,7 @@ struct AskTranscript: View {
     @Environment(AskFlight.self) private var flight
     @Environment(\.adaptive) private var adaptive
     @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var reportOverlapsJump = false
     @State private var shownCard: ShownCard?
     @State private var geometry = Geometry()
     /// The conversation's bottom edge on screen.
@@ -152,7 +153,14 @@ struct AskTranscript: View {
             if value.container == old.container, value.inset == old.inset { endInView = !value.below }
             geometry = value
         }
-        .onScrollPhaseChange { _, value in phase = value }
+        .onScrollPhaseChange { _, value in
+            phase = value
+            if value == .interacting, let last, last.isRunning, !ask.draft(for: last).isEmpty {
+                ask.reportReading.open(last.questionId)
+            }
+        }
+        .environment(\.askComposerInset, bottomInset)
+        .onPreferenceChange(AskReportOverlap.self) { reportOverlapsJump = $0 }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) {
             jump
@@ -232,7 +240,7 @@ struct AskTranscript: View {
     /// leave it out, as it would sit over the answer they show.
     @ViewBuilder
     private var jump: some View {
-        if geometry.far, !SharedContainer.hidesDemoMarks {
+        if geometry.far, !reportOverlapsJump, !SharedContainer.hidesDemoMarks {
             Button {
                 model.feedback.tap()
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
@@ -591,6 +599,9 @@ private struct AskStatusLine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How long it has been thinking since it last had something to do: 0 just now, 1 a moment on, 2 long.
     @State private var mulled = 0
+    @State private var published: AskProgress?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(AskStore.self) private var ask
 
     private struct ContentPhase: Equatable {
         var live: Bool
@@ -608,17 +619,20 @@ private struct AskStatusLine: View {
         let hasStamps = peeking || turn.steps.contains { $0.own != true }
         let hasContent = live || summaryText != nil || hasStamps
         let phase = ContentPhase(live: live, hasSteps: hasStamps, summary: summaryText, done: turn.status == .done)
+        let thinking = live && !paused && running == nil && waiting == nil
+        let received = thinking && !voiceOver && turn.steps.count >= 2 && ask.dictation.phase == .idle ? turn.steps.last?.readAt : nil
+        let headline = live && published?.started == turn.askedAt && published?.received == received ? published?.message : nil
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
                 CatSlot(turn: turn.id, active: !peeking, sniffing: false, thinking: live && !peeking && waiting == nil,
-                        waiting: live && waiting != nil, status: live ? status : nil, searching: running?.searching == true,
+                        waiting: live && waiting != nil, status: live ? headline ?? status : nil, searching: running?.searching == true,
                         reading: !live && !peeking && turn.status == .running,
                         found: turn.steps.count(where: { $0.done && $0.failure == nil }),
                         failed: turn.steps.count(where: { $0.done && $0.failure != nil }),
                         width: live ? CatSlot.workingWidth : CatSlot.readingWidth)
                 if hasContent {
-                    statusButton(summary: summaryText, phase: phase)
+                    statusButton(summary: summaryText, phase: phase, headline: headline)
                         .transition(.opacity)
                 }
             }
@@ -633,7 +647,17 @@ private struct AskStatusLine: View {
             }
         }
         .padding(.top, -4)
-        .task(id: live && running == nil && waiting == nil ? turn.steps.count : -1) {
+        .task(id: received) {
+            guard received != nil, published?.started != turn.askedAt else { return }
+            let remaining = 5.5 + turn.askedAt.timeIntervalSinceNow
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            published = AskProgress.read(turn, now: .now)
+        }
+        .task(id: thinking ? turn.steps.count : -1) {
+            guard thinking else { return }
             mulled = 0
             do {
                 try await Task.sleep(for: .seconds(1.2))
@@ -710,7 +734,7 @@ private struct AskStatusLine: View {
         return detail
     }
 
-    private func statusButton(summary: String?, phase: ContentPhase) -> some View {
+    private func statusButton(summary: String?, phase: ContentPhase, headline: String?) -> some View {
         let peeking = peekingInBox
         let stacked = !live && !peeking
         let looking = live || peeking
@@ -730,7 +754,7 @@ private struct AskStatusLine: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .leading).combined(with: .opacity))
                 }
                 if live {
-                    AskShimmer(text: status, subtitle: runningSubtitle, paused: paused)
+                    AskShimmer(text: headline ?? status, subtitle: runningSubtitle, paused: paused)
                         .transition(reduceMotion ? .opacity : .asymmetric(
                             insertion: .opacity.combined(with: .offset(y: 4)),
                             removal: .opacity.combined(with: .offset(y: -3))
@@ -1361,6 +1385,9 @@ private struct AskAnswerView: View {
     /// even when a chart is recreated after scrolling. Never invalidate other turns.
     @State private var selections: [String: AskChartSelection] = [:]
     @State private var copied = false
+    @State private var expanded: UUID?
+    @State private var overlapsJump = false
+    @Environment(\.askComposerInset) private var composerInset
 
     /// The answer once it is done; nil while it is written.
     private var answer: AskAnswer? { turn.status == .done ? turn.answer : nil }
@@ -1371,7 +1398,9 @@ private struct AskAnswerView: View {
 
     var body: some View {
         let draft = ask.draft(for: turn)
-        let text = answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
+        let folded = answer?.summaryParagraphs != nil && expanded != turn.questionId && !ask.reportReading.contains(turn.questionId)
+        let preview = folded ? turn.reportSummary : nil
+        let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
             // Demo replies appear immediately and have no progress to show.
             if turn.byRules != true || turn.seconds != nil {
@@ -1382,7 +1411,14 @@ private struct AskAnswerView: View {
                 // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are
                 // made.
                 AskTurnActions(turn: turn, arriving: answer == nil)
-                if let answer { foot(answer) }
+                if let answer {
+                    if preview != nil {
+                        expand
+                        actions(answer)
+                    } else {
+                        foot(answer)
+                    }
+                }
             }
         }
         .onAppear { if answer == nil { update(AskParagraphs.streamed(draft)) } }
@@ -1394,6 +1430,33 @@ private struct AskAnswerView: View {
             arrivals.settle()
         }
         .sheet(item: $replying) { ReplyView(review: $0.review, draft: $0.draft) }
+    }
+
+    private var expand: some View {
+        let inset = composerInset
+        return Button {
+            guard expanded != turn.questionId else { return }
+            ask.reportReading.open(turn.questionId)
+            expanded = turn.questionId
+            Analytics.askEvidence(.expandReport)
+        } label: {
+            HStack(spacing: 7) {
+                Text("展开完整报告").fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down").imageScale(.small)
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Palette.track, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(TactilePressStyle())
+        .accessibilityIdentifier("askExpandReport")
+        .onGeometryChange(for: Bool.self) { proxy in
+            AskReportOverlap.overlaps(button: proxy.size, viewport: proxy.bounds(of: .scrollView), inset: inset)
+        } action: { overlapsJump = $0 }
+        .preference(key: AskReportOverlap.self, value: overlapsJump)
     }
 
     private func update(_ text: String) {

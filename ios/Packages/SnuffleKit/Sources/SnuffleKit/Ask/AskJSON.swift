@@ -110,6 +110,8 @@ indirect enum AskJSON: Equatable, Sendable {
         func render(_ count: Int) -> String {
             var copy = fields
             copy[index].value = .array(Array(items.prefix(count)))
+            // A sum over a ranked table must not survive a second cut to that table in transit.
+            if fields[index].key == "rows" { copy.removeAll { $0.key == "groupCheck" } }
             copy.append(Field(key: "trimmedList", value: .obj(["field": .string(fields[index].key),
                                                              "shown": .int(count), "beforeTrimming": .int(items.count)])))
             return AskJSON.object(copy).text

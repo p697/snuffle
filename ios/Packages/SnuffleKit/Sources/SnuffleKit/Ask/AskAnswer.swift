@@ -497,7 +497,11 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var previousPeriod: Period?
 
     public var comparisonLabel: String? {
-        previousCallId != callId ? previousPeriod?.label ?? previousLabel : previousLabel
+        // An anchored daily comparison skips the change date within one read.
+        if previousCallId != callId || previousField?.hasPrefix("summary.comparison.") == true {
+            return previousPeriod?.label ?? previousLabel
+        }
+        return previousLabel
     }
 
     public struct Period: Codable, Hashable, Sendable {

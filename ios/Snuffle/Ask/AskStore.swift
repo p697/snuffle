@@ -359,6 +359,8 @@ final class AskStore {
     @ObservationIgnored private let store: FileStore<[AskConversation]>
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: AskStream] = [:]
+    /// A fold or rotation can rebuild the transcript while someone is reading.
+    @ObservationIgnored var reportReading = AskReportReading()
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
     @ObservationIgnored private var approvals: [String: (continuation: CheckedContinuation<Bool?, Never>, timeout: Task<Void, Never>)] = [:]
     @ObservationIgnored private var cancelledApprovals: Set<String> = []
@@ -2167,7 +2169,10 @@ final class AskStore {
                 guard !Task.isCancelled else { return }
                 self?.update(turn.id) { turn in
                     // The one before comes back once this has started.
-                    if let last = turn.steps.indices.last { turn.steps[last].done = true }
+                    if let last = turn.steps.indices.last {
+                        turn.steps[last].done = true
+                        turn.steps[last].readAt = turn.steps[last].readAt ?? .now
+                    }
                     var step = step
                     step.done = false
                     turn.steps.append(step)
@@ -2175,7 +2180,12 @@ final class AskStore {
                 try? await Task.sleep(for: .seconds(1.6))
             }
             guard !Task.isCancelled else { return }
-            self?.update(turn.id) { turn in for index in turn.steps.indices { turn.steps[index].done = true } }
+            self?.update(turn.id) { turn in
+                for index in turn.steps.indices {
+                    turn.steps[index].done = true
+                    turn.steps[index].readAt = turn.steps[index].readAt ?? .now
+                }
+            }
             try? await Task.sleep(for: .seconds(2))
             var at = first.draft.startIndex
             while at < first.draft.endIndex {
