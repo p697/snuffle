@@ -376,6 +376,17 @@ final class AskStore {
             consented = true
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         }
+        if arguments.contains("-askInlineNumberFixture") {
+            let title = String(localized: "新增")
+            var card = AskCard(label: title, value: 1_248, source: "posthog", callId: "inline")
+            card.field = "total.current"
+            let answer = AskAnswer(answer: "\(card.text(card.value))[1] · \(title)", cards: [card])
+            var turn = AskTurn(question: title, status: .done, answer: answer)
+            turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true)]
+            let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
         if arguments.contains("-askEvidenceFixture") {
             all.append(Self.evidenceFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID()))
         }

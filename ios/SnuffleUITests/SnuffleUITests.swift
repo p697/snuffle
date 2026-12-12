@@ -3177,6 +3177,18 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskInlineNumberOpensEvidence() {
+        let app = launch(["-askConsented", "-tab", "ask", "-askInlineNumberFixture"])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["askCard-1"].exists)
+        attach(app, name: "ask-inline-number")
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).tap()
+        XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["PostHog"].firstMatch.exists)
+        attach(app, name: "ask-inline-evidence")
+    }
+
     func testAskReusedChartAndComparisonSources() { checkAskEvidence(language: "zh-Hans") }
     func testAskEvidenceGermanLayout() { checkAskEvidence(language: "de") }
     func testAskEvidenceArabicLayout() { checkAskEvidence(language: "ar") }
