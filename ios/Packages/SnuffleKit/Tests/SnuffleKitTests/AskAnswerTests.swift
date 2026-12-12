@@ -343,12 +343,35 @@ struct AskAnswerTests {
         #expect(numbers.count == 1)
         #expect(numbers.first?["value"]?.double == 58)
         #expect(numbers.first?["previous"]?.double == 94)
-        #expect(described["activeLast14Days"]?.items?.count == 3)
+        #expect(described["dailyActive"]?["complete"]?["values"] == [1, 2])
+        #expect(described["dailyActive"]?["partial"]?["value"] == 3)
         #expect(described["failing"]?.items?.first?["signIn"] == .bool(FailureKind.unauthorized.needsSignIn))
         let store = described["stores"]?.items?.first
         #expect(store?["lowReviewsLast7Days"]?.double == 1)
         // Sorted keys: the same refresh gives the same text, which the server can cache.
         #expect(json == AskContext.make(projects: [project], cache: cache, now: now))
+    }
+
+    @Test func activityContextKeepsTheIncompleteRefreshDayOutOfFullDays() throws {
+        var project = Project(name: "Test", tint: .ink)
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Test", timeZone: "America/New_York")
+        let start = try #require(ISO8601DateFormatter().date(from: "2026-03-09T04:00:00Z"))
+        let refreshed = start.addingTimeInterval(3_000)
+        let now = start.addingTimeInterval(172_800)
+        func context(_ series: [Int]) -> JSONValue {
+            let snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: refreshed, dayStart: start, dailyActive: series,
+                                           platforms: [.init(name: "ios", count: 2_001)])
+            return AskContext.describe(project, cache: RefreshCache(snapshots: [project.id: snapshot]), now: now) { _, _ in "Test" }
+        }
+        let fields = context(Array(0...26))
+        let whole = try #require(fields["dailyActive"]?["complete"])
+        #expect(whole["from"] == "2026-02-24" && whole["to"] == "2026-03-08")
+        #expect(whole["values"]?.items?.compactMap(\.int) == Array(13...25))
+        #expect(fields["dailyActive"]?["partial"] == ["day": "2026-03-09", "value": 26])
+        #expect(fields["lifetimeUsersByPlatform"]?["ios"] == 2_001)
+        #expect(fields["activeLast14Days"] == nil && fields["totalUsersByPlatform"] == nil)
+        #expect(context([1])["dailyActive"]?["complete"] == nil)
+        #expect(context([])["dailyActive"] == nil)
     }
 
     @Test func aSurfacesNumberCarriesTheCardsNameAndItsSurfaceCanBeAskedAbout() throws {

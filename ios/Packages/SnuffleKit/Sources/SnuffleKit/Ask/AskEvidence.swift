@@ -324,7 +324,7 @@ struct AskEvidence {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" || (root == "attached" && key == "selected") { continue }
                     if value.fields != nil || value.items != nil {
-                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive", "activeLast14Days"].contains(key),
+                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive"].contains(key),
                            let list = value.items, !multiple || store == source {
                             for (index, item) in list.enumerated() {
                                 let unit = key == "stepPercent" ? "percent" : "count"
