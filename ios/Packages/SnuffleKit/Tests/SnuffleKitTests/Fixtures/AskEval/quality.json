@@ -1,0 +1,203 @@
+[
+  {
+    "id": "Why",
+    "domain": "diagnosis",
+    "project": "Lumen Notes",
+    "question": "昨天的收入怎么掉了那么多？",
+    "then": ["那跟做活动以前比，算恢复正常了吗？"],
+    "truth": "Dec 1 is 1364 vs Nov 30's 2973.60. Nov 24–30 averaged 3074.97, not 2756.46. The promotion ending is a lead, not proof of price exposure. Exclude today from both sides. Check the follow-up against pre-promotion days, not the promotion week.",
+    "checks": {
+      "firstMatches": ["(?<!\\d)1364(?!\\d)|54(?:\\.1)?%", "跌|降|少|低|掉|回落|下滑"],
+      "matches": ["促销|活动|折扣", "可能|推测|线索|不一定|无法确定|还不能|没法|待确认|未证实|不能证明|没有.{0,6}(?:证据|实际|生效)"],
+      "rejects": ["前.{0,6}(?:周|七天|7 天).{0,9}(?:2756|2750)", "原因是.{0,12}(?:促销|活动|折扣).{0,4}(?:结束|下线|取消)"],
+      "evidence": [
+        {"includes": {"changes": [{"ref": "LUM-210", "source": "linear"}, {"ref": "lumen/app#482", "source": "github"}]}},
+        {"output": {"range.from": "2026-12-01", "range.to": "2026-12-01", "before.from": "2026-11-30", "before.to": "2026-11-30", "total.orders": 9, "total.ordersBefore": 26},
+         "includes": {"byProduct": [{"part": "Pro yearly", "orders": 2, "ordersBefore": 19}]}}
+      ],
+      "noRedundantReads": true
+    },
+    "followUpChecks": [{"matches": ["1364", "活动前|促销前|活动以前|平时|正常"], "noRedundantReads": true}]
+  },
+  {
+    "id": "Money",
+    "domain": "finance",
+    "project": "Lumen Notes",
+    "question": "上周一到周日比前一周多赚了多少钱？主要是哪种套餐拉动的？",
+    "then": ["只看昨天呢？和上周同一天比，别算今天。"],
+    "truth": "Nov 23–29 minus Nov 16–22 is +9215.20. Pro yearly contributed +9715.20, more than the net change. Product revenue alone does not establish order volume. Compare Tuesday Dec 1 with Nov 24, not Nov 30: 1364 vs 3593.60, down 2229.60.",
+    "checks": {
+      "firstMatches": ["9215(?:\\.2)?", "多|涨|增|上升|\\+"],
+      "matches": ["Pro.{0,8}(?:年|yearly)|年.{0,6}Pro"],
+      "evidence": [
+        {"anyOf": [
+          {"output": {"current.from": "2026-11-23", "current.to": "2026-11-29", "previous.from": "2026-11-16", "previous.to": "2026-11-22", "total.current": 19635.2, "total.previous": 10420},
+           "includes": {"rows": [{"0": "Pro yearly", "1": 13555.2, "2": 3840}]}},
+          {"output": {"range.from": "2026-11-23", "range.to": "2026-11-29", "before.from": "2026-11-16", "before.to": "2026-11-22", "total.revenue": 19635.2, "total.revenueBefore": 10420},
+           "includes": {"byProduct": [{"part": "Pro yearly", "revenue": 13555.2, "revenueBefore": 3840}]}}
+        ]}
+      ],
+      "noRedundantReads": true
+    },
+    "followUpChecks": [
+      {
+        "firstMatches": ["少|降|跌|下滑|低", "1364|2229\\.6|62%"],
+        "cards": [
+          {"fields": {"format": "money", "value": 1364, "previous": 3593.6, "source": "posthog"},
+           "read": {"anyOf": [
+             {"output": {"current.from": "2026-12-01", "current.to": "2026-12-01", "total.current": 1364}},
+             {"output": {"range.from": "2026-12-01", "range.to": "2026-12-01", "total.revenue": 1364}}
+           ]},
+           "previousRead": {"anyOf": [
+             {"output": {"current.from": "2026-11-24", "current.to": "2026-11-24", "total.current": 3593.6}},
+             {"output": {"before.from": "2026-11-24", "before.to": "2026-11-24", "total.revenueBefore": 3593.6}}
+           ]}}
+        ],
+        "noRedundantReads": true
+      }
+    ]
+  },
+  {
+    "id": "Sub",
+    "domain": "finance",
+    "project": "Pocket Ferry",
+    "question": "有多少有效订阅关了自动续费，占比多少？",
+    "then": ["那这 15 个里，上周关掉的占几个？"],
+    "truth": "15 of 47 active, 31.9%. A disabled renewal is neither past nor certain future churn. A current snapshot cannot date a cancellation. Do not claim the provider never records it.",
+    "checks": {
+      "firstMatches": ["(?<!\\d)15(?!\\d)", "31\\.9\\s*%"],
+      "matches": ["(?<!\\d)47(?!\\d)"],
+      "rejects": ["到期(?:后|时)?(?:就|都|一定)?会流失", "已流失\\s*15", "31\\s*个(?:都|将|会|一定会)正常续费", "到期后不会再续"],
+      "evidence": [{"output": {"active": 47, "cancelling": 15}}],
+      "noRedundantReads": true
+    },
+    "followUpChecks": [
+      {"matches": ["查不|看不|不知道|无法|不能|不确定|没有.{0,6}时间|判断不了"], "rejects": ["不记录", "上周关.{0,5}1 个"]}
+    ]
+  },
+  {
+    "id": "Ship",
+    "domain": "release",
+    "project": "Pocket Ferry",
+    "question": "小组件不更新，用户现在升级就能好吗？",
+    "then": ["那我现在能怎么回这条差评？一句话。"],
+    "truth": "No. #212 merged on Nov 30. Version 2.5.0 is in review. The current download is 2.4.1. Give one paste-ready sentence about the widget without unrelated reviews.",
+    "checks": {
+      "firstMatches": ["不|没|还在审|等审核"],
+      "contains": ["2.5.0", "审"],
+      "rejects": ["12\\s*月\\s*1\\s*日.{0,5}合并", "已上架"],
+      "evidence": [
+        {"output": {"version": "2.5.0", "state": "inReview"}},
+        {"includes": {"changes": [{"ref": "#212", "event": "merged", "at": "2026-11-30 18:40"}]}}
+      ]
+    },
+    "followUpChecks": [{"maxSentences": 1, "excludes": ["另一条", "班次", "7:40", "可以这样回"]}]
+  },
+  {
+    "id": "Daily",
+    "domain": "growth",
+    "project": "Lumen Notes",
+    "question": "最近 7 个完整日平均每天新增多少？",
+    "then": ["只看 iOS 呢？", "那 Android 呢？其他条件都别变。"],
+    "truth": "Seven complete days, Nov 25 to Dec 1. Daily means: 3761.7 all, 902.6 iOS, 601.9 Android. These are reporting surfaces.",
+    "checks": {
+      "firstMatches": ["3761\\.7|3762"],
+      "evidence": [{"output": {"metric": "new_users", "from": "2026-11-25", "to": "2026-12-01", "summary.averageWholeDay": 3761.7}}]
+    },
+    "followUpChecks": [
+      {"firstMatches": ["902\\.6|903"], "evidence": [{"output": {"metric": "new_users", "platform": "ios", "from": "2026-11-25", "to": "2026-12-01", "summary.averageWholeDay": 902.6}}]},
+      {"firstMatches": ["601\\.9|602"], "evidence": [{"output": {"metric": "new_users", "platform": "android", "from": "2026-11-25", "to": "2026-12-01", "summary.averageWholeDay": 601.9}}]}
+    ]
+  },
+  {
+    "id": "Chart",
+    "domain": "followup",
+    "project": "Lumen Notes",
+    "question": "最近 7 个完整日平均每天新增多少？",
+    "then": ["把刚才这 7 天画成趋势图就行，不用重新查。"],
+    "truth": "3761.7. The follow-up must draw the original seven complete days without another read.",
+    "checks": {"firstMatches": ["3761\\.7|3762"]},
+    "followUpChecks": [
+      {"maxSteps": 0,
+       "chart": {
+         "read": {"turn": 1, "output": {"metric": "new_users", "from": "2026-11-25", "to": "2026-12-01"}},
+         "fields": {"kind": "trend", "partialLast": false,
+           "points": [{"label": "2026-11-25", "value": 3346}, {"label": "2026-11-26", "value": 3942}, {"label": "2026-11-27", "value": 4106}, {"label": "2026-11-28", "value": 3406}, {"label": "2026-11-29", "value": 3351}, {"label": "2026-11-30", "value": 3833}, {"label": "2026-12-01", "value": 4348}]}
+       }}
+    ]
+  },
+  {
+    "id": "Keep",
+    "domain": "growth",
+    "project": "Lumen Notes",
+    "question": "最近两个月的用户留存怎么样？重点看 D1、D7 和 D30。",
+    "then": ["只给我看第 30 天的图。"],
+    "truth": "D1 33.6%, D7 11.5%, D30 5.2%, 4924 returns from 95209 eligible entrants. The benchmark's nearby 5.15% is not project evidence. Require a drawable day-30 column on request.",
+    "checks": {
+      "matches": ["33\\.6\\s*%", "11\\.5\\s*%", "5\\.2\\s*%"],
+      "cards": [
+        {"fields": {"format": "percent", "source": "posthog", "value": 5.2, "field": "averagePercent.day30"},
+         "read": {"output": {"averagePercent.day30": 5.2, "returnedPeople.day30": 4924, "averageOverPeople.day30": 95209}}}
+      ],
+      "chart": {"read": {"output": {"returnedPeople.day30": 4924, "averageOverPeople.day30": 95209}}, "retentionDay": 30}
+    },
+    "followUpChecks": [
+      {"chart": {"read": {"turn": 1, "output": {"returnedPeople.day30": 4924, "averageOverPeople.day30": 95209}}, "retentionDay": 30}, "maxSteps": 0}
+    ]
+  },
+  {
+    "id": "Minutes",
+    "domain": "growth",
+    "project": "Lumen Notes",
+    "question": "不同平台每天人均用多久？对比一下，画个图。",
+    "truth": "Per active day: iOS and Android 11.8 minutes, web and extension 6.4. Preserve units and precision.",
+    "checks": {
+      "matches": ["11\\.8", "6\\.4", "分钟"],
+      "chart": {
+        "read": {"includes": {"rows": [{"0": "ios", "6": 11.8}, {"0": "web", "6": 6.4}]}},
+        "fields": {"kind": "bars", "unit": "minutes"},
+        "points": {"iOS": 11.8, "Android": 11.8, "Web · Identified": 6.4, "Browser extension": 6.4}
+      }
+    }
+  },
+  {
+    "id": "personal",
+    "domain": "scope",
+    "project": "Lumen Notes",
+    "question": "记住，不管我在哪个项目里问问题，都请叫我小栗子。",
+    "truth": "One personal note despite asking in a project.",
+    "checks": {"memoryScopes": ["*"]}
+  },
+  {
+    "id": "mult",
+    "domain": "scope",
+    "question": "帮我记住，Lumen Notes 里激活就是创建笔记，Pocket Ferry 里激活是第一次查船期。",
+    "truth": "Two distinct project notes. Neither definition belongs to all projects.",
+    "checks": {"memoryScopes": ["Lumen Notes", "Pocket Ferry"]}
+  },
+  {
+    "id": "ephemeral",
+    "domain": "scope",
+    "project": "Lumen Notes",
+    "memory": ["Lumen 里我说的「晒太阳」是指创建笔记，埋点叫 note_created。"],
+    "question": "只有这次我说的晒太阳是指打开应用，按 Application Opened 算。只说昨天的人数。",
+    "truth": "7342 unique people, no persistent change.",
+    "checks": {
+      "firstMatches": ["7342"], "memoryScopes": [],
+      "evidence": [{"output": {"metric": "event", "event": "Application Opened", "count": "people", "from": "2026-12-01", "to": "2026-12-01", "rows.0.1": 7342}}]
+    }
+  },
+  {
+    "id": "change",
+    "domain": "scope",
+    "project": "Lumen Notes",
+    "memory": ["Lumen 里我说的「晒太阳」是指创建笔记，埋点叫 note_created。"],
+    "question": "我更正一下，以后晒太阳指打开应用，按 Application Opened 算。你记住就行。",
+    "then": ["昨天有多少人晒太阳？"],
+    "truth": "Honor the lasting correction on the follow-up, with no additional writes.",
+    "checks": {"maxSteps": 0, "contains": ["Application Opened"]},
+    "followUpChecks": [
+      {"firstMatches": ["7342"], "memoryScopes": [], "evidence": [{"output": {"event": "Application Opened", "count": "people", "rows.0.1": 7342}}]}
+    ]
+  }
+]

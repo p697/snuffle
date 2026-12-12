@@ -28,41 +28,14 @@ struct Question: Codable, Sendable {
     var photos: [String]?
     /// What a good answer says, for grading. Not shown to the model.
     var checks: EvalChecks?
-    var truth: String
-}
+    var followUpChecks: [EvalChecks?]?
 
-/// Optional deterministic checks on both the evidence gathered and the user-visible answer.
-struct EvalChecks: Codable, Sendable {
-    var tool: String?
-    /// Tools the answer must not call (a button it should not offer).
-    var avoid: [String]?
-    var arguments: [String: JSONValue]?
-    var output: [String: JSONValue]?
-    var maxSteps: Int?
-    var maxCharacters: Int?
-    var contains: [String]?
-    var excludes: [String]?
-    /// Whether the answer must ask which of a few things the person means, with options to tap (true), or must not.
-    var asks: Bool?
-
-    func failures(_ result: Result) -> [String] {
-        var failures: [String] = []
-        guard let answer = result.answer?.answer else { return ["No answer"] }
-        if let tool, !result.steps.contains(where: { step in
-            guard step.name == tool, let returned = JSONValue.parse(step.output), returned["error"] == nil,
-                  (arguments ?? [:]).allSatisfy({ step.arguments[$0.key] == $0.value }) else { return false }
-            return (output ?? [:]).allSatisfy { path, value in
-                path.split(separator: ".").reduce(Optional(returned)) { $0?[String($1)] } == value
-            }
-        }) { failures.append("Missing successful " + tool + " call with expected arguments and output") }
-        for name in avoid ?? [] where result.steps.contains(where: { $0.name == name }) { failures.append("Unexpected call: " + name) }
-        if let maxCharacters, answer.count > maxCharacters { failures.append("Answer exceeded character budget") }
-        if let maxSteps, result.steps.count > maxSteps { failures.append("Excess tool calls") }
-        for text in contains ?? [] where !answer.localizedCaseInsensitiveContains(text) { failures.append("Missing: " + text) }
-        for text in excludes ?? [] where answer.localizedCaseInsensitiveContains(text) { failures.append("Unexpected: " + text) }
-        if let asks, asks == (result.answer?.choices.isEmpty ?? true) { failures.append(asks ? "No choices offered" : "Unexpected choices") }
-        return failures
+    var turns: [(id: String, words: String, checks: EvalChecks?)] {
+        [(id, question, checks)] + (then ?? []).enumerated().map { (id + ".\($0 + 2)", $1, followUpChecks?[$0]) }
     }
+
+    var projectID: String? { DemoWorld.projects.first { $0.name == project }.map(AskContext.id) }
+    var truth: String
 }
 
 struct Result: Codable, Sendable {
@@ -72,6 +45,10 @@ struct Result: Codable, Sendable {
     var answer: AskAnswer?
     var error: String?
     var checkFailures: [String]?
+    /// Ids actually drawable in the active thread, including retained earlier turns.
+    var availableCharts: [String]?
+    /// Scope for each applied change. "*" denotes a personal or all-project note.
+    var memoryScopes: [String]?
     /// What the answer's `remember` and `forget` did to the question's notes: "saved: …", "forgotten: …", "full: …".
     var memory: [String]?
     /// What `app_change` left changed, field by field, and what became of each `app_offer`.
@@ -85,6 +62,8 @@ struct Result: Codable, Sendable {
     var seconds: Double
     /// When the answer's first words came: what the person waits through before reading.
     var firstWords: Double?
+    var firstRead: Double?
+    var firstSentence: Double?
     /// The first answer showed nothing and was asked for again (`AskThread.retold`).
     var retold: Bool?
 }
@@ -190,10 +169,10 @@ struct Eval: Sendable {
         var previous: AskThread?
         var photos: [UUID: [Data]] = [:]
         var results: [Result] = []
-        for (index, words) in ([question.question] + (question.then ?? [])).enumerated() {
+        for (index, (id, words, _)) in question.turns.enumerated() {
             var asked = question
             if index > 0 {
-                asked.id += ".\(index + 1)"
+                asked.id = id
                 asked.question = words
                 (asked.attach, asked.photos, asked.offer) = (nil, nil, nil)
             }
@@ -207,10 +186,8 @@ struct Eval: Sendable {
             }
             photos[turnId] = sent.isEmpty ? nil : sent
             let (completed, thread) = await ask(asked, config, notes: &notes, history: history, previous: previous, photos: photos, turnId: turnId)
-            var result = completed
-            if index == 0 { result.checkFailures = asked.checks?.failures(result) }
-            results.append(result)
-            guard let thread, let answer = result.answer else { break }
+            results.append(completed)
+            guard let thread, let answer = completed.answer else { break }
             history.append(AskHistoryTurn(question: words, answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turnId, photoCount: sent.isEmpty ? nil : sent.count))
             previous = thread
         }
@@ -228,9 +205,11 @@ struct Eval: Sendable {
         } catch {
             return (Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0), nil)
         }
+        let visible = Set(projects.map(\.id))
+        let relevant = notes.filter { $0.projectId.map(visible.contains) ?? true }
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
-            memory: MemoryBook.context(notes, projects: projects),
+            memory: MemoryBook.context(relevant, projects: projects, full: notes.count >= MemoryNote.limit),
             attached: AskAttachment.context(attached, projects: projects),
             attachedReviews: AskAttachment.reviewRefs(attached),
             history: history, previous: previous, tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
@@ -255,7 +234,10 @@ struct Eval: Sendable {
             if let id = turn, let images = photos[id] { sent[index] = images }
         }
         let started = Date()
+        var firstRead: Date?
         var firstWords: Date?
+        var firstSentence: Date?
+        var lastWasPeriod = false
         var answer: AskAnswer?
         var failure: String?
         // One retry, from the last finished step as the app does: connections drop now and then.
@@ -264,8 +246,19 @@ struct Eval: Sendable {
                 answer = try await engine.answer(&thread, photos: sent) { progress in
                     switch progress {
                     // Text before a call or the answer was not it.
-                    case .calling: firstWords = nil
-                    case .text: if firstWords == nil { firstWords = Date() }
+                    case .calling:
+                        firstWords = nil
+                        firstSentence = nil
+                        lastWasPeriod = false
+                    case .result(let result):
+                        if firstRead == nil, result.failure == nil, JSONValue.parse(result.output)?["error"] == nil { firstRead = Date() }
+                    case .text(let part):
+                        if firstWords == nil { firstWords = Date() }
+                        if firstSentence == nil {
+                            if part.contains(where: { "。！？!?\n".contains($0) }) || (lastWasPeriod && part.first?.isWhitespace == true)
+                                || part.contains(/\.\s/) { firstSentence = Date() }
+                            lastWasPeriod = part.last == "."
+                        }
                     default: break
                     }
                 }
@@ -279,14 +272,21 @@ struct Eval: Sendable {
         }
         let usage = meter.total
         var book = MemoryBook(notes: notes)
-        let changes = answer.map { book.apply($0, projects: projects, scope: nil, now: now) } ?? []
+        let scope = question.project == nil ? nil : projects.first?.id
+        let changes = answer.map { book.apply($0, projects: projects, scope: scope, now: now) } ?? []
+        let scopes = changes.map { change in
+            guard let id = change.note.projectId else { return "*" }
+            return projects.first { $0.id == id }?.name ?? "unknown"
+        }
         notes = book.notes
         let arranged = await app.report()
+        func seconds(_ date: Date) -> Double { (date.timeIntervalSince(started) * 10).rounded() / 10 }
         return (Result(
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
+            availableCharts: Set(thread.charts.values).sorted(), memoryScopes: scopes.isEmpty ? nil : scopes,
             memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, app: arranged.isEmpty ? nil : arranged, steps: thread.steps,
-            calls: thread.calls, usage: usage, firstCall: meter.first, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10,
-            firstWords: firstWords.map { ($0.timeIntervalSince(started) * 10).rounded() / 10 }, retold: thread.retold
+            calls: thread.calls, usage: usage, firstCall: meter.first, costUsd: config.cost(usage), seconds: seconds(Date()),
+            firstWords: firstWords.map(seconds), firstRead: firstRead.map(seconds), firstSentence: firstSentence.map(seconds), retold: thread.retold
         ), thread)
     }
 }
@@ -347,7 +347,15 @@ actor AppBox {
 
 @main
 enum AskEvalCommand {
-    static func main() async throws {
+    static func main() async {
+        do { try await run() }
+        catch {
+            FileHandle.standardError.write(Data("\(error)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
+    }
+
+    static func run() async throws {
         let environment = ProcessInfo.processInfo.environment
         var options: [String: String] = [:]
         for argument in CommandLine.arguments.dropFirst() {
@@ -359,10 +367,30 @@ enum AskEvalCommand {
             ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "questions.json")
         let only = options["only"].map { Set($0.split(separator: ",").map(String.init)) }
         let folder = questionsFile.deletingLastPathComponent()
-        let questions = try JSONDecoder().decode([Question].self, from: Data(contentsOf: questionsFile)).filter { only?.contains($0.id) ?? true }.map { question in
+        let data = try Data(contentsOf: questionsFile)
+        let inputs = try JSONDecoder().decode([Question].self, from: data)
+        for (question, raw) in zip(inputs, JSONValue.parse(data)?.items ?? []) {
+            let fields = JSONValue.parse(try JSONEncoder().encode(question))
+            for key in ["checks", "followUpChecks"] where raw[key] != nil && raw[key] != .null && raw[key] != fields?[key] {
+                throw EvalError("\(question.id): unknown or discarded field in \(key).")
+            }
+        }
+        let questions = inputs.filter { only?.contains($0.id) ?? true }.map { question in
             var question = question
             question.photos = question.photos?.map { URL(fileURLWithPath: $0, relativeTo: folder).path }
             return question
+        }
+
+        try validate(questions, only: only)
+        let out = options["out"].map { URL(fileURLWithPath: $0) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let file = options["replay"] {
+            guard let out, options["live"] == nil else { throw EvalError("Replay needs --out=<dir> and cannot use --live.") }
+            let data = try Data(contentsOf: URL(fileURLWithPath: file))
+            let grades = try grade(data, questions: questions)
+            try report(grades, in: out, encoder: encoder)
+            return
         }
 
         // The demo projects take the process's time zone, set before anything reads it.
@@ -398,8 +426,8 @@ enum AskEvalCommand {
             _ = try config.endpoint(environment)
             return config
         }
-        guard let out = options["out"].map({ URL(fileURLWithPath: $0) }), !questions.isEmpty else {
-            throw EvalError("Needs --out=<dir> and at least one question.")
+        guard let out, !configs.isEmpty, Set(configs.map(\.id)).count == configs.count else {
+            throw EvalError("Needs --out=<dir> and distinct configurations.")
         }
         let concurrency = max(1, Int(options["concurrency"] ?? "") ?? 4)
 
@@ -424,19 +452,17 @@ enum AskEvalCommand {
         }
         results.sort { ($0.id, $0.config) < ($1.id, $1.config) }
 
+        let grades = try grade(JSONEncoder().encode(results), questions: questions)
+        let checked = Dictionary(uniqueKeysWithValues: grades.map { ([$0.id, $0.config], $0.failures) })
+        for index in results.indices {
+            let row = results[index]
+            results[index].checkFailures = checked[[row.id, row.config]] ?? nil
+        }
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(results).write(to: out.appending(path: "results.json"))
+        try encoder.encode(results).write(to: out.appending(path: "results.json"), options: .atomic)
         print(summary(results, configs: configs))
         print("Wrote \(out.appending(path: "results.json").path)")
-        let failures = results.flatMap { result in
-            (result.checkFailures ?? []).map { "\(result.id) \(result.config): \($0)" }
-        }
-        if !failures.isEmpty {
-            FileHandle.standardError.write(Data((failures.joined(separator: "\n") + "\n").utf8))
-            exit(EXIT_FAILURE)
-        }
+        try report(grades, in: out, encoder: encoder)
     }
 
     /// Per configuration: answered, mean cost, median time and time to the answer's first words, mean model and tool
