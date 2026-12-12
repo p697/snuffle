@@ -388,7 +388,8 @@ extension LiveProvider {
         }
         do {
             let days = try await salesDays(for: project, now: now, comparing: (window.range, window.before))
-            return AskSales.run(days, project: project, window: window, split: input.split)
+            // The scoped PostHog query covers exactly two windows. Its other slots are placeholders.
+            return AskSales.run(days, project: project, window: window, split: input.split, coversHistory: source != .posthog)
         } catch {
             return AskRun.failed(source, error)
         }

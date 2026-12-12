@@ -330,7 +330,7 @@ struct AskAttachmentPreview: View {
     }
 
     var body: some View {
-        if let chart = attachment.chart {
+        if let chart = attachment.selectedChart {
             let grouped = chosenSeries
             if let grouped {
                 Text(verbatim: grouped).font(.subheadline.weight(.semibold))

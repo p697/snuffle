@@ -258,8 +258,15 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
                 add("query", PostHogQuery.text(tile.query, limit: 4_000))
                 add("shown", chart?.result.map { $0.summary(kind: tile.kind) })
             } else {
-                add("ran", query.map { .string(String($0.prefix(2_000))) })
-                add("shown", chart.map(Self.shown))
+                if let comparison = selectedRevenue {
+                    let digits = Format.moneyDigits(comparison.currency)
+                    add("total", .obj(["revenue": .number(comparison.amount, digits: digits),
+                                      "revenueBefore": .number(comparison.baseline, digits: digits),
+                                      "revenueDelta": .number(comparison.difference, digits: digits)]))
+                } else {
+                    add("ran", query.map { .string(String($0.prefix(2_000))) })
+                }
+                add("shown", selectedChart.map(Self.shown))
             }
         case .cardNumber:
             add("metric", number.map { .string($0.metric) })

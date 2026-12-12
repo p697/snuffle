@@ -1,17 +1,36 @@
 import SnuffleKit
 import SwiftUI
 
-/// The most recent page of open reports, local to this app session. Reading a live answer keeps it
-/// open when the full answer lands, even if the transcript has changed panes in the meantime.
-struct AskReportReading {
-    private var opened: [UUID] = []
+/// Local to the app session. A fold can recreate the whole transcript. Remember only the
+/// most recent page of interactions and up to four figure choices per answer. A retry has
+/// its own question id, even when it reuses the same row.
+struct AskAnswerReading {
+    struct Page {
+        let question: UUID
+        var expanded = false
+        var selections: [String: AskChartSelection] = [:]
+    }
 
-    func contains(_ question: UUID) -> Bool { opened.contains(question) }
+    private var recent: [UUID: Page] = [:]
+    private var order: [UUID] = []
 
+    func page(_ question: UUID) -> Page {
+        recent[question] ?? Page(question: question)
+    }
+
+    mutating func remember(_ page: Page) {
+        order.removeAll { $0 == page.question }
+        if order.count == AskTranscript.page { recent.removeValue(forKey: order.removeFirst()) }
+        order.append(page.question)
+        recent[page.question] = page
+    }
+
+    /// Reading as the reply streams keeps it open when the full answer lands.
     mutating func open(_ question: UUID) {
-        guard !contains(question) else { return }
-        if opened.count == AskTranscript.page { opened.removeFirst() }
-        opened.append(question)
+        var entry = page(question)
+        guard !entry.expanded else { return }
+        entry.expanded = true
+        remember(entry)
     }
 }
 
