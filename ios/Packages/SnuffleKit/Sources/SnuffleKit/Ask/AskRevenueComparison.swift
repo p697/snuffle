@@ -42,3 +42,31 @@ extension AskVisual {
         return comparison
     }
 }
+
+extension AskAttachment {
+    /// Pin a measured alternative to an explicitly attached chart. The original chart remains
+    /// unchanged, so removing the condition gives back the original query and values together.
+    public func focusedOnOtherBaseline(for panel: AskExploration.Panel) -> Self {
+        guard kind == .answerChart, let other = chart?.comparison(for: panel) else { return withoutSelection() }
+        return focusedOnComparison(currentFrom: other.current, currentTo: other.current,
+                                   comparedFrom: other.compared, comparedTo: other.compared,
+                                   metric: "revenue", currency: other.currency, source: other.source)
+    }
+
+    public var selectedRevenue: AskRevenueComparison? {
+        guard kind == .answerChart, let selection, let other = chart?.alternateRevenue,
+              selection["metric"] == "revenue", selection["currency"]?.text == other.currency,
+              selection["source"]?.text == other.source, selection["dailyAverage"] == false,
+              selection["currentFrom"]?.text == other.current, selection["currentTo"]?.text == other.current,
+              selection["comparedFrom"]?.text == other.compared, selection["comparedTo"]?.text == other.compared else { return nil }
+        return other
+    }
+
+    /// A chip, its preview, and the follow-up context must describe the same dates and products.
+    public var selectedChart: AskVisual? {
+        guard var result = chart, let other = selectedRevenue else { return chart }
+        result.points = other.points
+        result.alternateRevenue = nil
+        return result
+    }
+}

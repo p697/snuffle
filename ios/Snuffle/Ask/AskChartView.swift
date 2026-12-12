@@ -19,6 +19,10 @@ struct AskChartSelection: Hashable {
     /// its condition. This comparison runs during gestures and needs just the four composer entries.
     func matches(_ chart: AskAttachment, in attached: [AskAttachment], panel: AskExploration.Panel? = nil) -> Bool {
         guard let current = attached.first(where: { $0.id == chart.id }) else { return false }
+        if otherBaseline {
+            guard let other = current.selectedRevenue else { return false }
+            return other == chart.chart?.alternateRevenue
+        }
         if let date {
             guard current.selection?["date"]?.text == date else { return false }
             let names = current.selection?["series"]?.items?.compactMap { $0["name"]?.text }
@@ -30,6 +34,9 @@ struct AskChartSelection: Hashable {
 
     /// Only an explicit choice goes with the question. Both charts must contain the chosen day.
     func applying(to charts: [AskAttachment], panel: AskExploration.Panel? = nil) -> [AskAttachment] {
+        if otherBaseline, charts.count == 1, let panel {
+            return [charts[0].focusedOnOtherBaseline(for: panel)]
+        }
         if let date {
             let picked = charts.map { $0.focused(onDate: date, panel: charts.count == 1 ? panel : nil) }
             return picked.allSatisfy { $0.selection != nil } ? picked : charts

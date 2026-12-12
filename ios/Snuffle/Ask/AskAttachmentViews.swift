@@ -53,6 +53,9 @@ extension AskAttachment {
         if let date = selection["date"]?.text { return short(date) }
         guard let from = selection["comparedFrom"]?.text, let to = selection["comparedTo"]?.text else { return nil }
         let range = from == to ? short(from) : short(from) + "–" + short(to)
+        if let revenue = selectedRevenue {
+            return [short(revenue.current), String(localized: "对比 \(range)")].joined(separator: " · ")
+        }
         return selection["dailyAverage"] == .bool(true)
             ? String(localized: "对比 \(range) 的日均值")
             : String(localized: "对比 \(range)")
@@ -279,7 +282,7 @@ struct AskAttachmentPreview: View {
     var attachment: AskAttachment
 
     var body: some View {
-        if let chart = attachment.chart {
+        if let chart = attachment.selectedChart {
             if chart.kind == .insight {
                 AskInsightView(visual: chart, title: attachment.title, projectId: attachment.projectId)
             } else {
