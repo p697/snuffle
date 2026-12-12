@@ -4126,6 +4126,40 @@ final class SnuffleUITests: XCTestCase {
         done.tap()
     }
 
+    func testAskPickerSeparatesProjectsWithTheSameName() {
+        let app = launch(["-askConsented", "-askDuplicateProjects", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        app.buttons["askQuickAttach"].tap()
+        let names = ["1 · Twin", "2 · Twin"]
+        for name in names {
+            let chip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachProject-" + name)).firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-projects")
+        app.buttons["askAttachSearch"].tap()
+        app.textFields["askAttachSearchField"].typeText("累计用户")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'"))
+        var ids = Set<String>()
+        for (index, name) in names.enumerated() {
+            let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            let row = rows.element(boundBy: index)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(ids.insert(row.identifier).inserted)
+            if !row.isHittable { app.swipeUp() }
+            row.tap()
+            XCTAssertTrue(row.isSelected)
+        }
+        attach(app, name: "twin-results")
+        app.buttons["askAttachDone"].tap()
+        for name in names {
+            let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label BEGINSWITH %@", name)
+            XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-metrics")
+    }
+
     /// Equal metric ids must stay distinct and removable in a cross-project comparison.
     func testAskPickerKeepsMatchingMetricsForTwoProjects() {
         let arguments = ["-askConsented", "-askServer", "http://127.0.0.1:1"]

@@ -157,17 +157,19 @@ struct AskAttachPicker: View {
     }
 
     private var projectChips: some View {
-        ScrollView(.horizontal) {
+        let scopes = ask.memory.scopes
+        return ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(projects) { item in
                     let selected = item.id == project?.id
+                    let label = scopes.label(for: item.id)
                     Button {
                         model.feedback.select()
                         withAnimation(.snappy(duration: 0.22)) { projectId = item.id }
                     } label: {
                         HStack(spacing: 7) {
                             ProjectBadge(project: item, size: 22)
-                            Text(verbatim: item.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            Text(verbatim: label).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         }
                         .foregroundStyle(selected ? Palette.paper : Palette.ink)
                         .padding(.leading, 8)
@@ -178,7 +180,7 @@ struct AskAttachPicker: View {
                     }
                     .buttonStyle(TactilePressStyle(scale: 0.96))
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("askAttachProject-\(item.name)")
+                    .accessibilityIdentifier("askAttachProject-\(label)")
                 }
             }
             .padding(.horizontal, 16)
@@ -754,6 +756,7 @@ private struct AskAttachSearch: View {
     var query: String
     var picking: AskPicking
     var open: (DashboardRef, Project) -> Void
+    @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @State private var reading = 0
@@ -775,7 +778,7 @@ private struct AskAttachSearch: View {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let groups = words.isEmpty ? [] : found(words)
         LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(groups, id: \.title) { group in
+            ForEach(groups, id: \.project?.id) { group in
                 HStack(spacing: 7) {
                     if let project = group.project { ProjectBadge(project: project, size: 18) }
                     AskPickHeading(title: group.title)
@@ -884,6 +887,7 @@ private struct AskAttachSearch: View {
 
     private func found(_ words: String) -> [(title: String, project: Project?, rows: [Found], boards: [DashboardSummary])] {
         let terms = SearchTerms(words)
+        let scopes = ask.memory.scopes
         func matches(_ primary: [String], secondary: [String] = []) -> Bool {
             SearchMatch.evaluate(terms, primary: primary, secondary: secondary.map { ($0, false) }) != nil
         }
@@ -934,7 +938,9 @@ private struct AskAttachSearch: View {
                 .sorted { ($0.generated ? 1 : 0, $1.lastSeen ?? .distantPast) < ($1.generated ? 1 : 0, $0.lastSeen ?? .distantPast) }
                 .prefix(left)
             left -= named.count
-            if !rows.isEmpty || !named.isEmpty { groups.append((project.name, project, rows, Array(named))) }
+            if !rows.isEmpty || !named.isEmpty {
+                groups.append((scopes.label(for: project.id), project, rows, Array(named)))
+            }
         }
         return groups
     }
