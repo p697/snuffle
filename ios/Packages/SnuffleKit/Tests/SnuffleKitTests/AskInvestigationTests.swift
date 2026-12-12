@@ -66,6 +66,33 @@ struct AskInvestigationTests {
         #expect(!short.contains { $0.contains("Reply in") })
     }
 
+    @Test func pairedSeriesPreferTheLastDayAndTheActualChangeOfLeader() throws {
+        let project = UUID()
+        let call = AskToolCall(id: "m", name: "metric_daily", arguments: ["groups": [["label": "old"], ["label": "new"]]])
+        var read = Self.read(project, false)
+        read.visual = AskVisual(kind: .trend, points: [.init(label: "Jan", value: 1)])
+        var check = AskInvestigation(steps: [], calls: [call], results: [read], allowed: true)
+        _ = check.annotating(read.output, read, tool: "metric_daily", name: "r1", limit: 1_024)
+        let note = try #require(check.checkpoint(question: "Show the trend"))
+        #expect(note.contains("dayAndTwoGroups") && note.contains("[[r1]]") && !note.contains("averageWholeDay"))
+        let dates = try (1...4).map { i in try #require(AskDay("2026-04-0\(i)")) }
+        let groups = [AskGroup(label: "old", values: ["a"]), AskGroup(label: "new", values: ["b"])]
+        var data = AskOutput.Daily()
+        func compare(_ new: [Double]) -> JSONValue? {
+            data.values["old"] = Dictionary(uniqueKeysWithValues: zip(dates, [11.0, 8, 2, 1]))
+            data.values["new"] = Dictionary(uniqueKeysWithValues: zip(dates, new))
+            guard let summary = AskOutput.comparedDays(data, groups: groups, whole: dates) else { return nil }
+            return JSONValue.parse(summary.text)
+        }
+        let readout = try #require(compare([2, 8, 7, 9]))
+        #expect(readout["lastComplete"] == ["2026-04-04", 1, 9])
+        #expect(readout["leadChanged"] == ["2026-04-03", 2, 7])
+        #expect(compare([12, 0, 4, 1])?["leadChanged"] == nil)
+        #expect(compare([1, 7, 2, 1])?["leadChanged"] == nil)
+        #expect(compare([1, 8.5, 7, 9]) == nil)
+        #expect(AskOutput.comparedDays(data, groups: groups, whole: Array(dates.prefix(2))) == nil)
+    }
+
     @Test func recommendationsStayWithRealReadableResults() throws {
         let project = UUID()
         var read = Self.read(project, false)

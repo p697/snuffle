@@ -592,6 +592,8 @@ whole object:
   with the same project, source, population filters, dates and calendar can share a single day axis.
   The answer retains both original step IDs. A single daily PostHog trend can also supply both series
   when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
+  Two named count groups may include `summary.dayAndTwoGroups`, with the latest complete day and
+  a unique change of leader in source order. Ties do not establish a new leader.
   For daily summaries a card carries the measured period. Days in progress are excluded from
   whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
   An optional `title` describes the measure in plain language, without markup, event keys or numeric
