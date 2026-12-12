@@ -407,8 +407,8 @@ them elsewhere.
 | `sql` | `project`, `query` (HogQL `SELECT`) | `chart` | `columns` and `rows` (≤ 200), or PostHog's error to fix the query by. Drawn as a table. |
 | `posthog_read` | `project`, `path` (under `api/projects/<id>/`, starting with one of `PostHogReadTool.paths`: the project's analytics, never its settings or integrations) | — | PostHog's JSON as it came, keys sorted, without any credential-like key, cut to fit (a long `results` list keeps its first items). |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
-| `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (Stripe or RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
-| `subscription_health` | `project`, optional `days` (1–30 for movement) | `numbers` | Current RevenueCat subscription status counts: active, renewing, cancelling, billing issues, plus started and churned in the optional UTC window. Null means the measure was unavailable. |
+| `revenue_breakdown` | `project`, `days` (1–15, default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial. |
+| `subscription_health` | `project`, optional `days` (1–30 for movement) | `numbers` | Current RevenueCat status counts, auto-renew off as a percentage of active subscriptions when known, plus actual starts and churn in the optional UTC window. Settings can change. Null means unavailable. |
 | `stripe_revenue` | `project`, `from`, `to` (default last 28 UTC days) | `numbers`, `trend` | Daily revenue after refunds, gross payments, paid orders, refund counts and amounts, and proceeds when known, in the Stripe account currency. |
 | `stripe_subscriptions` | `project`, optional `status` | `numbers` | Count for the requested Stripe status, or active and trialing. Search can lag; counts cap at 10,000. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
@@ -493,7 +493,8 @@ whole object:
     "previousLabel": "上 7 天",
     "note": null,
     "source": "posthog",
-    "callId": "call_abc"
+    "callId": "r2.rows.0.1",
+    "previousCallId": "r2.rows.0.2"
   }],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
@@ -510,13 +511,22 @@ whole object:
   and the rest left to figures and cards; `- ` items only for a few alike things to scan. A chat is a friend's reply
   of a few sentences. No headings, section labels or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
-- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
-  becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is
-  the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
-  appears in that call's output (or in the context), and drops its `[n]` marker otherwise. A kept card shows after
-  the paragraph, or the list, that first cites it (its place held while the answer streams), with the days behind it
-  when its value is the total, average or latest day of that call's trend; a card the text does not cite shows after
-  the text.
+- `cards` (≤ 6) name the exact numeric field that backs a sentence. `source` is the connector's wire name,
+  `context` for snapshots and attachments or `web` for a linked external page. `format` is `count`, `money`,
+  `percent`, `rating` or `number`. Percentages use percent units. Unlabelled amounts carry no currency.
+  `callId` joins the chart/result name or provider call id to a field path with dots. Array indices start at
+  zero. Examples include `r1.averagePercent.day30`, `r2.rows.0.1` and `call_abc.total.current`.
+  `previousCallId` names the comparison field independently, including a field from another read of the same
+  measure and project. Both references are null for context and web. Strict schemas require the nullable keys.
+- The phone resolves the references only against the queried connector, project and retained turns. It checks
+  the unit, currency and exact signed value against structured numeric cells. A missing field or call id in an
+  older response can resolve only to a unique matching fact. A bad reference is never redirected. If a
+  comparison cannot be checked, only the comparison goes. If the value or a number marked `[n]` conflicts,
+  the app removes the card and marker while preserving the person's readable answer. Web cards require a
+  returned external link and are not checked against numeric cells.
+- The app places the card after the paragraph or list that first cites it. A card the text does not cite shows
+  after the text. The phone keeps resolved field paths and turn and project ids locally. They are not added
+  to subsequent model requests.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers

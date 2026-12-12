@@ -101,9 +101,9 @@ public enum AskPrompt {
     </example>
     <example>
     Q: How many new users yesterday?
-    A: 132 new users yesterday[1], 18 more than the day before, about normal for a weekend.
+    A: 132[1] new users yesterday, 18 more than the day before, about normal for a weekend.
     </example>
-    - cards: the headline numbers the answer rests on, usually one to three in a work answer, at most 6, exactly as their source gave them, with previous when it compares; callId is the call it came from. Put [n] right after the number cards[n-1] shows.
+    - cards: the headline numbers the answer rests on, usually one to three in a work answer, at most 6, exactly as their source gave them, with previous when it compares. Cite a result and exact field in callId (r2.total.current, r1.averagePercent.day30, or call_id.rows.0.1, zero-based). Cite previous separately in previousCallId. Put [n] right after the number cards[n-1] shows.
     - Figures: a result's "chart": "r2", a review ("r3.2": a reviews ref and the review's n, or an attached "a1"), a picture ("r4.2": a change_detail ref and its "[image n]"). Show one by its marker, [[r2]], on its own line right after the paragraph about it, never gathered at the end; without a marker it does not show. Several topics: each its own paragraph, then its figures.
     - Charts: always show the chart for days of movement, a split by platform, country, version or source, a ranking of events, a funnel, retention, the stores' ratings, or a PostHog chart they asked to see: up to 4, one per point. Cards hold only the headline, never values the chart shows; a funnel, retention or ratings chart needs no card.
     - Reviews: a count needs only the number and its scope. About what reviewers say or which to answer: show up to 3, the most telling first, summarized rather than quoted, each also in reviews. An unanswered one gets a reply draft: in the review's language, 2–4 sentences, thanking them, answering their exact point, saying what to try or that it is being looked into; no promised dates, prices or features. Else reply is null.
@@ -117,7 +117,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -159,9 +159,10 @@ public enum AskPrompt {
             "previousLabel": ["type": ["string", "null"]],
             "note": ["type": ["string", "null"]],
             "source": ["type": "string", "enum": .array(AskTools.cardSources.map(JSONValue.string))],
-            "callId": ["type": ["string", "null"], "description": "The function call the value came from; null for context and web."]
+            "callId": ["type": ["string", "null"], "description": "Result name or call ID with field path. Null for context and web."],
+            "previousCallId": ["type": ["string", "null"], "description": "Same for previous, else null."]
         ],
-        "required": ["label", "value", "format", "currency", "previous", "previousLabel", "note", "source", "callId"],
+        "required": ["label", "value", "format", "currency", "previous", "previousLabel", "note", "source", "callId", "previousCallId"],
         "additionalProperties": false
     ]
 

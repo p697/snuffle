@@ -56,10 +56,8 @@ public enum AskContext {
                 ]
             }
         }
-        if project.metrics.revenue == .stripe {
-            fields["currency"] = .string(project.revenueCurrency)
-        } else if project.revenueCat != nil {
-            fields["currency"] = .string("USD")
+        if project.metrics.revenue != .none {
+            fields["currency"] = project.askRevenueCurrency.map(JSONValue.string) ?? .null
         } else if let currency = project.posthog?.baseCurrency {
             fields["currency"] = .string(currency)
         }

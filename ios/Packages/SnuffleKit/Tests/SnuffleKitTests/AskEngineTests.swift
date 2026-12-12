@@ -374,9 +374,11 @@ struct AskEngineTests {
             #expect(sent.contains { $0["type"] == "reasoning" } && opening == before.count)
         }
         #expect(second.thread.earlier == first.thread.outputs)
+        #expect(second.thread.origin(of: firstCall) == first.turn.turnId)
+        #expect(second.thread.origins?[firstCall]?.source == .posthog)
         #expect(second.thread.steps.count == 1 && second.thread.resultName(0) == "r2")
         let answer = try #require(AskAnswer.read(Self.said("还是 58。", citing: firstCall), pages: [:]))
-            .verified(outputs: second.thread.citable, context: second.thread.readable)
+            .verified(in: second.thread)
         #expect(answer.cards.map(\.callId) == [firstCall])
         // A third question names after both.
         let third = try await asked("Q3", api: api, after: [first.turn, second.turn], previous: second.thread, answer: Self.said("好。"))
@@ -470,6 +472,8 @@ struct AskEngineTests {
         let kept = cut.items.prefix(cut.openings!.last!)
         #expect(!kept.contains { $0["content"]?.items?.contains { $0["type"] == "thinking" } == true })
         #expect(cut.earlier == runs[3].thread.outputs)
+        #expect(Set(cut.origins?.keys ?? [:].keys) == Set(runs[3].thread.outputs.keys))
+        #expect(cut.origin(of: runs[0].thread.steps[0].callId) == nil)
         // After the cut the conversation goes on as it was sent: Q5 begins with Q4's last request and its reply.
         let q4 = (runs[4].requests.last?["messages"]?.items ?? []) + runs[4].thread.items.suffix(1)
         let q5 = runs[5].requests.first?["messages"]?.items ?? []
@@ -933,7 +937,7 @@ struct AskEngineTests {
     private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
         AskEngine(
             send: { _, request in model.send(request) },
-            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, source: .posthog) },
             search: search
         )
     }

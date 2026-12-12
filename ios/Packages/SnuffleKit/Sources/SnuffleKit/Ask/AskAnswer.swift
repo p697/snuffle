@@ -95,7 +95,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
                 previousLabel: item["previousLabel"]?.string,
                 note: item["note"]?.string,
                 source: source,
-                callId: source == "context" || source == "web" ? nil : item["callId"]?.string
+                callId: source == "context" || source == "web" ? nil : item["callId"]?.text,
+                previousCallId: previous == nil || source == "context" || source == "web" ? nil : item["previousCallId"]?.text
             ))
         }
         var charts: [String] = []
@@ -185,48 +186,22 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
-    /// sent with the question. Markers of dropped cards go, the rest are renumbered. Charts are kept for the calls the
-    /// app can draw, `charts` by the names the answer may use, and turned into call ids; reviews and pictures for those
-    /// a result listed, `reviews` and `images` by their names, and turned into their ids. The figures the text places
-    /// come first, as `AskText.figures` picks them, and their markers are renamed for their place ("[[chart1]]"); those
-    /// only listed follow while their kind has room, to be shown after the text.
-    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:], images pictures: [String: String] = [:]) -> AskAnswer {
+    /// Check against the phone's scoped results, including only earlier reads that this follow-up kept.
+    public func verified(in thread: AskThread) -> AskAnswer {
+        verified(evidence: AskEvidence(thread, cards: cards), charts: thread.charts,
+                 reviews: thread.listed(.review), images: thread.listed(.image))
+    }
+
+    /// Kept cards and figures in the order they appear, with missing references removed and markers renumbered.
+    func verified(evidence: AskEvidence = AskEvidence(), charts names: [String: String] = [:],
+                  reviews listed: [String: String] = [:], images pictures: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
-        var numberCache: [String: [Double]] = [:]
-        var contextNumbers: [Double]?
-        let sortedOutputIds = outputs.keys.sorted()
-        func numbers(for id: String) -> [Double] {
-            if let cached = numberCache[id] { return cached }
-            let found = outputs[id].map(AskNumbers.all(in:)) ?? []
-            numberCache[id] = found
-            return found
-        }
-        func numbersInContext() -> [Double] {
-            if let contextNumbers { return contextNumbers }
-            let found = AskNumbers.all(in: context)
-            contextNumbers = found
-            return found
-        }
-        for (index, var card) in cards.enumerated() {
-            let percent = card.format == "percent"
-            func holds(_ value: Double?, in candidates: [Double]) -> Bool {
-                value.map { AskNumbers.mentions($0, in: candidates, percent: percent) } ?? true
-            }
-            switch card.source {
-            // A web card comes from a page, which the app cannot check: kept only with a link to read it on.
-            case "web": guard links.contains(where: \.isWeb) else { continue }
-            case "context": guard holds(card.value, in: numbersInContext()) else { continue }
-            default:
-                // The call the card names, else one of the question's calls holding its number (and the one it is set
-                // against): the model often leaves the id out. The card then shows that call's step as its source.
-                if let id = card.callId, outputs[id] != nil, holds(card.value, in: numbers(for: id)) { break }
-                let calls = sortedOutputIds.filter { holds(card.value, in: numbers(for: $0)) }
-                guard let id = calls.first(where: { holds(card.previous, in: numbers(for: $0)) }) ?? calls.first else { continue }
-                card.callId = id
-            }
-            kept.append(card)
+        let cited = AskText.runs(answer).filter { $0.card != nil }
+        for (index, card) in cards.prefix(6).enumerated() {
+            guard let checked = evidence.check(card, linked: links.contains(where: \.isWeb)),
+                  !cited.contains(where: { $0.card == index + 1 && !checked.agrees(with: $0.text) }) else { continue }
+            kept.append(checked)
             renumber[index + 1] = kept.count
         }
         var result = self
@@ -411,8 +386,12 @@ public struct AskCard: Codable, Hashable, Sendable {
     /// `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`.
     public var source: String
     public var callId: String?
+    /// The coordinates in the phone's results, filled only by verification. Array positions start at zero.
+    public var field: String?
+    public var previousCallId: String?
+    public var previousField: String?
 
-    public init(label: String, value: Double, format: String = "count", currency: String? = nil, previous: Double? = nil, previousLabel: String? = nil, note: String? = nil, source: String, callId: String? = nil) {
+    public init(label: String, value: Double, format: String = "count", currency: String? = nil, previous: Double? = nil, previousLabel: String? = nil, note: String? = nil, source: String, callId: String? = nil, previousCallId: String? = nil) {
         self.label = label
         self.value = value
         self.format = format
@@ -422,6 +401,7 @@ public struct AskCard: Codable, Hashable, Sendable {
         self.note = note
         self.source = source
         self.callId = callId
+        self.previousCallId = previousCallId
     }
 
     /// The platform the number was read from, when it was one.
@@ -475,44 +455,6 @@ public struct AskLink: Codable, Hashable, Sendable {
     public var isWeb: Bool {
         guard let host = URL(string: url)?.host()?.lowercased() else { return true }
         return !(host == "github.com" || host == "linear.app")
-    }
-}
-
-/// Finding a card's number in what a tool returned.
-public enum AskNumbers {
-    /// Every number written in `text`.
-    public static func all(in text: String) -> [Double] {
-        let pattern = /-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/
-        return text.matches(of: pattern).compactMap { Double($0.output) }
-    }
-
-    /// Whether `value` is one of the numbers in `text`, allowing for the rounding a sentence does ("1.26" read as
-    /// 1.3) and, for a percentage, a share written as a fraction (0.047 shown as 4.7%).
-    public static func mentions(_ value: Double, in text: String, percent: Bool) -> Bool {
-        mentions(value, in: all(in: text), percent: percent)
-    }
-
-    static func mentions(_ value: Double, in candidates: [Double], percent: Bool) -> Bool {
-        let decimals = places(value)
-        let wanted = percent ? abs(value) : value
-        let tolerance = max(abs(wanted) * 0.005, 1e-9)
-        return candidates.contains { candidate in
-            let one = percent ? abs(candidate) : candidate
-            if abs(one - wanted) <= tolerance || rounded(one, decimals) == wanted { return true }
-            guard percent else { return false }
-            let hundred = abs(candidate * 100)
-            return abs(hundred - wanted) <= tolerance || rounded(hundred, decimals) == wanted
-        }
-    }
-
-    static func places(_ value: Double) -> Int {
-        for digits in 0...3 where rounded(value, digits) == value { return digits }
-        return 4
-    }
-
-    static func rounded(_ value: Double, _ digits: Int) -> Double {
-        let factor = pow(10, Double(digits))
-        return (value * factor).rounded() / factor
     }
 }
 
