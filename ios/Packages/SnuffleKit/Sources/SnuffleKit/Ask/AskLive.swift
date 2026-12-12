@@ -134,8 +134,11 @@ extension LiveProvider {
             }
             let read = Self.daily(rows, split: breakdown != .none)
             if !measure.groups.isEmpty || (measure.metric == .revenue && breakdown != .none) {
-                let labels = Set(measure.groups.map(\.label) + [AskQueries.other, AskQueries.missing])
-                guard read.values.allSatisfy({ (measure.groups.isEmpty || labels.contains($0.key)) && $0.value.keys.allSatisfy { read.total[$0] != nil } }) else {
+                let labels = measure.groupLabels
+                guard read.values.allSatisfy({ (measure.groups.isEmpty || labels.contains($0.key)) && $0.value.keys.allSatisfy { read.total[$0] != nil } }),
+                      !measure.groupsOnly || read.total.allSatisfy({ day, total in
+                          measure.covers(read.values.values.compactMap { $0[day] }, total: total)
+                      }) else {
                     return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Missing daily total or unexpected groups."), query: sql)
                 }
             }
@@ -189,9 +192,11 @@ extension LiveProvider {
             }
             if rows.isEmpty && measure.includesEventCounts { read.eventCounts[""] = (0, 0) }
             if !measure.groups.isEmpty {
-                let labels = Set(measure.groups.map(\.label) + [AskQueries.other, AskQueries.missing])
+                let labels = measure.groupLabels
                 let returned = Set(read.rows.map(\.value))
                 guard returned.count == read.rows.count, returned.isSubset(of: labels), !read.more,
+                      measure.covers(read.rows.map(\.current), total: read.current),
+                      measure.covers(read.rows.map(\.previous), total: read.previous),
                       rows.allSatisfy({ $0.count >= (measure.includesEventCounts ? 5 : 3) }) else {
                     return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Unexpected window groups."), query: sql)
                 }
