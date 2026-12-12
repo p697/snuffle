@@ -530,6 +530,12 @@ final class SnuffleUITests: XCTestCase {
         share.tap()
         let save = app.buttons["shareSave"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let panel = app.otherElements["sharePanel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let close = app.buttons["shareClose"]
+        XCTAssertGreaterThanOrEqual(close.frame.minY, panel.frame.minY)
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+        XCTAssertLessThanOrEqual(save.frame.maxY, panel.frame.maxY + 1)
         app.buttons["shareProject-all"].tap()
         XCTAssertTrue(app.buttons["shareProject-all"].isSelected)
         attach(app, name: "share-panel-all")

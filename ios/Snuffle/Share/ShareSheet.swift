@@ -40,26 +40,24 @@ struct ShareSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Spacer()
-                RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
-                    .accessibilityIdentifier("shareClose")
+        // A sheet can be shorter than the scene, particularly when the vertical rail moves away.
+        GeometryReader { proxy in
+            let compact = adaptive.isShortHeight || proxy.size.height < 680
+            VStack(spacing: compact ? 10 : 14) {
+                header(compact: compact)
+                cards
+                options
+                    .padding(.horizontal, 20)
+                    .readableWidth(540, active: adaptive.isRegularWidth)
+                actions
+                    .padding(.horizontal, 20)
+                    .readableWidth(540, active: adaptive.isRegularWidth)
             }
-            .padding(.horizontal, 16)
-            if request.moment.isNumbers {
-                choices.readableWidth(540, active: adaptive.isRegularWidth)
-            }
-            cards
-            options
-                .padding(.horizontal, 20)
-                .readableWidth(540, active: adaptive.isRegularWidth)
-            actions
-                .padding(.horizontal, 20)
-                .readableWidth(540, active: adaptive.isRegularWidth)
+            .padding(.top, compact ? 8 : 12)
+            .padding(.bottom, 8)
         }
-        .padding(.top, adaptive.isShortHeight ? 8 : 12)
-        .padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sharePanel")
         .background(Palette.paper.ignoresSafeArea())
         .disableVerticalToolbarIfAvailable()
         .overlay(alignment: .bottom) { toast }
@@ -106,16 +104,27 @@ struct ShareSheet: View {
 
     // MARK: Choices
 
-    private var choices: some View {
-        VStack(spacing: 10) {
-            if ShareFigures.hasWeek(projects, snapshots: model.cache.snapshots) {
-                ChoiceBar(options: [(SharePeriod.today, "今天"), (SharePeriod.week, "近 7 天")], selection: $period)
-                    .padding(.horizontal, 20)
+    private func header(compact: Bool) -> some View {
+        let numbers = request.moment.isNumbers
+        let hasWeek = numbers && ShareFigures.hasWeek(projects, snapshots: model.cache.snapshots)
+        let periods = ChoiceBar(options: [(SharePeriod.today, "今天"), (SharePeriod.week, "近 7 天")], selection: $period)
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                if compact && hasWeek { periods } else { Spacer() }
+                RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
+                    .accessibilityIdentifier("shareClose")
             }
-            if projects.count > 1 {
+            .padding(.horizontal, 16)
+            if hasWeek && !compact {
+                periods
+                    .padding(.horizontal, 20)
+                    .readableWidth(540, active: adaptive.isRegularWidth)
+            }
+            if numbers && projects.count > 1 {
                 ProjectPicker(projects: projects, picked: project, identifier: "shareProject") { project = $0 }
                     .frame(height: 48)
                     .padding(.horizontal, 20)
+                    .readableWidth(540, active: adaptive.isRegularWidth)
             }
         }
     }
@@ -157,7 +166,6 @@ struct ShareSheet: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .frame(minHeight: adaptive.isShortHeight ? 220 : 300)
         .overlay(alignment: .bottom) { if styles.count > 1 { dots.offset(y: 16) } }
         .padding(.bottom, styles.count > 1 ? 14 : 0)
     }
