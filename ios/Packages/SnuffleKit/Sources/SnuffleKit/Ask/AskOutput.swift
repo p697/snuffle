@@ -202,6 +202,30 @@ enum AskOutput {
         var values: [String: [AskDay: Double]] = [:]
     }
 
+    /// Summarize exactly two event cohorts. Both columns use the same complete days. Ties
+    /// and multiple changes of leader must never be described as a unique crossover.
+    static func comparedDays(_ read: Daily, groups: [AskGroup], whole: [AskDay]) -> AskJSON? {
+        guard groups.count == 2, (3...92).contains(whole.count), let last = whole.last else { return nil }
+        let left = read.values[groups[0].label] ?? [:], right = read.values[groups[1].label] ?? [:]
+        func values(_ day: AskDay) -> (Double, Double) { (left[day] ?? 0, right[day] ?? 0) }
+        func row(_ day: AskDay) -> AskJSON {
+            let (a, b) = values(day)
+            return [.string(day.description), .int(Int(a)), .int(Int(b))]
+        }
+        var changes: [AskDay] = []
+        var previous: Bool?
+        for date in whole {
+            let (a, b) = values(date)
+            guard a >= 0, b >= 0, Int(exactly: a) != nil, Int(exactly: b) != nil else { return nil }
+            guard a != b else { continue }
+            let leads = a > b
+            if let previous, previous != leads { changes.append(date) }
+            previous = leads
+        }
+        return .obj(["lastComplete": row(last),
+                     "leadChanged": changes.count == 1 ? changes.first.map(row) : nil])
+    }
+
     static func daily(_ read: Daily, measure: AskMeasure, project: Project, span: AskSpan, breakdown: AskBreakdown, platform: String?, query: String?) -> AskOutcome {
         let zone = zone(project)
         let days = span.dayList(in: zone)
@@ -262,6 +286,10 @@ enum AskOutput {
                     return .obj(["label": .string(group.label), "averageWholeDay": statistic(sum / Double(whole.count))])
                 }
                 summary.append(AskJSON.Field(key: "groups", value: .array(groups)))
+                if measure.metric != .revenue,
+                   let pair = comparedDays(read, groups: measure.groups, whole: whole.map(\.day)) {
+                    summary.append(.init(key: "dayAndTwoGroups", value: pair))
+                }
             }
             if whole.count > 7 {
                 let sorted = whole.map(\.value).sorted()

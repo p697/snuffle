@@ -646,6 +646,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
     }
 
+    func testOverviewRepeatedPullsSettleWithoutAnotherSwipe() {
+        let app = launch(["-scenario", "quiet"])
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        // Refreshing can add the midnight hint to the chart, changing the card's height.
+        let top = card.frame.minY
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.08))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 45)))
+        XCTAssertEqual(app.buttons["refreshButton"].label, "刷新全部项目")
+        for round in 1...2 {
+            let end = start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.52))
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.5)
+            let done = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@", "第 \(round) 次"), object: refreshStatus(app))
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
+            // Do not touch the screen between release and checking the idle list.
+            XCTAssertEqual(app.buttons["refreshButton"].label, "刷新全部项目")
+            XCTAssertEqual(card.frame.minY, top, accuracy: 5)
+            XCTAssertFalse(app.activityIndicators.firstMatch.exists)
+        }
+        attach(app, name: "overview-pull-idle")
+    }
+
     func testOverviewPullReleasesTheListWhileReadsContinue() {
         let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let card = app.buttons["card-Lumen Notes"]
@@ -3391,9 +3414,6 @@ final class SnuffleUITests: XCTestCase {
         case ("days", _), ("history", _):
             question = "3 月 6 日的新增用户从哪来？"
             answer = "前六个完整日里，iOS 的新增都高于 Android。"
-        case ("scroll", _):
-            question = ""
-            answer = Array(repeating: "Each platform counts a person once per day. One person can appear on more than one platform.", count: 10).joined(separator: "\n\n")
         case ("change", _):
             question = ""
             answer = "iOS 收入在涨，Android 下降了一些。"
@@ -3455,15 +3475,20 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testAskExplorationScrollStartsOnADay() {
-        let app = panel("scroll")
+        let app = panel("history")
         let column = app.buttons["askDayColumn-3"].firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 7))
-        XCTAssertTrue(column.isHittable)
-        let y = column.frame.midY
-        let start = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The selectable transcript can report a non-hittable accessibility container.
+        // Check the actual hit point with a tap before dragging from that same point.
+        let frame = column.frame
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        start.tap()
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.label.contains("356") && reading.label.contains("201"), reading.label)
         // A saved answer opens at its end. Scroll back toward the preceding paragraphs.
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
-        XCTAssertTrue(!column.exists || column.frame.midY > y + 60, "a vertical gesture inside the chart scrolls the transcript")
+        XCTAssertTrue(app.buttons["askJump"].waitForExistence(timeout: 4), "a vertical gesture inside the chart scrolls back through earlier turns")
     }
 
     func testAskExplorationPickerKeepsSelectionsAcrossPages() {

@@ -604,6 +604,8 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             )
             listing.versionReadAt = now
             listing.versionCountry = regions.first?.country
+            // The generated bins and the region counts describe the same snapshot.
+            for index in listing.regions.indices { listing.regions[index].starsCount = regions[index].count }
             return listing
         }
         /// Google Play gives each country its own average and the whole store's count, never one average.

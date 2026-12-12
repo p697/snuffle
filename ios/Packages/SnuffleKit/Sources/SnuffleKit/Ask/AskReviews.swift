@@ -12,7 +12,7 @@ struct ReviewsTool: SourceTool {
     }
 
     let name = "reviews"
-    let summary = "Ratings per store (Google Play also its crash and ANR rates), and the reviews the phone holds: store, stars, date, version, territory, language, title, text, reply status. Pass every requested condition, including reply for unanswered or waiting. For how many, set limit to 0: returns the filtered count with no review text. Coverage is the reviews saved on this phone."
+    let summary = "Cached store ratings (including ratings without text) and separate reviews saved on this phone. limit=0 returns both counts without text. App Store: starsOneToFive and ratingsOneOrTwoStars when available. Only local written reviews take days, stars, reply and other filters. Pass all requested conditions. Google Play also has crash and ANR rates."
     let parameters = [
         ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
         ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
@@ -27,7 +27,7 @@ struct ReviewsTool: SourceTool {
     let shapes: [ToolResultShape] = [.ratings, .list]
     let doc = ToolDoc(
         arguments: "`project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20)",
-        result: "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author."
+        result: "Cached listing totals include ratings without text, even at `limit=0`. App Store: `starsOneToFive` and `ratingsOneOrTwoStars` for the combined cached storefronts when the split matches the total. Check lookup and page freshness separately. Google Play country shares are not counts. Filters other than store apply only to on-device written reviews (`held.matching`). Listed reviews include store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), reply status (null without a key) and `n`. Never the author."
     )
 
     func offered(to project: Project) -> Bool { project.hasStore }
@@ -139,6 +139,43 @@ struct ReviewFilters: Equatable, Sendable {
     }
 }
 
+/// A storefront lookup and the separate star page can refresh at different times. Only an App Store
+/// split that still covers the same population can supply counts. Play scales regional proportions.
+struct AskRating {
+    let stars: [Int]?
+    let stale: Bool
+    let splitStatus: String?
+    var low: Int? { stars.map { $0[0] + $0[1] } }
+
+    init(_ listing: StoreListing, platform: ConnectorID, now: Date) {
+        stale = platform == .appStore ? listing.needsRead(at: now) : listing.needsPages(at: now)
+        guard platform == .appStore else {
+            stars = nil
+            splitStatus = nil
+            return
+        }
+        // A failed page read retains the previous bins. A changed count in two regions can even cancel
+        // out, so check the per-region count at the last successful read as well as the five-bin total.
+        func matches(_ values: [Int]?, total: Int?) -> Bool {
+            guard let values, values.count == 5, var left = total, left >= 0 else { return false }
+            for value in values {
+                guard value >= 0, value <= left else { return false }
+                left -= value
+            }
+            return left == 0
+        }
+        guard matches(listing.stars, total: listing.ratingCount),
+              listing.regions.count <= AppStoreLink.maxCountries,
+              listing.regions.allSatisfy({ $0.count == $0.starsCount && matches($0.stars, total: $0.count) }) else {
+            stars = nil
+            splitStatus = "unavailable"
+            return
+        }
+        stars = listing.stars
+        splitStatus = stale || listing.needsPages(at: now) ? "stale" : "cached"
+    }
+}
+
 /// What `reviews` returns. Never the author; text cut to `textLimit` characters.
 enum AskReviews {
     static let textLimit = 600
@@ -171,12 +208,12 @@ enum AskReviews {
 
         var fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("ratings as the stores show them, and the reviews this phone keeps from its last refreshes (each store's newest), newest first; dates in \(zone.identifier)"))
+            AskJSON.Field(key: "definition", value: .string("ratings: cumulative including no-text votes, App Store cached storefronts combined (weighted published averages), Play global count only. held: local written reviews, byStars before filtering within days, matching after all filters. Dates in \(zone.identifier)"))
         ]
         let listings = cache.listings[project.id]
-        if limit > 0 {
-            fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map { rating($0, listing: listings?[$0], zone: zone, now: now) })))
-        }
+        fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map {
+            rating($0, listing: listings?[$0], zone: zone, now: now, compact: limit == 0)
+        })))
         var filter = filters.fields
         filter.append(AskJSON.Field(key: "days", value: .int(days)))
         filter.append(AskJSON.Field(key: "store", value: .string(store.rawValue)))
@@ -192,17 +229,23 @@ enum AskReviews {
         ])))
         fields.append(AskJSON.Field(key: "reviews", value: .array(shown.enumerated().map { review($1, n: $0 + 1, zone: zone) })))
         let source: ConnectorID? = wanted.count == 1 ? wanted[0] : nil
-        let drawn = wanted.compactMap { platform in
-            listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
+        let drawn = (limit == 0 ? [] : wanted).compactMap { platform in
+            listings?[platform].map { listing in
+                var shown = ShownRating(listing, platform: platform, region: nil)
+                if platform == .appStore { shown.stars = AskRating(listing, platform: platform, now: now).stars }
+                return AskVisual.Rating(platform: platform, shown: shown)
+            }
         }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source,
                           sources: wanted.isEmpty ? nil : wanted,
                           visual: limit == 0 ? nil : AskVisual.ratings(drawn), items: limit == 0 ? nil : AskItems(.review, ids: shown.map(\.id)))
     }
 
-    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone, now: Date) -> AskJSON {
+    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone, now: Date, compact: Bool = false) -> AskJSON {
         guard let listing else { return .obj(["store": .string(AskRun.sourceName(platform)), "read": false]) }
-        let regions = listing.regions.prefix(5).map { region in
+        let snapshot = AskRating(listing, platform: platform, now: now)
+        let details = compact ? nil : listing
+        let regions = (details?.regions ?? []).prefix(5).map { region in
             AskJSON.obj([
                 "country": .string(region.country.uppercased()),
                 "rating": region.rating.map { .number($0, digits: 2) },
@@ -213,14 +256,19 @@ enum AskReviews {
             "store": .string(AskRun.sourceName(platform)),
             "rating": listing.rating.map { .number($0, digits: 2) },
             "ratings": listing.ratingCount.map { .int($0) },
-            "starsOneToFive": platform == .appStore ? listing.stars.map { .array($0.map { .int($0) }) } : nil,
+            "starsOneToFive": snapshot.stars.map { .array($0.map(AskJSON.int)) },
+            "ratingsOneOrTwoStars": snapshot.low.map(AskJSON.int),
+            "starsStatus": snapshot.splitStatus.map(AskJSON.string),
+            "ratingsStale": snapshot.stale ? .bool(true) : nil,
+            "ratingsReadAt": listing.readAt.map { .string($0.formatted(.iso8601)) },
+            "starsPagesCheckedAt": platform == .appStore ? listing.pagesReadAt.map { .string($0.formatted(.iso8601)) } : nil,
             "byCountry": regions.isEmpty ? nil : .array(regions),
-            "version": listing.version.map { .string($0) },
-            "versionStale": platform == .appStore && listing.version != nil && !listing.hasFreshVersion(at: now) ? .bool(true) : nil,
-            "installs": listing.installs.map { .string($0) },
-            "crashRatePercent": listing.crashRate.map { .number($0 * 100, digits: 2) },
-            "anrRatePercent": listing.anrRate.map { .number($0 * 100, digits: 2) },
-            "readAt": listing.readAt.map { .string(AskDay($0, in: zone).description) }
+            "version": details?.version.map { .string($0) },
+            "versionStale": platform == .appStore && details?.version != nil && !listing.hasFreshVersion(at: now) ? .bool(true) : nil,
+            "installs": details?.installs.map { .string($0) },
+            "crashRatePercent": details?.crashRate.map { .number($0 * 100, digits: 2) },
+            "anrRatePercent": details?.anrRate.map { .number($0 * 100, digits: 2) },
+            "readAt": details?.readAt.map { .string(AskDay($0, in: zone).description) }
         ])
     }
 
