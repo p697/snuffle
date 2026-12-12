@@ -191,7 +191,7 @@ struct MemoryChangeRow: View {
     @Environment(AskStore.self) private var ask
 
     var body: some View {
-        let kept = ask.memory.note(change.note.id) != nil
+        let kept = ask.memory.note(change.note.id) == change.note
         let full = change.full == true
         // What 问问 did still stands: the note it kept is there, or the one it dropped is gone.
         let standing = change.saved == kept && !full
@@ -215,8 +215,8 @@ struct MemoryChangeRow: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint(Text("问问记得的事"))
-            if standing, change.saved || !ask.memory.isFull {
-                Button("撤销") { withAnimation(.snappy) { ask.undo(change) } }
+            if standing, ask.memory.canUndo(change) {
+                Button("撤销") { withAnimation(.snappy) { ask.memory.undo(change) } }
                     .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("memoryUndo")
             }

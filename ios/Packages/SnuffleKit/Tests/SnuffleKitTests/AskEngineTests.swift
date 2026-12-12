@@ -122,7 +122,10 @@ struct AskEngineTests {
         #expect(window["strict"] == true)
         #expect(window["parameters"]?["properties"]?["project"]?["type"] == ["string", "null"])
         #expect(window["parameters"]?["properties"]?["metric"]?["type"] == "string")
-        #expect(window["parameters"]?["required"]?.items?.count == 11)
+        let required = try #require(window["parameters"]?["required"]?.items).compactMap(\.text)
+        let properties = try #require(window["parameters"]?["properties"]?.fields)
+        #expect(Set(required) == Set(properties.keys))
+        #expect(required.contains("groups") && required.contains("order_by"))
         #expect(window["parameters"]?["properties"]?["breakdown"]?["enum"]?.items?.last == .null)
 
         let messages = AskDialect.request(.messages, items: [], tools: AskTools.all, final: true)
@@ -249,7 +252,8 @@ struct AskEngineTests {
         #expect(changed.items.count == 3)
         let opening = Self.text(changed.items[2])
         #expect(opening.contains(#""numbers":[60]"#) && !opening.contains("unchanged"))
-        #expect(opening.contains("<memory>\n(none)\n</memory>"))
+        #expect(!opening.contains("<memory>"))
+        #expect(!changed.items.map(Self.text).joined().contains("喜欢简短"))
         #expect(opening.contains("Locale zh-Hans. Device time zone Asia/Tokyo."))
     }
 
@@ -317,7 +321,8 @@ struct AskEngineTests {
     /// One question run to its answer after one read, as the app keeps it, and its turn.
     private func asked(
         _ question: String, api: AskAPI, after turns: [AskHistoryTurn] = [], previous: AskThread? = nil, model name: String = "official",
-        tools: [ToolSpec] = AskTools.all, reads: Int = 1, answer: String, photo: (turn: UUID?, jpeg: Data)? = nil, attached: String? = nil
+        tools: [ToolSpec] = AskTools.all, reads: Int = 1, answer: String, photo: (turn: UUID?, jpeg: Data)? = nil, attached: String? = nil,
+        visual: AskVisual? = nil
     ) async throws -> (thread: AskThread, turn: AskHistoryTurn, requests: [JSONValue]) {
         let kept = try previous.map { try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode($0)) }
         var thread = AskThread(api: api, model: name, question: question, context: Self.context(now: "10:00"), attached: attached,
@@ -338,10 +343,35 @@ struct AskEngineTests {
         let model = ScriptedModel(calls + [answered])
         // As the app finds photos: by turn, this question's after the earlier ones.
         let index = photo.flatMap { photo in photo.turn.map { id in thread.history.firstIndex { $0.turnId == id } } ?? thread.history.count }
-        _ = try await engine(model).answer(&thread, photos: index.map { [$0: [photo!.jpeg]] } ?? [:]) { _ in }
+        _ = try await engine(model, visual: visual).answer(&thread, photos: index.map { [$0: [photo!.jpeg]] } ?? [:]) { _ in }
         let turn = AskHistoryTurn(question: question, answer: AskAnswer.read(answer, pages: [:])?.answer ?? answer, turnId: UUID(),
                                   photoCount: photo != nil && photo?.turn == nil ? 1 : nil)
         return (thread, turn, model.requests)
+    }
+
+    @Test(arguments: [AskAPI.messages, .responses])
+    func aFollowUpCanCiteAnEarlierChartWithoutRereadingIt(_ api: AskAPI) async throws {
+        let chart = AskVisual(kind: .trend, points: (1...7).map { .init(label: String($0), value: Double($0)) })
+        let first = try await asked("Q1", api: api, answer: Self.said("A1"), visual: chart)
+        let id = try #require(first.thread.steps.first?.callId)
+        var history = [first.turn]
+        var previous = first.thread
+        for (index, marker) in ["r1", id, "r1"].enumerated() {
+            let text = Self.said("Trend\\n[[\(marker)]]")
+            let turn = try await asked("Next\(index)", api: api, after: history, previous: previous, reads: 0, answer: text)
+            let answer = try #require(AskAnswer.read(text, pages: [:])).verified(in: turn.thread)
+            #expect(turn.thread.steps.isEmpty && turn.thread.calls == 1)
+            #expect(answer.charts == [id] && answer.answer == "Trend\n[[chart1]]")
+            #expect(turn.thread.citedEarlier(by: answer)[id]?.turnId == first.turn.turnId)
+            #expect(turn.thread.citedEarlier(by: AskAnswer(answer: "Plain")).isEmpty)
+            var expired = turn.thread
+            expired.earlier = nil
+            #expect(expired.charts.isEmpty)
+            #expect(expired.citedEarlier(by: answer).isEmpty)
+            history.append(turn.turn)
+            previous = turn.thread
+        }
+        #expect(previous.restarted(in: .chat).charts.isEmpty)
     }
 
     private static func said(_ text: String, citing callId: String? = nil) -> String {
@@ -428,7 +458,7 @@ struct AskEngineTests {
     /// the question with its answer as plain text.
     @Test func chatAndUnansweredThreadsKeepTheAnswerAsText() async throws {
         let chat = try await asked("Q1", api: .chat, answer: Self.said("新增 58。"))
-        let next = AskThread(api: .chat, model: "official", question: "Q2", context: "{}", history: [chat.turn], previous: chat.thread,
+        let next = AskThread(api: .chat, model: "official", question: "Q2", context: chat.thread.context, history: [chat.turn], previous: chat.thread,
                              tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "新增 58。"] && next.openings == [0, 2])
         #expect(next.earlier == nil && next.resultName(0) == "r1")
@@ -486,13 +516,13 @@ struct AskEngineTests {
     @Test func aTurnTooLongAndAnOldThreadStillGoOn() async throws {
         let big = String(repeating: "x", count: AskThread.historyCharacters)
         let huge = try await asked("Q1", api: .messages, answer: Self.said("A1"), attached: big)
-        let next = AskThread(api: .messages, model: "official", question: "Q2", context: "{}", history: [huge.turn], previous: huge.thread,
+        let next = AskThread(api: .messages, model: "official", question: "Q2", context: huge.thread.context, history: [huge.turn], previous: huge.thread,
                              tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "A1"] && next.earlier == nil)
         var old = try await asked("Q1", api: .responses, answer: Self.said("A1")).thread
         old.openings = nil
         old.items = Array(old.items.prefix(1))
-        let after = AskThread(api: .responses, model: "official", question: "Q2", context: "{}",
+        let after = AskThread(api: .responses, model: "official", question: "Q2", context: old.context,
                               history: [AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID())], previous: old,
                               tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(after.items.count == 3 && after.items[0] == old.items[0] && after.openings == [0, 2])
@@ -935,10 +965,10 @@ struct AskEngineTests {
         #expect(thread.bound == nil, "the thinking before it was written with the tools before")
     }
 
-    private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
+    private func engine(_ model: ScriptedModel, visual: AskVisual? = nil, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
         AskEngine(
             send: { _, request in model.send(request) },
-            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, source: .posthog) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, source: .posthog, visual: visual) },
             search: search
         )
     }

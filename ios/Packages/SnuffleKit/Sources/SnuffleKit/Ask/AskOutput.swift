@@ -114,11 +114,18 @@ enum AskOutput {
 
         init(_ measure: AskMeasure, _ project: Project) {
             revenue = measure.metric == .revenue
-            currency = revenue ? project.posthog?.baseCurrency : nil
+            currency = revenue ? project.askRevenueCurrency : nil
         }
 
         func value(_ number: Double, average: Bool = false) -> AskJSON {
             .number(number, digits: revenue ? currency.map(Format.moneyDigits) ?? 2 : average ? 1 : 0)
+        }
+
+        /// Use the displayed precision so e.g. cent-sized offsets cancelling to zero cannot yield a huge contribution.
+        func difference(_ current: Double, _ previous: Double) -> Double {
+            guard revenue else { return current - previous }
+            let factor = pow(10.0, Double(currency.map(Format.moneyDigits) ?? 2))
+            return ((current * factor).rounded() - (previous * factor).rounded()) / factor
         }
 
         func shown(_ number: Double) -> String {
@@ -133,7 +140,7 @@ enum AskOutput {
             AskJSON.Field(key: "metric", value: .string(measure.metric.rawValue))
         ]
         if measure.metric == .revenue {
-            fields.append(AskJSON.Field(key: "currency", value: project.posthog?.baseCurrency.map(AskJSON.string) ?? .null))
+            fields.append(AskJSON.Field(key: "currency", value: project.askRevenueCurrency.map(AskJSON.string) ?? .null))
         }
         if let event = measure.event {
             fields.append(AskJSON.Field(key: "event", value: .string(event)))
@@ -157,8 +164,14 @@ enum AskOutput {
 
     /// What a result is split by: "breakdown", and for an event property the property.
     static func breakdownFields(_ breakdown: AskBreakdown, measure: AskMeasure) -> [AskJSON.Field] {
-        [AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue))]
+        var fields = [AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue))]
             + (breakdown == .property ? [AskJSON.Field(key: "property", value: .string(measure.property ?? ""))] : [])
+        if !measure.groups.isEmpty {
+            fields.append(AskJSON.Field(key: "groups", value: .array(measure.groups.map { group in
+                .obj(["label": .string(group.label), "values": .array(group.values.map(AskJSON.string))])
+            })))
+        }
+        return fields
     }
 
     static func spanFields(_ span: AskSpan) -> [AskJSON.Field] {
@@ -179,10 +192,17 @@ enum AskOutput {
     static func daily(_ read: Daily, measure: AskMeasure, project: Project, span: AskSpan, breakdown: AskBreakdown, platform: String?, query: String?) -> AskOutcome {
         let zone = zone(project)
         let days = span.dayList(in: zone)
-        // Values by their sum over the span, the rest last.
-        let names = read.values.keys.filter { $0 != AskQueries.other }
-            .sorted { (read.values[$0]!.values.reduce(0, +), $1) > (read.values[$1]!.values.reduce(0, +), $0) }
-            + (read.values[AskQueries.other] == nil ? [] : [AskQueries.other])
+        // Keep requested groups in order, including groups with no events. Other splits rank by volume.
+        let names: [String]
+        if measure.groups.isEmpty {
+            let totals = read.values.mapValues { $0.values.reduce(0, +) }
+            let ranked = totals.keys.filter { $0 != AskQueries.other }
+                .sorted { (totals[$0]!, $1) > (totals[$1]!, $0) }
+            names = Array(ranked.prefix(AskQueries.dailyTop))
+                + (measure.isAdditive && totals[AskQueries.other] != nil ? [AskQueries.other] : [])
+        } else {
+            names = measure.groups.map(\.label) + [AskQueries.missing, AskQueries.other].filter { read.values[$0] != nil }
+        }
         let scale = Scale(measure, project)
         var fields = header(project, measure, breakdown: breakdown, platform: platform)
         fields.append(AskJSON.Field(key: "timeZone", value: .string(zone.identifier)))
@@ -203,6 +223,7 @@ enum AskOutput {
         }
         fields.append(AskJSON.Field(key: "rows", value: .array(rows)))
         if breakdown != .none, !measure.isAdditive {
+            if names.count < read.values.count { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
             fields.append(AskJSON.Field(key: "note", value: "A day's total counts each person once; the values can add up to more."))
         }
         // Whole days only: today is not over.
@@ -217,6 +238,13 @@ enum AskOutput {
                 scale.value(value, average: true)
             }
             let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+            if !measure.groups.isEmpty {
+                let groups = measure.groups.map { group -> AskJSON in
+                    let sum = whole.reduce(0.0) { $0 + (read.values[group.label]?[$1.day] ?? 0) }
+                    return .obj(["label": .string(group.label), "averageWholeDay": statistic(sum / Double(whole.count))])
+                }
+                summary.append(AskJSON.Field(key: "groups", value: .array(groups)))
+            }
             if whole.count > 7 {
                 let sorted = whole.map(\.value).sorted()
                 let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
@@ -243,8 +271,11 @@ enum AskOutput {
         } else {
             detail = names.filter { $0 != AskQueries.other && $0 != AskQueries.missing }.prefix(3).map { name in
                 let label = breakdown == .platform ? platformName(name, in: project) : name
-                let sum = read.values[name]!.values.reduce(0, +)
-                return "\(label) \(scale.shown(measure.isAdditive ? sum : sum / Double(days.count)))"
+                let values = read.values[name] ?? [:]
+                if measure.isAdditive { return "\(label) \(scale.shown(values.values.reduce(0, +)))" }
+                let complete = whole.isEmpty ? days : whole.map(\.day)
+                let sum = complete.reduce(0.0) { $0 + (values[$1] ?? 0) }
+                return "\(label) \(Format.decimal(sum / Double(complete.count), digits: 1))"
             }.joined(separator: " · ")
         }
         let trend = AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.total[$0] ?? 0) },
@@ -257,12 +288,36 @@ enum AskOutput {
     struct Window: Sendable {
         var current: Double
         var previous: Double
-        /// Breakdown values, most in the current window first.
-        var rows: [(value: String, current: Double, previous: Double)] = []
+        /// Breakdown values, ranked before the query was limited.
+        typealias Row = (value: String, current: Double, previous: Double)
+        var rows: [Row] = []
         /// Event occurrences beside distinct people. The empty key is the independent overall aggregate.
         var eventCounts: [String: (current: Int, previous: Int)] = [:]
         /// More values than `rows` holds.
         var more = false
+
+        /// All groups fit inside one query. Restore requested groups with no matching events, then use the
+        /// same ranking as HogQL. Demo supplies its complete set here before limiting too.
+        mutating func rank(_ measure: AskMeasure) {
+            for group in measure.groups where !rows.contains(where: { $0.value == group.label }) {
+                rows.append((group.label, 0, 0))
+                if measure.includesEventCounts { eventCounts[group.label] = (0, 0) }
+            }
+            let counts = eventCounts
+            func key(_ row: Row) -> (Int, Int, Double, Double, Double) {
+                let score = measure.order.score(current: row.current, previous: row.previous, events: counts[row.value]?.current ?? 0)
+                let known = measure.order == .current || ![AskQueries.missing, AskQueries.other].contains(row.value)
+                return (score.isFinite ? 1 : 0, known ? 1 : 0, score, row.current, row.previous)
+            }
+            rows.sort { lhs, rhs in
+                let a = key(lhs), b = key(rhs)
+                return a == b ? lhs.value < rhs.value : a > b
+            }
+            if rows.count > AskQueries.windowTop {
+                more = true
+                rows.removeLast(rows.count - AskQueries.windowTop)
+            }
+        }
     }
 
     static func window(_ read: Window, measure: AskMeasure, project: Project, window: AskWindow, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?, now: Date, query: String?) -> AskOutcome {
@@ -283,9 +338,24 @@ enum AskOutput {
         fields.append(AskJSON.Field(key: "current", value: describe(pair.current, until: pair.sameTime ? pair.current.end : nil)))
         fields.append(AskJSON.Field(key: "previous", value: describe(pair.previous, until: pair.sameTime ? pair.previous.end : nil)))
         let counts = read.eventCounts[""]
+        let order = measure.order
+        let compareDelta = order == .increase || order == .decrease
+        let net = scale.difference(read.current, read.previous)
+        func ratio(_ value: Double?, _ base: Double) -> Double? { base > 0 ? value.map { $0 / base } : nil }
+        func perPerson(_ events: Int?, _ people: Double) -> Double? { ratio(events.map(Double.init), people) }
+        func chartValues(_ row: Window.Row) -> (current: Double?, previous: Double?) {
+            let events = read.eventCounts[row.value]
+            switch order {
+            case .events: return (events.map { Double($0.current) }, events.map { Double($0.previous) })
+            case .perPerson: return (perPerson(events?.current, row.current), perPerson(events?.previous, row.previous))
+            case .share: return (ratio(row.current, read.current).map { $0 * 100 }, ratio(row.previous, read.previous).map { $0 * 100 })
+            default: return (row.current, row.previous)
+            }
+        }
         fields.append(AskJSON.Field(key: "total", value: .obj([
             "current": scale.value(read.current), "previous": scale.value(read.previous),
             "changePercent": AskJSON.change(read.current, from: read.previous),
+            "delta": compareDelta ? scale.value(net) : nil,
             "currentEvents": counts.map { .int($0.current) }, "previousEvents": counts.map { .int($0.previous) }
         ])))
         if breakdown != .none {
@@ -296,15 +366,32 @@ enum AskOutput {
             var columns = [measure.property ?? breakdown.rawValue, "current", "previous", "changePercent"]
             let withCounts = read.eventCounts[""] != nil
             if withCounts { columns += ["currentEvents", "previousEvents"] }
+            if order != .current { fields.append(AskJSON.Field(key: "orderBy", value: .string(order.rawValue))) }
+            if order == .share { columns += ["currentSharePercent", "previousSharePercent"] }
+            if order == .perPerson { columns += ["currentPerPerson", "previousPerPerson"] }
+            if compareDelta { columns += measure.isAdditive ? ["delta", "contributionPercent"] : ["delta"] }
             fields.append(AskJSON.Field(key: "columns", value: .array(columns.map(AskJSON.string))))
             fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { row in
                 var cells: [AskJSON] = [.string(row.value), scale.value(row.current), scale.value(row.previous), AskJSON.change(row.current, from: row.previous) ?? .null]
                 if withCounts {
                     cells += [read.eventCounts[row.value].map { .int($0.current) } ?? .null, read.eventCounts[row.value].map { .int($0.previous) } ?? .null]
                 }
+                if order == .share || order == .perPerson {
+                    let values = chartValues(row)
+                    let digits = order == .share ? 1 : 2
+                    cells += [values.current, values.previous].map { value in value.map { .number($0, digits: digits) } ?? .null }
+                }
+                if compareDelta {
+                    let delta = scale.difference(row.current, row.previous)
+                    cells.append(scale.value(delta))
+                    if measure.isAdditive { cells.append(net == 0 ? .null : .percent(delta / net)) }
+                }
                 return .array(cells)
             })))
             if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
+            if compareDelta && measure.isAdditive {
+                fields.append(AskJSON.Field(key: "basis", value: "contributionPercent = delta / total.delta; offsets allow negatives or over 100%."))
+            }
         }
         if !measure.isAdditive {
             var note = "Distinct across the whole window. For a daily average use metric_daily; whole_days selects a trailing window."
@@ -322,15 +409,27 @@ enum AskOutput {
             default: detail = String(localized: "\(current)，上 \(pair.previous.days) 天 \(previous)", bundle: .module)
             }
         } else {
-            detail = read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.prefix(3).map { row in
+            detail = read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.prefix(3).compactMap { row -> String? in
                 let label = breakdown == .platform ? platformName(row.value, in: project) : row.value
-                return "\(label) \(scale.shown(row.current))"
+                guard let value = chartValues(row).current else { return nil }
+                let text = switch order {
+                case .share: Format.percent(value / 100)
+                case .perPerson: Format.decimal(value)
+                default: scale.shown(value)
+                }
+                return "\(label) \(text)"
             }.joined(separator: " · ")
         }
-        let bars = breakdown == .none ? nil : AskVisual.bars(read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.map { row in
-            AskVisual.Point(label: breakdown == .platform ? platformName(row.value, in: project) : breakdown == .country ? Format.place(row.value) ?? row.value : row.value,
-                            value: row.current, previous: row.previous)
-        }, money: scale.currency != nil, currency: scale.currency, unit: scale.unit)
+        let points = read.rows.compactMap { row -> AskVisual.Point? in
+            guard row.value != AskQueries.other, row.value != AskQueries.missing else { return nil }
+            let values = chartValues(row)
+            guard let value = values.current else { return nil }
+            let label = breakdown == .platform ? platformName(row.value, in: project) : breakdown == .country ? Format.place(row.value) ?? row.value : row.value
+            return AskVisual.Point(label: label, value: value, previous: values.previous)
+        }
+        let currency = order == .share ? nil : scale.currency
+        let unit: AskVisual.Unit? = order == .share ? .percent : order == .perPerson ? .amount : scale.unit
+        let bars = breakdown == .none ? nil : AskVisual.bars(points, money: currency != nil, currency: currency, unit: unit)
         return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query, visual: bars)
     }
 
@@ -376,7 +475,7 @@ enum AskOutput {
         var days: [AskDay: [Int: (eligible: Int, back: Int)]] = [:]
     }
 
-    /// The days `retention` by day writes out, of `AskQueries.retentionDays`; the chart shows each of the first two weeks.
+    /// The observation days the answer can select, a subset of what the query reads.
     static let retentionShown = [1, 3, 7, 14, 30]
 
     static func retention(_ read: Retention, _ arguments: RetentionTool.Arguments, project: Project, span: AskSpan,
@@ -406,6 +505,8 @@ enum AskOutput {
         var rows: [AskJSON] = []
         var drawn: [InsightResult.Retention.Row] = []
         var eligible: [Int: Int] = [:], back: [Int: Int] = [:]
+        // Positions are actual days. Unqueried days between the second week and day 30 remain nil.
+        let days = 1...(AskQueries.retentionDays.last ?? 30)
         func rate(_ cell: (eligible: Int, back: Int)?) -> Double? {
             guard let cell, cell.eligible > 0 else { return nil }
             return Double(cell.back) / Double(cell.eligible)
@@ -424,30 +525,35 @@ enum AskOutput {
                 back[day, default: 0] += cell.back
             }
             // A day some of the cohort have not reached yet is still filling up.
-            let partial = (1...14).first { (cells[$0]?.eligible ?? 0) < size }
-            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size), rates: [1] + (1...14).map { rate(cells[$0]) }, partial: partial))
+            let partial = AskQueries.retentionDays.dropFirst().first { (cells[$0]?.eligible ?? 0) < size }
+            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size),
+                                                      rates: [1] + days.map { rate(cells[$0]) }, partial: partial))
         }
         let pooled = { (day: Int) -> Double? in
             guard let people = eligible[day], people > 0 else { return nil }
             return Double(back[day] ?? 0) / Double(people)
         }
-        let averages = retentionShown.compactMap { day in pooled(day).map { AskJSON.Field(key: "day\(day)", value: .percent($0)) } }
-        let bases = retentionShown.compactMap { day in eligible[day].flatMap { $0 > 0 ? AskJSON.Field(key: "day\(day)", value: .int($0)) : nil } }
+        let milestones = retentionShown.compactMap { day -> AskVisual.RetentionDay? in
+            guard let people = eligible[day], people > 0 else { return nil }
+            return .init(day: day, returned: back[day] ?? 0, eligible: people)
+        }
+        func observations(_ value: (AskVisual.RetentionDay) -> AskJSON) -> AskJSON {
+            .object(milestones.map { .init(key: "day\($0.day)", value: value($0)) })
+        }
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string(definition)),
             AskJSON.Field(key: "columns", value: .array((["cohort", "new"] + retentionShown.map { "day\($0)" }).map { .string($0) })),
             AskJSON.Field(key: "rows", value: .array(rows)),
-            AskJSON.Field(key: "averagePercent", value: .object(averages)),
-            AskJSON.Field(key: "averageOverPeople", value: .object(bases)),
+            AskJSON.Field(key: "averagePercent", value: observations { .percent($0.rate) }),
+            AskJSON.Field(key: "averageOverPeople", value: observations { .int($0.eligible) }),
             AskJSON.Field(key: "cohortPeople", value: .int(weeks.reduce(0) { $0 + (read.days[$1]?[0]?.eligible ?? 0) })),
-            AskJSON.Field(key: "returnedPeople", value: .object(retentionShown.compactMap { day in
-                (eligible[day] ?? 0) > 0 ? AskJSON.Field(key: "day\(day)", value: .int(back[day] ?? 0)) : nil
-            })),
+            AskJSON.Field(key: "returnedPeople", value: observations { .int($0.returned) }),
             AskJSON.Field(key: "note", value: "Day cells are [returned, eligible, percent]. Only completed observation days are eligible; null means none. averagePercent pools the eligible people across cohorts.")
         ]
         let detail = pooled(1).map { String(localized: "次日留存 \(Format.percent($0))", bundle: .module) }
-        let visual = AskVisual.retention(InsightResult.Retention(period: "Day", rows: drawn, mean: [1] + (1...14).map(pooled)))
+        let visual = AskVisual.retention(InsightResult.Retention(period: "Day", rows: drawn, mean: [1] + days.map(pooled)),
+                                         days: milestones)
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: visual)
     }
 
@@ -553,7 +659,7 @@ enum AskOutput {
             String(localized: "日均 \(Format.compact(Int((Double(row.personDays) / days).rounded()))) 人 · 每人每天 \(Format.decimal(row.mean, digits: 1)) 分钟", bundle: .module)
         }
         let bars = parts.count >= 2
-            ? AskVisual.bars(parts.map { AskVisual.Point(label: platformName($0.platform, in: project), value: ($0.mean * 10).rounded() / 10) }, money: false)
+            ? AskVisual.bars(parts.map { AskVisual.Point(label: platformName($0.platform, in: project), value: $0.mean) }, money: false, unit: .minutes)
             : nil
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: bars)
     }
@@ -573,13 +679,16 @@ enum AskOutput {
             AskJSON.Field(key: "windowDays", value: .int(windowDays))
         ]
         fields += spanFields(span)
-        let stepPercent: [AskJSON] = totals.indices.map { index in
-            index == 0 ? 100 : totals[index - 1] > 0 ? .percent(Double(totals[index]) / Double(totals[index - 1])) : .null
+        let bases = totals.indices.map { totals[max(0, $0 - 1)] }
+        let stepPercent: [AskJSON] = zip(totals, bases).map { count, base in
+            base > 0 ? .percent(Double(count) / Double(base)) : .null
         }
         fields.append(AskJSON.Field(key: "total", value: .obj([
             "people": .array(totals.map { .int($0) }),
             "conversionPercent": conversion(totals),
-            "stepPercent": .array(stepPercent)
+            "stepPercent": .array(stepPercent),
+            "stepBase": .array(bases.map(AskJSON.int)),
+            "notYetReached": .array(zip(totals, bases).map { .int($1 - $0) })
         ])))
         if byWeek {
             fields.append(AskJSON.Field(key: "columns", value: .array((["week"] + steps.indices.map { "step\($0 + 1)" } + ["conversionPercent"]).map { .string($0) })))
@@ -587,8 +696,11 @@ enum AskOutput {
                 .array([.string(row.week.description)] + row.steps.map { .int($0) } + [conversion(row.steps)])
             })))
         }
-        if span.end.addingTimeInterval(-Double(windowDays) * 86_400) < now {
-            fields.append(AskJSON.Field(key: "note", value: .string("People who started in the last \(windowDays) days may still go on.")))
+        let lastObservation = span.end.addingTimeInterval(Double(windowDays) * 86_400)
+        fields.append(AskJSON.Field(key: "observationComplete", value: .bool(lastObservation <= now)))
+        if lastObservation > now {
+            let cutoff = now.addingTimeInterval(-Double(windowDays) * 86_400)
+            fields.append(AskJSON.Field(key: "note", value: .string("Observed conversion includes unfinished windows for people entering after \(AskWork.time(cutoff, zone: zone(project))). They can still advance.")))
         }
         let detail = totals.first.flatMap { $0 > 0 ? String(localized: "转化 \(Format.percent(Double(totals.last ?? 0) / Double($0)))", bundle: .module) : nil }
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: AskVisual.funnel(steps, people: totals))
@@ -681,10 +793,13 @@ enum AskOutput {
         let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
         // The line asked for, a value a day; money in USD like the rest of RevenueCat's numbers. Only a sum (revenue, new
         // customers) has a day not over yet; MRR and subscriptions are as they stand.
-        let line = columns.first { $0.key == chart.column }
-        let trend = line.flatMap { line in
-            AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) },
-                            money: line.money, partialLast: line.additive && span.partialDay == days.last)
+        let trend = columns.firstIndex { $0.key == chart.column }.flatMap { index -> AskVisual? in
+            let line = columns[index]
+            let points = days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) }
+            var visual = AskVisual.trend(points, money: line.money, partialLast: line.additive && span.partialDay == days.last)
+            visual?.trendColumn = index + 1
+            visual?.trendTotal = line.additive ? "sums." + line.key : nil
+            return visual
         }
         return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query, visual: trend)
     }

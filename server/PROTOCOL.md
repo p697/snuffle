@@ -250,7 +250,8 @@ it.
 
 The person chose to send one answer: `transcript` is `{ "question", "context", "attached", "model", "steps": [{ "name",
 "arguments", "output" }], "answer" }` as the phone had it (`model`: `official` or `<provider>:<model id>` for an own
-key; the answer's `images` as the source each was from, not their addresses), at most 256 KB of JSON; `note` is
+key). The app checks consent and the original project and source grants at send time. It blanks `remember` and
+`forget` and replaces image addresses with source names. The transcript is at most 256 KB of JSON. `note` is
 their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
 
 ## The question on the phone
@@ -290,6 +291,13 @@ The unannotated steps remain the source for numeric verification.
   between, a last turn longer than 100,000 characters), it begins afresh with the newest 6 as plain words; an earlier
   question then names what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on
   dashboard 77`), without the snapshot.
+  The phone binds each checkpoint to its readable projects, resources and connections. On a scope change it
+  omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
+  Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
+  earlier injected notes, tool results and thinking. An automatic resume needs a matching, unfinished checkpoint
+  from that exact attempt with only known reads. Writes, unknown steps or a missing checkpoint require a manual
+  retry. An automatic API switch also stops after a write. Withdrawing consent prevents earlier turns from
+  entering follow-ups or resuming automatically after consent is granted again.
   Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context
@@ -330,9 +338,9 @@ lists the PostHog events whose names say a payment went through, each with its a
 the surfaces it came from, as `["purchase (amount value; from web)", "app_purchase_succeeded (no amount; from ios)"]`;
 `counting.revenue` names only the one the revenue cards add up. The app looks for them weekly.
 
-A follow-up repeats only what changed since the previous question: while everything but `now` is the same, its
-context is `{"now": "…", "unchanged": true}`; notes and place the same are left out, and notes all gone are
-`<memory>\n(none)\n</memory>`. After a cut, or when the conversation begins afresh, everything is sent again.
+A follow-up repeats only what changed since the previous question. While everything but `now` is the same, its
+context is `{"now": "…", "unchanged": true}`. Unchanged notes and place are left out. After a cut or a change to
+memory, the phone sends fresh context, place and any currently visible notes.
 
 After it, when 问问 keeps notes from what the person said, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
@@ -362,6 +370,8 @@ The person attached these from the app to this message; "this", "it" and "this c
   display, query (≤ 4,000 characters) and `shown`, the result as `insight` returns it, or a note when none had landed.
 - `answer_chart`: `kind` and, for a PostHog chart, its query and result (and `chart` when it is saved); for the app's
   own charts, what the step ran (`ran`, ≤ 2,000 characters) and its `points`, funnel steps, cohorts or ratings.
+  Points preserve the source precision and carry the currency or unit when known. Day retention includes
+  `observationDays` with the returned and eligible counts. A reused chart retains its original read time.
 - `card_number`: `metric` (as the context's numbers name it), `value`, and `previous` with `against` when the card
   sets it against one.
 
@@ -396,12 +406,12 @@ them elsewhere.
 | --- | --- | --- | --- |
 | `events` | `project`, `days` (1–30, default 7), `search` (words in the name, any of them, case ignored), `platform` | `split` | The project's events in the window, most people first (≤ 60): name, people, count. With `search`, only names containing one of its words; with `platform`, only that platform's sends. |
 | `event_properties` | `project`, `event` | — | Reporting SDKs ($lib) and the event's own properties in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent. |
-| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
-| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property` | `numbers`, `split` | Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `"more"` when there are others). |
-| `property_stats` | `project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by` | `numbers`, `split` | Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication) | `trend` | One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures. |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication), `order_by` (current, share, increase, decrease, growth, events or events_per_person) | `numbers`, `split` | Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `"more"` when there are others). |
+| `property_stats` | `project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by`, `order_by` (sends or true_percent for boolean groups) | `numbers`, `split` | Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets. |
 | `retention` | `project`, `weeks`, `period`, `from`, `to`, `platform`, `start`, `returning` or `use_activity`, `start_where`, `return_where`, `start_platform`, `return_platform` | `retention` | Weekly cohorts over the entry dates, with independent entry and return conditions. Day N includes returned and eligible people, and the pooled percentage over completed observation days. |
 | `engagement` | `project`, `from`, `to` (whole days, default the 7 before today, at most 31), `platform` | `split` | Per platform and in total: active people, average daily active, daily over window active, active days per person, sessions and minutes per person per active day (mean, median, 90th percentile, share under a minute), from each session's first to last event. |
-| `funnel` | `project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
+| `funnel` | `project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with step denominators, observed conversion and whether observation is complete. |
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | `split` | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
 | `dashboards` | `project`, `dashboard` | — | Without `dashboard`, the project's dashboards (≤ 200): id, name, description, pinned, `home`, tags. With it, its tiles in layout order: `tile` (tile id), `chart` (insight id), name, kind, display, description, the query (≤ 1,500 characters) and layout, or a text card's Markdown. |
 | `insight` | `project`, `chart` (id or short id) | `chart` | The insight: id, short id, name, description, the full query, `dashboards` (ids), tags, last modified, its URL, and its result now (series with labels and totals, funnel steps, cohorts or rows; ≤ 92 points, 200 rows). Drawn as the dashboard draws it. |
@@ -528,9 +538,10 @@ whole object:
   comparison cannot be checked, only the comparison goes. If the value or a number marked `[n]` conflicts,
   the app removes the card and marker while preserving the person's readable answer. Web cards require a
   returned external link and are not checked against numeric cells.
-- The app places the card after the paragraph or list that first cites it. A card the text does not cite shows
-  after the text. The phone keeps resolved field paths and turn and project ids locally. They are not added
-  to subsequent model requests.
+- A single verified number is a tappable highlight in the sentence. A comparison that would otherwise be
+  lost and a group of numbers also get tiles. VoiceOver and Switch Control retain independently focusable
+  buttons. A card the text does not cite shows after the text. The phone keeps resolved field paths and
+  turn and project ids locally. They are not added to subsequent model requests.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers
@@ -539,7 +550,10 @@ whole object:
   - Charts (≤ 4): a tool output the app can draw (a day-by-day trend from `metric_daily` or `revenue`, a breakdown
     from `metric_window` with one, `traffic_sources` or `revenue_breakdown`, a `funnel`, a `retention`, each store's
     rating from `reviews`, a PostHog chart from `insight` or `chart`) starts with `"chart": "rN"`, N being the call's
-    place in the run; the model names those (a call id works too).
+    place in the conversation. The provider call id also works. A follow-up can name a chart from an earlier
+    turn while the model still has the result in scope. The phone resolves the verified reference to its
+    original step after the answer arrives. It stores a local pointer rather than another copy of the result.
+    Switching observation days and expanding weekly cohorts use the original snapshot without a request.
   - Reviews (≤ 3): a `reviews` output carries `"ref": "rN"` and numbers each review (`"n"`); the model names one as
     `"r3.2"` (or the call id and `n`), and an attached review by its ref (`"a1"`). The app shows the review as the
     phone holds it.
@@ -578,11 +592,13 @@ whole object:
   `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
-- `remember` (≤ 3) and `forget`: what the person wrote in this message that is worth keeping, because they asked or
-  because it is a lasting fact about their products, plans or themselves (`text` in their words,
-  `project` an id from the context or null), and the `<memory>` ids of notes they say no longer hold. Once the answer
-  is done the app drops those notes, then keeps the new ones (one line each, the same note once; an unknown project
-  is the question's), and shows each change under the answer with an undo; with memory full it shows the note as not
-  kept. A scheduled task's own question changes nothing.
+- `remember` (≤ 3) holds lasting facts or preferences from the current message in the person's own words.
+  `project` is a readable project id, `"all"` for personal or shared notes, or null to inherit the question's
+  scope. `forget` holds exact, unique ids from the visible `<memory>` list. A correction pairs an old id and its
+  replacement in order, before any standalone changes. A null project on a correction keeps the old scope.
+  Unknown projects, ambiguous or hidden ids and malformed scopes invalidate the changes together. Once the
+  answer finishes, the phone checks the visible notes again and applies each correction as one undoable change,
+  even at capacity. The same text can be kept once per scope. A full book declines additions. One-off overrides
+  apply only through direct follow-ups and a scheduled task's own question changes no notes.
 
 A final message that is not this JSON is shown as a plain answer without cards.

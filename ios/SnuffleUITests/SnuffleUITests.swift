@@ -1902,6 +1902,25 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["askReportSend"].exists)
     }
 
+    func testFeedbackExplainsLostProjectAccess() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-feedbackFixture", "-feedbackRestricted",
+                               "-askServer", "http://127.0.0.1:1", "-tab", "ask"], language: language)
+            if language == "de" { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
+            app.launch()
+            let down = app.buttons["askRateDown"]
+            XCTAssertTrue(down.waitForExistence(timeout: 8))
+            down.tap()
+            let reason = app.staticTexts["askReportUnavailable"]
+            XCTAssertTrue(reason.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.frame.insetBy(dx: 16, dy: 44).contains(reason.frame),
+                          "The explanation must clear the rounded bottom corners of the compact sheet.")
+            XCTAssertFalse(app.buttons["askReportSend"].exists)
+            attach(app, name: "feedback-access-" + language)
+            app.terminate()
+        }
+    }
+
     func testOwnKeyAnswerOffersFeedbackOnLongPress() {
         let app = launchLive(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
@@ -1924,9 +1943,12 @@ final class SnuffleUITests: XCTestCase {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         let replies = AsyncStream<String>.makeStream()
         let queue = DispatchQueue(label: "feedback-test")
+        // A consenting Ask session also refreshes its account when the tab opens. Only feedback can consume a reply.
+        let feedback = Data("POST /api/v1/ask/feedback ".utf8)
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+            connection.receive(minimumIncompleteLength: feedback.count, maximumLength: 65536) { data, _, _, _ in
+                guard data?.starts(with: feedback) == true else { connection.cancel(); return }
                 Task {
                     var iterator = replies.stream.makeAsyncIterator()
                     guard let status = await iterator.next() else { connection.cancel(); return }
@@ -3155,6 +3177,55 @@ final class SnuffleUITests: XCTestCase {
         app.swipeLeft()
         XCTAssertEqual(app.staticTexts["askImagePosition"].label, "2 / 10")
         attach(app, name: "ask-sent-gallery")
+    }
+
+    func testAskInlineNumberOpensEvidence() {
+        let app = launch(["-askConsented", "-tab", "ask", "-askInlineNumberFixture"])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["askCard-1"].exists)
+        attach(app, name: "ask-inline-number")
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).tap()
+        XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["PostHog"].firstMatch.exists)
+        attach(app, name: "ask-inline-evidence")
+    }
+
+    func testAskReusedChartAndComparisonSources() { checkAskEvidence(language: "zh-Hans") }
+    func testAskEvidenceGermanLayout() { checkAskEvidence(language: "de") }
+    func testAskEvidenceArabicLayout() { checkAskEvidence(language: "ar") }
+
+    private func checkAskEvidence(language: String) {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askEvidenceFixture", "-tab", "ask"], language: language)
+        app.launch()
+        let reading = app.descendants(matching: .any)["askRetentionReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 6))
+        XCTAssertTrue(reading.label.contains("60"), reading.label)
+        let card = app.buttons["askCard-1"].firstMatch
+        // A localized percent marker belongs to the text above the chart, never a loose card below it.
+        XCTAssertLessThan(card.frame.maxY, reading.frame.minY)
+        let first = app.buttons["askRetentionDay-1"].firstMatch
+        let last = app.buttons["askRetentionDay-30"].firstMatch
+        XCTAssertTrue(first.exists && last.exists)
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        attach(app, name: "ask-retention-\(language)")
+        first.tap()
+        XCTAssertTrue(reading.label.contains("512"), reading.label)
+        last.tap()
+        XCTAssertTrue(reading.label.contains("60"), reading.label)
+        let weeks = app.buttons["askRetentionWeeks"].firstMatch
+        XCTAssertTrue(weeks.exists)
+        if weeks.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        weeks.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askRetentionCohorts"].firstMatch.waitForExistence(timeout: 4))
+        if weeks.frame.maxY > app.frame.height * 0.55 { app.swipeUp() }
+        attach(app, name: "ask-retention-weeks-\(language)")
+        if card.frame.midY < app.frame.height * 0.19 { app.swipeDown() }
+        card.tap()
+        XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 23'")).firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 16'")).firstMatch.exists)
+        attach(app, name: "ask-evidence-\(language)")
     }
 
     func testAskDenseTrendSelectionAndScrolling() {

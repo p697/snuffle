@@ -138,20 +138,13 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
             links.append(AskLink(title: title, url: url))
         }
-        var remember: [AskNote] = []
-        for item in raw["remember"]?.items ?? [] {
-            let text = MemoryNote.clean(item["text"]?.string ?? "")
-            let project = item["project"]?.string?.trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty, !remember.contains(where: { $0.text == text }) else { continue }
-            remember.append(AskNote(text: text, project: project?.isEmpty == false ? project : nil))
-        }
-        let forget = (raw["forget"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let (remember, forget) = AskNote.changes(in: raw)
         var result = AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
             followUps: choices.isEmpty ? Array(followUps.prefix(3)) : [], choices: Array(choices.prefix(AskChoice.limit)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
-            remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+            remember: remember, forget: forget
         )
         if case .number(let n) = raw["summaryParagraphs"], n == 1 || n == 2 {
             result.summaryParagraphs = Int(n)
@@ -273,6 +266,21 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         return result
     }
 
+    /// A checked number in a sentence is already a link to its evidence. Keep the extra tile when
+    /// the answer would otherwise lose a comparison. Older cards have no resolved field.
+    public var needsNumberTiles: Bool {
+        guard cards.count == 1, let card = cards.first, card.field != nil else { return !cards.isEmpty }
+        guard let previous = card.previous else { return false }
+        guard card.previousCallId == card.callId else { return true }
+        let before = card.text(previous)
+        guard before != card.text(card.value) else { return true }
+        return !answer.ranges(of: before).contains { range in
+            let left = answer[..<range.lowerBound].last
+            let right = answer[range.upperBound...].first
+            return left?.isNumber != true && right?.isNumber != true && right != "%"
+        }
+    }
+
     /// How the checked text names a figure it places: its kind and its place among that kind's ("chart1").
     func token(_ figure: AskFigure) -> String? {
         let index: Int? = switch figure {
@@ -343,8 +351,7 @@ public enum AskMood: String, Codable, CaseIterable, Sendable {
     case calm, glad, cheer, concerned, puzzled
 }
 
-/// A note an answer asks to keep: one sentence in the person's words, and the project it is about by its id in the
-/// context.
+/// A note an answer asks to keep. Nil inherits the question's scope or a corrected note's previous scope.
 public struct AskNote: Codable, Hashable, Sendable {
     public var text: String
     public var project: String?
@@ -356,6 +363,53 @@ public struct AskNote: Codable, Hashable, Sendable {
 
     /// At most this many from one answer.
     static let limit = 3
+    /// Explicitly global even when asked about one project. Project ids are hexadecimal.
+    public static let allProjects = "all"
+
+    /// Read both lists together. A malformed scope or half of a correction must never become a global note or a
+    /// standalone delete. The strict answer schema requires an explicit string or null for each scope.
+    static func changes(in raw: JSONValue) -> ([AskNote], [String]) {
+        let requested = raw["remember"]?.items ?? []
+        let dropped = raw["forget"]?.items ?? []
+        guard raw["remember"] == nil || raw["remember"]?.items != nil,
+              raw["forget"] == nil || raw["forget"]?.items != nil,
+              requested.count <= limit, dropped.count <= MemoryNote.limit else { return ([], []) }
+        var ids: [String] = []
+        for value in dropped {
+            guard case .string(let name) = value else { return ([], []) }
+            let id = AskRun.normalized(name)
+            guard !id.isEmpty else { return ([], []) }
+            ids.append(id)
+        }
+        var remember: [AskNote] = []
+        var forget: [String] = []
+        for (index, item) in requested.enumerated() {
+            guard case .string(let value) = item["text"] else { return ([], []) }
+            let text = MemoryNote.clean(value)
+            let project: String?
+            switch item["project"] {
+            case .null: project = nil
+            case .string(let value):
+                let id = AskRun.normalized(value)
+                guard !id.isEmpty else { return ([], []) }
+                project = id
+            default: return ([], [])
+            }
+            guard !text.isEmpty else { return ([], []) }
+            let note = AskNote(text: text, project: project)
+            // Identical replacements can inherit different projects. Collapse only repeated pairs.
+            if ids.indices.contains(index) {
+                if let earlier = forget.firstIndex(of: ids[index]) {
+                    guard remember[earlier] == note else { return ([], []) }
+                    continue
+                }
+                forget.append(ids[index])
+            } else if remember.dropFirst(forget.count).contains(note) { continue }
+            remember.append(note)
+        }
+        for id in ids.dropFirst(requested.count) where !forget.contains(id) { forget.append(id) }
+        return (remember, forget)
+    }
 }
 
 /// A review an answer shows (`Review.id` once checked; "r3.2" as the model names it), with the reply 问问 drafted
@@ -377,6 +431,8 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var value: Double
     /// `count`, `money`, `percent`, `rating` or `number`.
     public var format: String
+    /// Display units are taken from the cited field on the phone.
+    public var unit: AskVisual.Unit?
     public var currency: String?
     public var previous: Double?
     public var previousLabel: String?
@@ -388,6 +444,34 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var field: String?
     public var previousCallId: String?
     public var previousField: String?
+    /// Exact source dates for two independent reads. Partial windows retain the tool's own description.
+    public var period: Period?
+    public var previousPeriod: Period?
+
+    public var comparisonLabel: String? {
+        previousCallId != callId ? previousPeriod?.label ?? previousLabel : previousLabel
+    }
+
+    public struct Period: Codable, Hashable, Sendable {
+        public let from: String
+        public let to: String
+
+        init?(_ span: JSONValue?) {
+            guard span?["until"] == nil, span?["partialDay"] == nil,
+                  let first = span?["from"]?.text, let last = span?["to"]?.text,
+                  first <= last, AskDay(first) != nil, AskDay(last) != nil else { return nil }
+            from = first
+            to = last
+        }
+
+        public var label: String {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            return (from == to ? [from] : [from, to]).compactMap(AskDay.init).map {
+                Format.date($0.start(in: .gmt), now: .now, calendar: calendar)
+            }.joined(separator: "–")
+        }
+    }
 
     public init(label: String, value: Double, format: String = "count", currency: String? = nil, previous: Double? = nil, previousLabel: String? = nil, note: String? = nil, source: String, callId: String? = nil, previousCallId: String? = nil) {
         self.label = label
@@ -409,7 +493,8 @@ public struct AskCard: Codable, Hashable, Sendable {
 
     /// The number as the card shows it.
     public func text(_ value: Double) -> String {
-        switch format {
+        if let unit { return unit.text(value) }
+        return switch format {
         case "money": currency.map { Format.money(value, currency: $0) } ?? Format.money(value)
         case "percent": Format.percent(value / 100)
         case "rating": Format.rating(value)
@@ -485,7 +570,7 @@ public enum AskText {
         return runs
     }
 
-    /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces;
+    /// The number written just before a marker: digits with their localized separators, sign, currency and unit;
     /// or such a number and a word of at most two letters after it ("21 人[1]", "9,572 美元[1]"), which is where a
     /// sentence in Chinese tends to put the marker.
     static func citedNumber(in text: Substring) -> Substring {
@@ -500,22 +585,45 @@ public enum AskText {
         }
         guard unit < text.endIndex, text.distance(from: unit, to: text.endIndex) <= 2 else { return none }
         var end = unit
-        if end > text.startIndex, text[text.index(before: end)] == " " { end = text.index(before: end) }
+        if end > text.startIndex, text[text.index(before: end)].isWhitespace { end = text.index(before: end) }
         let before = trailingNumber(text[..<end])
         return before.isEmpty ? none : text[before.startIndex...]
     }
 
-    private static let allowedNumberCharacters = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
+    private static let numberMarks = Set(".,٫٬+−-万千亿kKmMbB×x\u{200e}\u{200f}\u{061c}\u{2066}\u{2069}") // l10n-ignore
+    private static func decimalDigit(_ character: Character) -> Bool {
+        character.unicodeScalars.first?.properties.generalCategory == .decimalNumber
+    }
+
+    private static let units = Set("%٪％$¥€£₩₹")
+    private static let separators = Set("\u{a0}\u{202f}\u{2009}")
 
     private static func trailingNumber(_ text: Substring) -> Substring {
         var start = text.endIndex
+        var sawDigit = false
         while start > text.startIndex {
             let previous = text.index(before: start)
-            guard allowedNumberCharacters.contains(text[previous]) else { break }
+            let character = text[previous]
+            let digit = decimalDigit(character)
+            if digit || numberMarks.contains(character) || units.contains(character) {
+                sawDigit = sawDigit || digit
+                start = previous
+                continue
+            }
+            // Locale formatters put spaces beside currency and percent symbols, and narrow
+            // nonbreaking spaces between groups of digits. Don't join adjacent prose numbers.
+            guard previous > text.startIndex, start < text.endIndex,
+                  character == " " || separators.contains(character) else { break }
+            let leftIndex = text.index(before: previous)
+            let left = text[leftIndex], right = text[start]
+            let suffix = !sawDigit && decimalDigit(left) && units.contains(right)
+            let prefix = units.contains(left) && decimalDigit(right) &&
+                (leftIndex == text.startIndex || !decimalDigit(text[text.index(before: leftIndex)]))
+            guard suffix || prefix || separators.contains(character) && decimalDigit(left) && decimalDigit(right) else { break }
             start = previous
         }
         let candidate = text[start...]
-        return candidate.contains(where: \.isNumber) ? candidate : text[text.endIndex...]
+        return sawDigit ? candidate : text[text.endIndex...]
     }
 
     /// The cards the text cites, each once, in the order it first cites them.

@@ -45,11 +45,22 @@ extension AskThread {
     /// Where a referenced earlier step lives. Nil for this turn or an expired reference.
     public func origin(of callId: String) -> UUID? { reads[callId]?.turnId }
 
+    /// Only steps explicitly cited by a verified answer, never every result of the conversation.
+    public func citedEarlier(by answer: AskAnswer) -> [String: Origin] {
+        guard origins != nil else { return [:] }
+        var ids = Set(answer.charts + answer.cards.flatMap { [$0.callId, $0.previousCallId].compactMap { $0 } })
+        if let display = answer.exploration, ids.contains(display.callId) {
+            if let id = display.companionCallId { ids.insert(id) }
+            if let id = display.detail?.callId { ids.insert(id) }
+        }
+        return reads.filter { ids.contains($0.key) && $0.value.turnId != nil }
+    }
+
     /// The names an answer can use for the charts the phone can draw.
     public var charts: [String: String] {
         let reads = reads
         var names: [String: String] = [:]
-        for (id, origin) in reads where origin.chart && origin.turnId == nil {
+        for (id, origin) in reads where origin.chart {
             names[id] = id
             if reads[origin.ref] == nil { names[origin.ref] = id }
         }
@@ -67,6 +78,7 @@ struct AskEvidence {
         var field: String
         var unit: String
         var currency: String?
+        var period: AskCard.Period?
         /// The same measure in the same group can be compared across two windows.
         var measure: [String]
 
@@ -126,6 +138,7 @@ struct AskEvidence {
             var candidates = (facts[value] ?? []).filter {
                 $0.source == card.source && ($0.unit == card.format
                     || (["number", "count"].contains($0.unit) && ["number", "count"].contains(card.format))
+                    || ($0.unit == "minutes" && ["number", "count"].contains(card.format))
                     || ($0.unit == "number" && card.format == "money" && card.currency == nil))
                     && (card.currency == nil || $0.currency == card.currency?.uppercased())
             }
@@ -142,8 +155,10 @@ struct AskEvidence {
         guard current.count == 1, let fact = current.first else { return nil }
         checked.callId = fact.id
         checked.field = fact.field
+        checked.period = fact.period
         checked.currency = fact.currency
-        checked.format = fact.unit
+        checked.unit = fact.unit == "minutes" ? .minutes : nil
+        checked.format = checked.unit == .minutes ? "number" : fact.unit
         if let previous = card.previous {
             var before = matches(previous, ref: card.previousCallId).filter { fact.comparable(to: $0) }
             if card.previousCallId == nil, before.contains(where: { $0.id == fact.id }) {
@@ -152,10 +167,12 @@ struct AskEvidence {
             if before.count == 1, let comparison = before.first {
                 checked.previousCallId = comparison.id
                 checked.previousField = comparison.field
+                checked.previousPeriod = comparison.period
             } else {
                 checked.previous = nil
                 checked.previousCallId = nil
                 checked.previousField = nil
+                checked.previousPeriod = nil
                 checked.previousLabel = nil
             }
         }
@@ -168,16 +185,19 @@ struct AskEvidence {
                                 tool: String = "", project: String? = nil, multiple: Bool = false, root: String = "") {
         let metric = body["metric"]?.text
         let scope = [tool, metric ?? "", body["event"]?.text ?? "", body["count"]?.text ?? "",
-                     body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? ""]
+                     body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? "",
+                     body["breakdown"]?.text ?? "", body["property"]?.text ?? "", body["groups"]?.json ?? ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
+        let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil
+        let earlier = AskCard.Period(body["previous"] ?? body["before"])
         func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
-                    money: String? = nil) {
+                    money: String? = nil, period: AskCard.Period? = nil) {
             guard case .number(let value) = node, value.isFinite, wanted.contains(value) else { return }
             let code = unit == "money" ? money ?? currency : nil
             let format = unit == "money" && code == nil || unit == "count" && Int(exactly: value) == nil ? "number" : unit
             facts[value, default: []].append(Fact(id: id, source: source, project: project, field: field,
-                                                  unit: format, currency: code, measure: scope + [role, group]))
+                                                  unit: format, currency: code, period: period, measure: scope + [role, group]))
         }
 
         // Table cells are identified by the tool's own column names, never the displayed text of a group.
@@ -194,7 +214,8 @@ struct AskEvidence {
                         append(cell, path, "value", measured, group: index == 1 ? "" : column)
                     case "metric_window":
                         guard let kind = Self.window(column) else { continue }
-                        append(cell, path, kind.role, kind.unit ?? measured, group: group)
+                        append(cell, path, kind.role, kind.unit ?? measured, group: group,
+                               period: column.hasPrefix("previous") ? earlier : current)
                     case "retention":
                         if let rates = cell.items, rates.count == 3 {
                             for position in rates.indices {
@@ -219,11 +240,17 @@ struct AskEvidence {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
                 append(body["summary"]?[name], "summary.\(name)", name, unit)
             }
+            for (index, row) in (body["summary"]?["groups"]?.items ?? []).enumerated() {
+                guard let label = row["label"]?.string else { continue }
+                append(row["averageWholeDay"], "summary.groups.\(index).averageWholeDay", "averageWholeDay",
+                       measured == "money" ? measured : "number", group: label)
+            }
             // High and low are already present as dated rows, with the same values.
         case "metric_window":
             for (name, node) in body["total"]?.fields ?? [:] {
                 guard let kind = Self.window(name) else { continue }
-                append(node, "total.\(name)", kind.role, kind.unit ?? measured)
+                append(node, "total.\(name)", kind.role, kind.unit ?? measured,
+                       period: name.hasPrefix("previous") ? earlier : current)
             }
             // Older results grouped each total under its window.
             for name in ["current", "previous"] { append(body[name]?["total"], "\(name).total", "value", measured) }
@@ -237,13 +264,13 @@ struct AskEvidence {
         default:
             // Other tools and the cached context expose named aggregates. Ignore filters, arbitrary
             // metadata, arguments, ids and all free text, even when a note happens to contain a number.
-            func visit(_ node: JSONValue, path: String, group: String, store: String?, money: String?, depth: Int) {
+            func visit(_ node: JSONValue, path: String, group: String, store: String?, money: String?, display: String?, depth: Int) {
                 guard depth < 8 else { return }
                 if let list = node.items {
                     for (i, item) in list.enumerated() {
                         let next = "\(path).\(i)"
                         let key = item["part"]?.text.map { path + "." + $0 } ?? next
-                        visit(item, path: next, group: key, store: store, money: money, depth: depth + 1)
+                        visit(item, path: next, group: key, store: store, money: money, display: display, depth: depth + 1)
                     }
                     return
                 }
@@ -251,29 +278,36 @@ struct AskEvidence {
                 let store = node["store"]?.text ?? store
                 let money = node["currency"]?.text?.uppercased() ?? money
                 let measure = node["metric"]?.text
+                let display = node["unit"]?.text ?? display
                 for (key, value) in fields {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" { continue }
                     if value.fields != nil || value.items != nil {
-                        if ["values", "people", "stepPercent", "byStars", "activeLast14Days"].contains(key),
+                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "activeLast14Days"].contains(key),
                            let list = value.items, !multiple || store == source {
                             for (index, item) in list.enumerated() {
                                 let unit = key == "stepPercent" ? "percent" : "count"
                                 append(item, "\(next).\(index)", key, unit, group: group)
                             }
                         } else {
-                            visit(value, path: next, group: next, store: store, money: money, depth: depth + 1)
+                            visit(value, path: next, group: next, store: store, money: money, display: display, depth: depth + 1)
                         }
                         continue
                     }
                     guard !multiple || store == source else { continue }
                     let role = key.hasSuffix("Before") ? String(key.dropLast(6)) : key == "previous" ? "value" : key
                     guard var unit = Self.unit(role) else { continue }
-                    if role == "value", let measure, Metric(id: measure)?.isMoney == true { unit = "money" }
-                    append(value, next, role, unit, group: group, money: money)
+                    if role == "value" {
+                        if display == "minutes" { unit = "minutes" }
+                        if money != nil && source == "context" && (path.hasPrefix("attached.") || measure.flatMap(Metric.init(id:))?.isMoney == true) {
+                            unit = "money"
+                        }
+                    }
+                    append(value, next, role, unit, group: group, money: money,
+                           period: key.hasSuffix("Before") ? earlier : current)
                 }
             }
-            visit(body, path: root, group: root, store: nil, money: currency, depth: 0)
+            visit(body, path: root, group: root, store: nil, money: currency, display: nil, depth: 0)
         }
     }
 
@@ -282,6 +316,10 @@ struct AskEvidence {
         case "current", "previous": ("value", nil)
         case "currentEvents", "previousEvents": ("events", "count")
         case "changePercent": ("change", "percent")
+        case "delta": ("delta", nil)
+        case "currentSharePercent", "previousSharePercent": ("share", "percent")
+        case "contributionPercent": ("contribution", "percent")
+        case "currentPerPerson", "previousPerPerson": ("eventsPerPerson", "number")
         default: nil
         }
     }
@@ -289,10 +327,12 @@ struct AskEvidence {
     private static func unit(_ key: String) -> String? {
         switch key {
         case "rating": "rating"
+        case "percent": "percent"
         case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
              "grossPayments", "refundedAmount", "proceeds": "money"
-        case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90": "number"
-        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "visitors", "sessions",
+        case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay": "number"
+        case "minutesMean", "minutesMedian", "minutesP90": "minutes"
+        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "sends", "true", "visitors", "sessions", "returned", "eligible",
              "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
              "reviewsLast7Days", "lowReviewsLast7Days": "count"
@@ -309,12 +349,18 @@ extension AskCard {
     /// A citation may round in the sentence ("3,762" for 3761.7) but must not make a different number
     /// tappable. This checks presentation only. It cannot create a fact or choose a source.
     func agrees(with text: String) -> Bool {
-        if text.contains("%") && format != "percent" { return false }
+        if text.contains(where: { "%٪％".contains($0) }) && format != "percent" { return false }
         for (symbol, codes) in Self.currencySymbols where text.contains(symbol) {
             guard format == "money", currency.map(codes.contains) != false else { return false }
         }
         let negative = text.contains("-") || text.contains("−")
-        let raw = text.filter { $0.isNumber || $0 == "." || $0 == "," }
+        let raw = text.reduce(into: "") { result, mark in
+            switch mark {
+            case ".", "٫": result.append(".")
+            case ",", "٬": result.append(",")
+            default: if mark.unicodeScalars.first?.properties.generalCategory == .decimalNumber, let digit = mark.wholeNumberValue { result.append(String(digit)) }
+            }
+        }
         guard !raw.isEmpty, raw.count <= 32 else { return false }
         let scale: Double
         switch text.last {

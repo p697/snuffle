@@ -351,17 +351,28 @@ final class SelectableTextView: UITextView, UIGestureRecognizerDelegate {
         highlightLayer.path = path
     }
 
-    private func citedCard(at point: CGPoint) -> Int? {
+    /// Short numbers have the same target as a button. In overlapping padding prefer the nearer glyph.
+    func citedCard(at point: CGPoint) -> Int? {
         guard let attributed = attributedText, attributed.length > 0 else { return nil }
         let full = NSRange(location: 0, length: attributed.length)
         var hit: Int?
+        var nearest = CGFloat.infinity
         attributed.enumerateAttribute(.askCiteCard, in: full) { value, range, stop in
             guard let card = value as? Int else { return }
             for rect in rects(for: range) {
-                if rect.insetBy(dx: -6, dy: -6).contains(point) {
+                let padX = max(6, (44 - rect.width) / 2)
+                let padY = max(6, (44 - rect.height) / 2)
+                guard rect.insetBy(dx: -padX, dy: -padY).contains(point) else { continue }
+                let dx = max(0, abs(point.x - rect.midX) - rect.width / 2)
+                let dy = max(0, abs(point.y - rect.midY) - rect.height / 2)
+                let distance = dx * dx + dy * dy
+                if distance < nearest {
                     hit = card
-                    stop.pointee = true
-                    return
+                    nearest = distance
+                    if distance == 0 {
+                        stop.pointee = true
+                        return
+                    }
                 }
             }
         }

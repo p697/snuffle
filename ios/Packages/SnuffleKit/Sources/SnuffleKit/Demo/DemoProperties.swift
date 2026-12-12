@@ -191,7 +191,7 @@ extension AskDemo {
         let clock = ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
         let span = try AskSpan.resolve(arguments.range, defaultDays: 30, now: now, zone: clock.timeZone)
         let (property, filters) = try PropertyStatsTool.check(arguments, in: catalog(arguments.event, project: project))
-        let query = AskQueries.propertyStats(event: arguments.event, property: property, filters: filters, by: arguments.by, span: span)
+        let query = AskQueries.propertyStats(event: arguments.event, property: property, filters: filters, by: arguments.by, span: span, order: arguments.order)
         // Sends and people as metric_window counts the event over the same days.
         let board = board(project, reaching: span.first, zone: clock.timeZone)
         func daily(people: Bool) -> [Double] {
@@ -233,9 +233,9 @@ extension AskDemo {
             return row
         }
 
-        var read = PropertyStats(total: row("", cells))
+        var read = PropertyStats(total: row("", cells), order: arguments.order)
         func grouped(_ key: (DemoSends.Cell) -> String) -> [PropertyStats.Row] {
-            Dictionary(grouping: cells, by: key).map { row($0.key, $0.value) }.sorted { ($0.sends, $1.value) > ($1.sends, $0.value) }
+            Dictionary(grouping: cells, by: key).map { row($0.key, $0.value) }.sorted(by: arguments.order.precedes)
         }
         if let by = arguments.by {
             let rows = grouped { $0.values[by].map(DemoSends.text) ?? AskQueries.missing }

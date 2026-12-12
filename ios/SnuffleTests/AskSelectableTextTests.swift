@@ -11,6 +11,24 @@ final class AskSelectableTextTests: XCTestCase {
         super.tearDown()
     }
 
+    func testInlineNumbersHavePaddedTargetsAndTheNearerReferenceWins() throws {
+        let view = SelectableTextView(frame: CGRect(x: 0, y: 0, width: 240, height: 80), textContainer: nil)
+        let text = AskAttributedText.prose(AskParagraphs.blocks("Users 7[1], 8[2]", arrivals: []), cards: 2, layoutDirection: .leftToRight)
+        view.setContent(text, maxLines: 0, highlightColor: .yellow, semantic: .forceLeftToRight)
+        view.layoutIfNeeded()
+        func point(_ number: String) throws -> CGPoint {
+            let start = (text.string as NSString).range(of: number).location
+            let begin = try XCTUnwrap(view.position(from: view.beginningOfDocument, offset: start))
+            let end = try XCTUnwrap(view.position(from: begin, offset: 1))
+            let rect = view.firstRect(for: try XCTUnwrap(view.textRange(from: begin, to: end)))
+            return CGPoint(x: rect.midX, y: rect.midY)
+        }
+        let first = try point("7")
+        XCTAssertEqual(view.citedCard(at: CGPoint(x: first.x - 18, y: first.y)), 1)
+        XCTAssertEqual(view.citedCard(at: try point("8")), 2)
+        XCTAssertNil(view.citedCard(at: CGPoint(x: 210, y: first.y)))
+    }
+
     func testProseAttributedTextCombinesLeadBulletsAndCitations() {
         let blocks = AskParagraphs.blocks("7 日新增涨了 12%[1]。\n- 第一条：收入 $1,234[2]\n- 第二条：无卡片引用 99[3]\n最后一段总结。", arrivals: [])
         let attributed = AskAttributedText.prose(blocks, cards: 2, layoutDirection: .leftToRight)
