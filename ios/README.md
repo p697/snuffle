@@ -254,8 +254,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   stays there when the answer is done: up to four charts (`AskChartView`: days as bars, a split ranked against the
   window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab
   draws it), drawn straight from what the phone read, so no number in a chart passes through the model (`AskVisual`,
-  `server/PROTOCOL.md` "Answer"); reviews; and pictures. Running and done are one view (`AskAnswerView`), so nothing
-  moves when the answer lands. A follow-up may cite a chart or number from a retained earlier turn. Checked
+  `server/PROTOCOL.md` "Answer"), plus reviews and pictures. Running and finished answers share one
+  `AskAnswerView`. One verified chart can use `AskExplorationView` for one or two daily series, signed
+  changes between periods, categories or ordered funnel steps. A related question may open a second
+  local view. The phone reads up to 14 dates, 8 categories or 6 stages per view from the original results.
+  Choosing a day or expanding details never makes another model or source request. A shared image keeps
+  the selection. The @ on a paired chart attaches both original reads together, subject to their grants and
+  the attachment limit. Inline citations beside a chart avoid repeating the number in a large tile. A missing
+  comparison or a verified value without a citation stays accessible in a short row.
+  A follow-up may cite a chart or number from a retained earlier turn. Checked
   references resolve locally to the original step, including the original timestamp, without counting as new
   reads. Engagement preserves tenths of a minute. Day retention shows the returned and eligible counts for
   the selected observation day through D30, with a weekly grid on demand. Figures an older answer only
