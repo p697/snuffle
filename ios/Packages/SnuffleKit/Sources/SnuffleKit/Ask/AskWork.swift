@@ -54,15 +54,21 @@ enum AskWork {
     }
 
     /// Where each source was read, for the model: "github: lumen/app, lumen/web".
-    static func read(_ project: Project) -> AskJSON {
-        .array(sources(project).map { source in
-            .string("\(AskRun.sourceName(source)): \(project.links(source).map(\.name).joined(separator: ", "))")
+    static func read(_ project: Project, reads: [WorkRead]? = nil) -> AskJSON {
+        .array(sources(project).compactMap { source in
+            let successful = reads?.filter { $0.source == source }
+            guard successful?.isEmpty != true else { return nil }
+            let places = successful?.flatMap(\.places) ?? []
+            let names = places.isEmpty ? project.links(source).map(\.name) : places
+            return .string("\(AskRun.sourceName(source)): \(names.joined(separator: ", "))")
         })
     }
 
     static func unread(_ failures: [WorkFailure]) -> AskJSON? {
         failures.isEmpty ? nil : .array(failures.map { failure in
-            .obj(["source": .string(AskRun.sourceName(failure.source)), "detail": .string(LiveProvider.failure(failure.source, failure.error).message)])
+            let outcome = AskRun.failed(failure.source, failure.error)
+            return .obj(["source": .string(AskRun.sourceName(failure.source)), "error": outcome.json["error"],
+                         "part": failure.part.map { .string($0) }, "detail": outcome.json["detail"]])
         })
     }
 
@@ -77,7 +83,7 @@ enum AskWork {
     /// The repositories whose direct pushes and releases are missing, said as such: their merged pull requests are in.
     static func missed(_ reads: [WorkRead]) -> String? {
         let names = reads.flatMap(\.missed)
-        return names.isEmpty ? nil : "GitHub did not return the direct pushes and releases of \(names.joined(separator: ", ")) (it timed out); their merged pull requests are listed. Try again or a shorter range for those."
+        return names.isEmpty ? nil : "GitHub did not return all direct pushes and releases of \(names.joined(separator: ", "))."
     }
 
     // MARK: changes
@@ -85,28 +91,40 @@ enum AskWork {
     /// What landed in `span`, newest first, from what each source read.
     static func changes(project: Project, span: AskSpan, words: [String], reads: [WorkRead], failures: [WorkFailure], asked: AskDay? = nil) -> AskOutcome {
         if let failed = failed(failures, reads: reads) { return failed }
+        guard !reads.isEmpty else { return AskRun.notAvailable(.github, "This project has no work source to read.") }
+        let failures = failures + reads.flatMap(\.incomplete)
         let zone = AskOutput.zone(project)
         let events = reads.flatMap { read in read.items.compactMap { $0.event(in: span) } }
             .sorted { ($0.at, $0.item.ref) > ($1.at, $1.item.ref) }
         var counts: [String: Int] = [:]
         for event in events { counts[event.name, default: 0] += 1 }
-        for read in reads { for (name, count) in read.counted { counts[name] = max(counts[name] ?? 0, count) } }
+        for read in reads {
+            for (name, count) in read.counted {
+                let listed = read.items.filter { $0.event(in: span)?.name == name }.count
+                counts[name, default: 0] += max(0, count - listed)
+            }
+        }
         // A busy window (a big team merges fifty pull requests a day) lists titles only, so the one that matters is
         // still in it; change_detail reads any of them in full.
         let brief = events.count > fullItems
         let shown = events.prefix(maxItems)
+        let limited = reads.contains(where: \.more) || events.count > maxItems
+        let shortened = asked.map { $0 < span.first } ?? false
+        let missing = missed(reads)
+        let partial = limited || shortened || missing != nil || !failures.isEmpty
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("times in \(zone.identifier). merged: a pull request merged (\"into\" names a branch other than the default); pushed: a commit on the default branch outside any pull request; released: a GitHub release; completed: a Linear issue done; filed: an urgent or high-priority Linear issue opened")),
+            AskJSON.Field(key: "definition", value: .string("Times in \(zone.identifier). merged = PR (into names a nondefault branch), pushed = direct default-branch commit, released = GitHub release, completed/filed = Linear done or urgent/high issue opened. None proves deployment, store availability, exposure or causation. Partial results cannot establish absence.")),
+            AskJSON.Field(key: "status", value: .string(partial ? "partial" : events.isEmpty ? "empty" : "found")),
             AskJSON.Field(key: "from", value: .string(span.first.description)),
             AskJSON.Field(key: "to", value: .string(span.last.description)),
             asked.flatMap { $0 < span.first ? AskJSON.Field(key: "shortened", value: .string("Asked from \($0), read from \(span.first): at most \(AskSpan.maxDays) days at once; nothing earlier is in this list.")) : nil },
             words.isEmpty ? nil : AskJSON.Field(key: "search", value: .array(words.map { .string($0) })),
-            AskJSON.Field(key: "read", value: read(project)),
+            AskJSON.Field(key: "read", value: read(project, reads: reads)),
             AskJSON.Field(key: "counts", value: .object(WorkEvent.names.compactMap { name in counts[name].map { AskJSON.Field(key: name, value: .int($0)) } })),
-            reads.contains(where: \.more) || events.count > maxItems ? AskJSON.Field(key: "more", value: .string(moreNote)) : nil,
+            limited ? AskJSON.Field(key: "more", value: .string(moreNote)) : nil,
             unread(failures).map { AskJSON.Field(key: "unread", value: $0) },
-            missed(reads).map { AskJSON.Field(key: "pushesUnread", value: .string($0)) },
+            missing.map { AskJSON.Field(key: "pushesUnread", value: .string($0)) },
             AskJSON.Field(key: "changes", value: .array(shown.map { $0.json(zone: zone, brief: brief) }))
         ].compactMap { $0 }
         let readSources = AskWork.sources(project).filter { source in reads.contains { $0.source == source } }
@@ -174,6 +192,9 @@ enum AskWork {
         }
         guard case .object(var fields) = item.json(zone: zone, textLimit: 2_000) else { return AskOutcome(json: .null) }
         fields.insert(AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))), at: 0)
+        if let commit = detail.mergeCommit {
+            fields.append(AskJSON.Field(key: "mergeCommit", value: .string(commit)))
+        }
         if !detail.related.isEmpty {
             fields.append(AskJSON.Field(key: "related", value: .array(detail.related.map { .string($0) })))
         }
@@ -335,8 +356,7 @@ struct WorkEvent: Sendable {
             "where": brief && (item.kind == .pullRequest || item.kind == .issue) ? nil : .string(item.place),
             "ref": .string(item.ref),
             "title": .string(item.title),
-            // Only an issue still open says where it stands.
-            "state": name == "filed" ? item.state.map { .string($0) } : nil,
+            "state": name == "filed" || name == "released" ? item.state.map { .string($0) } : nil,
             "priority": item.priority.flatMap { WorkItem.priorities[$0] }.map { .string($0) },
             "labels": item.labels.isEmpty ? nil : .array(item.labels.map { .string($0) }),
             "into": item.into.map { .string($0) },
@@ -358,11 +378,15 @@ struct WorkRead: Sendable {
     var counted: [String: Int] = [:]
     /// Repositories whose direct pushes and releases GitHub did not return (a timeout on a busy one).
     var missed: [String] = []
+    /// Resolved repositories or teams. Failed connections must not be presented as successful reads.
+    var places: [String] = []
+    var incomplete: [WorkFailure] = []
 }
 
 struct WorkFailure: Sendable {
     var source: ConnectorID
     var error: any Error
+    var part: String?
 }
 
 /// Which issues and pull requests `issues` lists.
@@ -384,6 +408,8 @@ public struct WorkDetail: Sendable, Equatable {
     public var related: [String] = []
     /// A pull request's commit messages, oldest first.
     public var commits: [String] = []
+    /// A code ref for the merged change. It does not identify what ships in a particular version.
+    public var mergeCommit: String?
     public var files: Files?
 
     public init(item: WorkItem, comments: [Comment] = [], related: [String] = [], commits: [String] = [], files: Files? = nil) {
@@ -498,7 +524,7 @@ struct ChangesTool: SourceTool {
     let shapes: [ToolResultShape] = [.events]
     let doc = ToolDoc(
         arguments: "`project`, `from`, `to` (default the last \(ChangesTool.defaultDays) days), `search` (words, any of which a change has)",
-        result: "Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past \(AskWork.fullItems) changes, of which \(AskWork.maxItems) are listed), with counts by kind. Never an author."
+        result: "Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past \(AskWork.fullItems) changes, of which \(AskWork.maxItems) are listed), counts by kind and status (found, empty or partial). Partial reads list missing sources or coverage limits. Never an author."
     )
 
     func offered(to project: Project) -> Bool { !AskWork.sources(project).isEmpty }
@@ -681,7 +707,7 @@ struct ChangeDetailTool: SourceTool {
     let shapes: [ToolResultShape] = [.images]
     let doc = ToolDoc(
         arguments: "`project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL)",
-        result: "One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as \"[image n]\" for the answer to show, linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author."
+        result: "One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as \"[image n]\" for the answer to show, linked issues and pull requests; for a pull request its merge commit SHA when available, commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author."
     )
 
     func offered(to project: Project) -> Bool { !AskWork.sources(project).isEmpty }
@@ -815,8 +841,11 @@ extension LiveProvider {
         var reads: [WorkRead] = [], failures: [WorkFailure] = []
         for (index, job) in jobs.enumerated() {
             switch results[index] {
-            case .success(let read)?: reads.append(read)
-            case .failure(let error)?: failures.append(WorkFailure(source: job.source, error: error))
+            case .success(var read)?:
+                if read.places.isEmpty { read.places = job.links.map(\.name) }
+                reads.append(read)
+            case .failure(let error)?:
+                failures.append(WorkFailure(source: job.source, error: error, part: job.links.map(\.name).joined(separator: ", ")))
             case nil: break
             }
         }
