@@ -268,6 +268,27 @@ struct AskEvidenceTests {
         #expect(answer.needsNumberTiles, "old unverified snapshots keep their existing layout")
     }
 
+    @Test func restoreOnlyUnambiguousUnitBearingCitations() {
+        var day = AskCard(label: "D1", value: 33.6, format: "percent", source: "posthog", callId: "one")
+        day.field = "averagePercent.day1"
+        var month = day
+        month.field = "averagePercent.day30"
+        month.value = 5.2
+        #expect(AskText.locating([month, day], in: "D1 33.6%, D30 5.2%.\n[[chart1]]") == "D1 33.6%[2], D30 5.2%[1].\n[[chart1]]")
+        for unsupported in ["33.6", "34%", "33.6% and 33.6%", "33.6%[1]", "-33.6%", "https://site.invalid/33.6%"] {
+            #expect(AskText.locating([day], in: unsupported) == unsupported)
+        }
+        #expect(AskText.locating([day, day], in: "33.6%") == "33.6%")
+        month.callId = "other"
+        #expect(AskText.locating([day, month], in: "33.6% and 5.2%") == "33.6% and 5.2%")
+        day.field = nil
+        #expect(AskText.locating([day], in: "33.6%") == "33.6%")
+        var money = AskCard(label: "Net", value: 1234.75, format: "money", currency: "USD", source: "stripe", callId: "one")
+        money.field = "total.revenue"
+        #expect(AskText.locating([money], in: "Net $1,234.75.") == "Net $1,234.75[1].")
+        #expect(AskText.locating([money], in: "Net €1.234,75.") == "Net €1.234,75.")
+    }
+
     @Test func aSplitSharingANumberWithTheTotalDoesNotAcquireTheTotalsSparkline() {
         let trend = AskVisual(kind: .trend, points: [12, 18, 11, 7].map { .init(label: "", value: $0) }, partialLast: true)
         var card = AskCard(label: "Users", value: 11, source: "posthog")

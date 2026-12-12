@@ -371,7 +371,7 @@ extension AskCard {
 
     /// A citation may round in the sentence ("3,762" for 3761.7) but must not make a different number
     /// tappable. This checks presentation only. It cannot create a fact or choose a source.
-    func agrees(with text: String) -> Bool {
+    func agrees(with text: String, exact: Bool = false) -> Bool {
         if text.contains(where: { "%٪％".contains($0) }) && format != "percent" { return false }
         for (symbol, codes) in Self.currencySymbols where text.contains(symbol) {
             guard format == "money", currency.map(codes.contains) != false else { return false }
@@ -404,8 +404,42 @@ extension AskCard {
             let fraction = parts.count == 2 ? String(parts[1]) : ""
             guard let number = Double(groups.joined() + "." + fraction) else { continue }
             let factor = pow(10, Double(fraction.count))
-            if (expected * factor).rounded() / factor == number { return true }
+            if (exact ? expected : (expected * factor).rounded() / factor) == number { return true }
         }
         return false
+    }
+}
+
+extension AskText {
+    /// A model sometimes omits all [n] markers. Restore only explicit, unique amounts or
+    /// percentages on the same verified read. Never infer the role of a bare number, date or ID.
+    /// This runs once at completion, bounded to 6 cards and 32 unit-bearing tokens.
+    static func locating(_ cards: [AskCard], in text: String) -> String {
+        guard (1...6).contains(cards.count), let read = cards.first?.callId, !read.isEmpty,
+              cards.allSatisfy({ $0.field != nil && $0.callId == read }),
+              text.utf8.count <= 8_192, !text.contains(marker), !text.contains("://") else { return text }
+        let tokens = text.matches(of: /[+\-−]?(?:[$¥€£₩₹][ \u{00A0}]?)?\d+(?:[.,٫٬\u{00A0}\u{202F}\u{2009}]\d+)*(?:[ \u{00A0}]?[%٪％$¥€£₩₹])?/)
+        guard tokens.count <= 32 else { return text }
+        var matches: [Int: [String.Index]] = [:]
+        for token in tokens {
+            let value = String(token.output)
+            let percent = value.contains { "%٪％".contains($0) }
+            let money = value.contains { "$¥€£₩₹".contains($0) }
+            guard percent != money, value.utf8.count <= 64,
+                  citedNumber(in: text[..<token.range.upperBound]).startIndex == token.range.lowerBound else { continue }
+            let choices = cards.indices.filter { index in
+                let card = cards[index]
+                return card.format == (percent ? "percent" : "money") && (percent || card.currency != nil)
+                    && card.agrees(with: value, exact: true)
+            }
+            if choices.count == 1 { matches[choices[0], default: []].append(token.range.upperBound) }
+        }
+        var rest = text[...]
+        var result = ""
+        for (index, positions) in matches.filter({ $0.value.count == 1 }).sorted(by: { $0.value[0] < $1.value[0] }) {
+            result += rest[..<positions[0]] + "[\(index + 1)]"
+            rest = rest[positions[0]...]
+        }
+        return result + rest
     }
 }
