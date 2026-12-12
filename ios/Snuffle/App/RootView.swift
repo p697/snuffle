@@ -367,7 +367,7 @@ private struct RootSheetHost: ViewModifier {
                 if !shown { tasks.editing = nil }
             })) { TasksView() }
             .sheet(isPresented: Binding(get: { ask.memory.listShown }, set: { ask.memory.listShown = $0 })) {
-                MemoryView().presentationDetents([.medium, .large])
+                MemoryView()
             }
     }
 }

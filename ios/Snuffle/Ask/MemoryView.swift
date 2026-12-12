@@ -5,6 +5,7 @@ import SwiftUI
 struct MemoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.adaptive) private var adaptive
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollViewReader { reader in
@@ -19,13 +20,15 @@ struct MemoryView: View {
                     MemoryEditor(reader: reader)
                 }
                 .padding(16)
-                .readableWidth(active: adaptive.isRegularWidth)
+                // Keep one view identity across size classes so folding preserves text, scope and focus.
+                .readableWidth(active: true)
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .presentationDetents(adaptive.isShortHeight || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .disableVerticalToolbarIfAvailable()
     }
 }

@@ -2511,10 +2511,16 @@ final class SnuffleUITests: XCTestCase {
         let scope = app.buttons[editing ? "memoryEditScope" : "memoryScope"]
         let save = app.buttons[editing ? "memoryEditSave" : "memoryAdd"]
         XCTAssertTrue(keys.waitForExistence(timeout: 5))
+        // An external keyboard leaves an accessibility frame below the screen. Check the visible viewport
+        // after the editor settles, including when the software keyboard actually covers the bottom.
+        var previous: [CGRect] = []
         XCTAssertTrue(waitUntil(5) {
-            let top = keys.frame.minY
-            return top < app.frame.maxY - 100 && field.isHittable && scope.isHittable &&
-                [field, scope, save].allSatisfy { app.frame.contains($0.frame) && $0.frame.maxY <= top }
+            let viewport = app.frame
+            let top = min(keys.frame.minY, viewport.maxY)
+            let frames = [field.frame, scope.frame, save.frame]
+            defer { previous = frames }
+            return previous == frames && field.isHittable && scope.isHittable &&
+                frames.allSatisfy { !$0.isEmpty && viewport.contains($0) && $0.maxY <= top }
         }, "Text, project and save must remain visible above the keyboard")
     }
 

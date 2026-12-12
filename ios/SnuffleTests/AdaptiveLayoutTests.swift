@@ -1,6 +1,5 @@
 import SnuffleKit
 import SwiftUI
-import UIKit
 import XCTest
 @testable import Snuffle
 
@@ -17,6 +16,7 @@ final class AdaptiveLayoutTests: XCTestCase {
         let changes = ask.memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text)]), projects: [project], scope: project.id)
         let note = try XCTUnwrap(changes.first?.note)
         defer { ask.memory.delete(note.id) }
+        var portraitHeight: CGFloat?
         for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
             let wide = size.width > size.height
             let metrics = AdaptiveMetrics.resolve(
@@ -25,22 +25,22 @@ final class AdaptiveLayoutTests: XCTestCase {
                 verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: wide
             )
             let width = metrics.overlayWidth ?? metrics.contentWidth
-            let view = MemoryView()
-                .environment(ask)
-                .environment(\.adaptive, metrics)
-            let host = UIHostingController(rootView: view)
-            host.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: size.height))
-            host.view.layoutIfNeeded()
-            let fitted = host.sizeThatFits(in: host.view.bounds.size)
+            let editor = ScrollViewReader { reader in
+                MemoryEditor(reader: reader)
+                    .padding(16)
+                    .readableWidth(active: true)
+            }
+            .environment(ask)
+            .environment(\.adaptive, metrics)
+            let host = UIHostingController(rootView: editor)
+            let fitted = host.sizeThatFits(in: CGSize(width: width, height: size.height))
             XCTAssertLessThanOrEqual(fitted.width, width.rounded(.up))
             XCTAssertGreaterThan(fitted.height, 200)
-            let image = UIGraphicsImageRenderer(size: host.view.bounds.size).image { context in
-                host.view.layer.render(in: context.cgContext)
+            if let portraitHeight {
+                XCTAssertGreaterThanOrEqual(fitted.height, portraitHeight, "The narrower editor must allow the note to wrap")
+            } else {
+                portraitHeight = fitted.height
             }
-            let preview = XCTAttachment(image: image)
-            preview.name = wide ? "memory-inner-dual-pane" : "memory-inner-portrait"
-            preview.lifetime = .keepAlways
-            add(preview)
         }
     }
 
