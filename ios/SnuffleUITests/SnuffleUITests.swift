@@ -3405,12 +3405,17 @@ final class SnuffleUITests: XCTestCase {
         let app = panel("scroll")
         let column = app.buttons["askDayColumn-3"].firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 7))
-        XCTAssertTrue(column.isHittable)
-        let y = column.frame.midY
-        let start = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The selectable transcript can report a non-hittable accessibility container.
+        // Check the actual hit point with a tap before dragging from that same point.
+        let frame = column.frame
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        start.tap()
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.label.contains("356") && reading.label.contains("201"), reading.label)
         // A saved answer opens at its end. Scroll back toward the preceding paragraphs.
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
-        XCTAssertTrue(!column.exists || column.frame.midY > y + 60, "a vertical gesture inside the chart scrolls the transcript")
+        XCTAssertTrue(!column.exists || column.frame.midY > frame.midY + 60, "a vertical gesture inside the chart scrolls the transcript")
     }
 
     func testAskExplorationPickerKeepsSelectionsAcrossPages() {
