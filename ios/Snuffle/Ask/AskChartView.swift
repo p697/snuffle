@@ -28,7 +28,9 @@ struct AskChartView: View {
     var evidence: AskStep?
     var snapshot: AskChartSelection?
     var onSelection: ((AskChartSelection) -> Void)?
-    @State private var choice = AskChartSelection()
+    /// Only a standalone attachment preview has no answer to hold its selection.
+    @State private var localChoice = AskChartSelection()
+    private var choice: AskChartSelection { snapshot ?? localChoice }
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFigures) private var still
@@ -50,11 +52,10 @@ struct AskChartView: View {
             case .retention:
                 if let retention = visual.retention {
                     if let days = visual.retentionDays, !days.isEmpty {
-                        AskRetentionDays(retention: retention, days: days, still: still, snapshot: snapshot) { change in
+                        AskRetentionDays(retention: retention, days: days, still: still, selection: choice) { change in
                             var next = change
                             next.callId = evidence?.id
-                            choice = next
-                            onSelection?(next)
+                            if let onSelection { onSelection(next) } else { localChoice = next }
                         }
                     } else {
                         RetentionView(retention: retention)
@@ -134,17 +135,15 @@ private struct AskRetentionDays: View {
     let retention: InsightResult.Retention
     let days: [AskVisual.RetentionDay]
     let still: Bool
-    let snapshot: AskChartSelection?
-    let onSelection: ((AskChartSelection) -> Void)?
+    let selection: AskChartSelection
+    let onSelection: (AskChartSelection) -> Void
     @Environment(\.accent) private var accent
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var selection: Int?
-    @State private var expanded = false
     @State private var trackedSelection = false
     @State private var trackedExpansion = false
 
     var body: some View {
-        if let selected = days.first(where: { $0.day == (snapshot?.day ?? selection) }) ?? days.last {
+        if let selected = days.first(where: { $0.day == selection.day }) ?? days.last {
             VStack(alignment: .leading, spacing: 12) {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                     : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
@@ -171,15 +170,14 @@ private struct AskRetentionDays: View {
                 } else {
                     HStack(alignment: .bottom, spacing: 4) { columns(selected.day, ceiling: ceiling) }
                 }
-                if still, snapshot?.expanded == true {
+                if still, selection.expanded {
                     cohorts
                 } else if !still, retention.rows.count > 1 {
                     // Keep the accessible grid a sibling of its toggle. A DisclosureGroup folds
                     // its content into one button in the transcript's selectable text container.
                     Button {
-                        expanded.toggle()
-                        onSelection?(.init(day: selection, expanded: expanded))
-                        if expanded && !trackedExpansion {
+                        onSelection(.init(day: selection.day, expanded: !selection.expanded))
+                        if !selection.expanded && !trackedExpansion {
                             trackedExpansion = true
                             Analytics.askEvidence(.expandCohorts)
                         }
@@ -187,7 +185,7 @@ private struct AskRetentionDays: View {
                         HStack {
                             Text("按周查看")
                             Spacer()
-                            Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            Image(systemName: selection.expanded ? "chevron.down" : "chevron.forward")
                                 .font(.footnote.weight(.semibold))
                         }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
@@ -195,9 +193,9 @@ private struct AskRetentionDays: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(expanded ? Text("收起") : Text("展开"))
+                    .accessibilityHint(selection.expanded ? Text("收起") : Text("展开"))
                     .accessibilityIdentifier("askRetentionWeeks")
-                    if expanded { cohorts }
+                    if selection.expanded { cohorts }
                 }
             }
         }
@@ -224,9 +222,8 @@ private struct AskRetentionDays: View {
         ForEach(days) { day in
             let active = day.day == selected
             Button {
-                guard selection != day.day else { return }
-                selection = day.day
-                onSelection?(.init(day: day.day, expanded: expanded))
+                guard selection.day != day.day else { return }
+                onSelection(.init(day: day.day, expanded: selection.expanded))
                 if !active && !trackedSelection {
                     trackedSelection = true
                     Analytics.askEvidence(.selectDay)

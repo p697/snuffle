@@ -1357,6 +1357,8 @@ private struct AskAnswerView: View {
     @State private var shown: String?
     @State private var arrivals = AskArrivals()
     @State private var replying: ShownReview?
+    /// This answer's displayed figures, attachments and share image use the same choice
+    /// even when a chart is recreated after scrolling. Never invalidate other turns.
     @State private var selections: [String: AskChartSelection] = [:]
     @State private var copied = false
 
@@ -1522,12 +1524,12 @@ private struct AskAnswerView: View {
             if let exploration = turn.exploration(for: id) {
                 AskExplorationView(exploration: exploration, step: step, companion: turn.step(exploration.companionCallId),
                                    detailSource: turn.step(exploration.detail?.callId), attachments: turn.chartAttachments(exploration),
-                                   onSelection: { selections[id] = $0 })
+                                   snapshot: selections[id], onSelection: { selections[id] = $0 })
             } else if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
                 AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment, evidence: step,
-                             onSelection: { selections[id] = $0 })
+                             snapshot: selections[id], onSelection: { selections[id] = $0 })
             }
         }
     }

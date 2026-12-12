@@ -3310,8 +3310,8 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-pair-attached")
     }
 
-    func testAskExplorationSelectedShare() {
-        let app = panel("days")
+    func testAskExplorationSelectedShare() throws {
+        let app = panel("history")
         let day = app.buttons["askDayColumn-2"].firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 7))
         if !day.isHittable { app.swipeUp() }
@@ -3319,7 +3319,17 @@ final class SnuffleUITests: XCTestCase {
         let question = app.buttons["askPanelDetail"].firstMatch
         if !question.isHittable { app.swipeUp() }
         question.tap()
-        let share = app.buttons["askShare"].firstMatch
+        let details = app.staticTexts["askPanelDetailText"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 4))
+        app.swipeDown()
+        if day.exists && day.isHittable { app.swipeDown() }
+        XCTAssertTrue(!day.exists || !day.isHittable)
+        let jump = app.buttons["askJump"].firstMatch
+        XCTAssertTrue(jump.waitForExistence(timeout: 4))
+        jump.tap()
+        XCTAssertTrue(day.waitForExistence(timeout: 4) && day.isSelected)
+        XCTAssertTrue(details.exists)
+        let share = try XCTUnwrap(app.buttons.matching(identifier: "askShare").allElementsBoundByIndex.last)
         if !share.isHittable { app.swipeUp() }
         share.tap()
         XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))

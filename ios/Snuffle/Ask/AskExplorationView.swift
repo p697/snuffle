@@ -13,19 +13,14 @@ struct AskExplorationView: View {
     var onSelection: ((AskChartSelection) -> Void)?
     @Environment(\.stillFigures) private var still
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selected = AskChartSelection()
     @State private var trackedExpansion = false
     @State private var trackedDay = false
 
     private var display: AskChartSelection {
-        var state = snapshot ?? selected
+        var state = snapshot ?? AskChartSelection()
         state.callId = exploration.callId
         state.companionCallId = exploration.companionCallId
         state.detailCallId = exploration.detail?.callId
-        if !state.expanded {
-            state.detailDate = nil
-            state.detailRow = nil
-        }
         return state
     }
 
@@ -35,11 +30,16 @@ struct AskExplorationView: View {
             if let detail = exploration.detail {
                 if !still {
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            selected.expanded.toggle()
+                        var next = display
+                        next.expanded.toggle()
+                        if !next.expanded {
+                            next.detailDate = nil
+                            next.detailRow = nil
                         }
-                        onSelection?(display)
-                        if selected.expanded, !trackedExpansion {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            onSelection?(next)
+                        }
+                        if next.expanded, !trackedExpansion {
                             trackedExpansion = true
                             Analytics.askEvidence(.expandDetail)
                         }
@@ -105,14 +105,15 @@ struct AskExplorationView: View {
             switch panel.style {
             case .days:
                 AskDayPanel(panel: panel, index: primary ? display.row : display.detailRow) { index, switched in
+                    var next = display
                     if primary {
-                        selected.row = index
-                        selected.date = panel.rows[safe: index]?.label
+                        next.row = index
+                        next.date = panel.rows[safe: index]?.label
                     } else {
-                        selected.detailRow = index
-                        selected.detailDate = panel.rows[safe: index]?.label
+                        next.detailRow = index
+                        next.detailDate = panel.rows[safe: index]?.label
                     }
-                    onSelection?(display)
+                    onSelection?(next)
                     if switched && !trackedDay {
                         trackedDay = true
                         Analytics.askEvidence(.selectDay)
