@@ -216,7 +216,8 @@ struct Eval: Sendable {
         )
         let meter = Meter()
         let (read, cache, environment) = (read, cache, environment)
-        let app = AppBox(projects: projects, cells: ToDos.list(projects: projects, connections: [], cache: cache, now: now), offer: question.offer)
+        let app = AppBox(projects: projects, cells: ToDos.list(projects: projects, connections: [], cache: cache, now: now),
+                         scope: question.project == nil ? .all : .project, offer: question.offer)
         let engine = AskEngine(
             send: { _, request in
                 let (url, headers) = try config.endpoint(environment)
@@ -299,8 +300,8 @@ actor AppBox {
     private let outcome: String?
     private var offers: [String] = []
 
-    init(projects: [Project], cells: [ToDo], offer: String?) {
-        start = AppState(settings: AppSettings(), projects: projects, toDos: ToDoLayout(), cells: cells)
+    init(projects: [Project], cells: [ToDo], scope: AppState.Scope, offer: String?) {
+        start = AppState(settings: AppSettings(), projects: projects, toDos: ToDoLayout(), cells: cells, scope: scope)
         state = start
         outcome = offer
     }

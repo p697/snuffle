@@ -749,6 +749,55 @@ final class AskClientTests: XCTestCase {
         XCTAssertThrowsError(try before.validate(in: ask))
     }
 
+    func testOnlyAnApprovedFirstConnectionCanExpandCountingWithinAQuestion() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let demo = try XCTUnwrap(model.projects.first)
+        let github = SourceLink(connector: .github, connectionId: UUID(), resourceId: "example/project", name: "Code")
+        var code = demo
+        code.links = [github]
+        code.metrics = .init(newUsers: .firstSeen, revenue: .none)
+        model.saveEdits(code, from: demo, source: .manual)
+        let id = code.id
+        let first = AskInputs(ask, scope: id)
+        XCTAssertNil(first.counting)
+        var connected = code
+        connected.posthog = demo.posthog
+        connected.metrics.newUsers = .event("joined")
+        model.saveEdits(connected, from: code, source: .manual)
+        XCTAssertThrowsError(try first.validate(in: ask))
+        XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
+        XCTAssertTrue(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
+        XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
+        XCTAssertNoThrow(try first.validate(in: ask))
+        XCTAssertEqual(first.counting, Data())
+        XCTAssertNotNil(first.definitions.basis(for: .event, in: id))
+        XCTAssertEqual(first.stamp, AskAccess(projects: [connected]).stamp)
+
+        let next = AskInputs(ask, scope: nil)
+        var billing = connected
+        billing.links.append(SourceLink(connector: .stripe, connectionId: UUID(), resourceId: "test:example",
+                                        name: "Demo", details: ["currency": "USD"]))
+        billing.metrics.revenue = .stripe
+        var replaced = billing
+        replaced.posthog?.projectId += 1
+        model.saveEdits(replaced, from: connected, source: .manual)
+        XCTAssertFalse(next.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
+        XCTAssertThrowsError(try next.validate(in: ask))
+        var edited = billing
+        edited.metrics.newUsers = .event("another_event")
+        model.saveEdits(edited, from: replaced, source: .manual)
+        XCTAssertFalse(next.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
+        model.saveEdits(billing, from: edited, source: .manual)
+        XCTAssertTrue(next.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
+        XCTAssertNoThrow(try next.validate(in: ask))
+        XCTAssertEqual(next.counting, Data())
+        XCTAssertNotNil(next.definitions.basis(for: .revenue, in: id))
+    }
+
     func testMemoryEditsProtectOtherNotesAndMakeAnOldUndoStale() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode

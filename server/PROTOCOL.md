@@ -432,6 +432,16 @@ knows how to show: `numbers` (totals against the period before), `trend` (a valu
 shown the same way), `events` (dated happenings), and `funnel`, `retention` and `ratings`, drawn as the app draws
 them elsewhere.
 
+`app_read`, `app_change` and `app_offer` use the same readable projects as the question, including when a call
+fails and lists valid choices. A single-project conversation can arrange that project's card and details. An
+all-project conversation can also arrange appearance and home. If any project is locked, home only exposes
+`todo_hidden` and `todo_folds_when_clear`. Replacing the order or editing cells needs the full list. Read the
+current cell ids from `app_read` before editing. The phone maps these opaque tokens back to active cells locally.
+
+Only a successful action in the sheet opened from that question's button can complete a waiting offer. A new
+project or Pro unlock can expand an all-project question, while a single-project question stays on its project.
+Adding a service can grant that service on the requested project. A change to the existing grants stops reuse.
+
 <!-- read-tools: generated from AskTools by ToolRegistryTests -->
 | Tool | Arguments | Shape | Returns |
 | --- | --- | --- | --- |
