@@ -2129,7 +2129,8 @@ final class SnuffleUITests: XCTestCase {
             jump.tap()
             XCTAssertTrue(jump.waitForNonExistence(timeout: 4))
             let share = app.buttons["askShare"].firstMatch
-            XCTAssertTrue(app.frame.contains(share.frame))
+            let input = askField(in: app)
+            XCTAssertTrue(waitUntil(3) { share.exists && share.frame.maxY <= input.frame.minY })
             app.swipeDown()
             XCTAssertTrue(jump.waitForExistence(timeout: 4))
         } else {
