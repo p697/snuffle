@@ -3417,9 +3417,6 @@ final class SnuffleUITests: XCTestCase {
         case ("days", _), ("history", _):
             question = "3 月 6 日的新增用户从哪来？"
             answer = "前六个完整日里，iOS 的新增都高于 Android。"
-        case ("scroll", _):
-            question = ""
-            answer = Array(repeating: "Each platform counts a person once per day. One person can appear on more than one platform.", count: 10).joined(separator: "\n\n")
         case ("change", _):
             question = ""
             answer = "iOS 收入在涨，Android 下降了一些。"
@@ -3481,15 +3478,20 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testAskExplorationScrollStartsOnADay() {
-        let app = panel("scroll")
+        let app = panel("history")
         let column = app.buttons["askDayColumn-3"].firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 7))
-        XCTAssertTrue(column.isHittable)
-        let y = column.frame.midY
-        let start = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The selectable transcript can report a non-hittable accessibility container.
+        // Check the actual hit point with a tap before dragging from that same point.
+        let frame = column.frame
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        start.tap()
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.label.contains("356") && reading.label.contains("201"), reading.label)
         // A saved answer opens at its end. Scroll back toward the preceding paragraphs.
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
-        XCTAssertTrue(!column.exists || column.frame.midY > y + 60, "a vertical gesture inside the chart scrolls the transcript")
+        XCTAssertTrue(app.buttons["askJump"].waitForExistence(timeout: 4), "a vertical gesture inside the chart scrolls back through earlier turns")
     }
 
     func testAskExplorationPickerKeepsSelectionsAcrossPages() {
