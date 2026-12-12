@@ -420,6 +420,29 @@ extension AskCard {
 }
 
 extension AskText {
+    private static var amount: Regex<Substring> {
+        /[+\-−]?(?:[$¥€£₩₹][ \u{00A0}]?)?\d+(?:[.,٫٬\u{00A0}\u{202F}\u{2009}]\d+)*(?:[ \u{00A0}]?[%٪％$¥€£₩₹])?/
+    }
+
+    /// An internal [1], chart number, date, or part of a larger number cannot stand in
+    /// for a previous value. Scan once for all comparisons. On ambiguity, keep the tile.
+    static func comparisonAmounts(in text: String) -> Set<String> {
+        guard text.utf8.count <= 8_192, !text.contains("://") else { return [] }
+        let tokens = text.matches(of: amount)
+        guard tokens.count <= 32 else { return [] }
+        return Set(tokens.compactMap { token in
+            let before = text[..<token.range.lowerBound].last
+            let after = text[token.range.upperBound...].first
+            guard token.output.utf8.count <= 64,
+                  before != "/", before != "[", before != "#",
+                  after != "/", after != "]", after != "-", after != ":",
+                  !(before?.isASCII == true && before?.isLetter == true),
+                  !(after?.isASCII == true && after?.isLetter == true),
+                  citedNumber(in: text[..<token.range.upperBound]).startIndex == token.range.lowerBound else { return nil }
+            return String(token.output)
+        })
+    }
+
     /// A model sometimes omits all [n] markers. Restore only explicit, unique amounts or
     /// percentages on the same verified read. Never infer the role of a bare number, date or ID.
     /// This runs once at completion, bounded to 6 cards and 32 unit-bearing tokens.
@@ -434,7 +457,7 @@ extension AskText {
         } else {
             text = original
         }
-        let tokens = text.matches(of: /[+\-−]?(?:[$¥€£₩₹][ \u{00A0}]?)?\d+(?:[.,٫٬\u{00A0}\u{202F}\u{2009}]\d+)*(?:[ \u{00A0}]?[%٪％$¥€£₩₹])?/)
+        let tokens = text.matches(of: amount)
         guard tokens.count <= 32 else { return text }
         var matches: [Int: [String.Index]] = [:]
         for token in tokens {

@@ -268,6 +268,23 @@ struct AskEvidenceTests {
         #expect(answer.needsNumberTiles, "old unverified snapshots keep their existing layout")
     }
 
+    @Test func aPreviousValueMustBeReadableOutsideMarkersAndOtherNumbers() {
+        let thread = Self.thread([
+            .init(callId: "a", name: "metric_window", arguments: [:], output: #"{"total":{"current":58,"previous":1}}"#, source: .posthog)
+        ])
+        var answer = AskAnswer(answer: "58[1]", cards: [.init(label: "Users", value: 58, previous: 1, source: "posthog")])
+            .verified(in: thread)
+        #expect(answer.cards.first?.previous == 1)
+        for text in ["58[1]", "58 [[chart1]]", "58, 1.2", "58, 1,000", "58, 1%", "D1: 58", "11/1: 58", "58 + $1"] {
+            answer.answer = text
+            #expect(answer.needsNumberTiles, "Keep the previous value for \(text)")
+        }
+        answer.answer = "58[1], up from 1."
+        #expect(!answer.needsNumberTiles)
+        answer.answer = String(repeating: "12 ", count: 33) + "1"
+        #expect(answer.needsNumberTiles, "Fall back to the original comparison on a long list")
+    }
+
     @Test func summariesNameTheirActualWindowsAndLeavePartialSumsUnqualified() throws {
         let body: JSONValue = [
             "metric": "revenue", "currency": "USD", "from": "2026-03-01", "to": "2026-03-13", "partialDay": "2026-03-13",

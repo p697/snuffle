@@ -274,19 +274,19 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var needsNumberTiles: Bool {
         guard cards.count == 1, let card = cards.first, card.field != nil else { return !cards.isEmpty }
         guard card.previous != nil else { return false }
-        return card.previousCallId != card.callId || !showsComparison(card)
+        return card.previousCallId != card.callId || !inlineComparisons.contains(1)
     }
 
-    /// Keep an independently read prior value next to a chart if the prose does not mention it.
-    public func showsComparison(_ card: AskCard) -> Bool {
-        guard let previous = card.previous else { return false }
-        let before = card.text(previous)
-        guard before != card.text(card.value) else { return false }
-        return answer.ranges(of: before).contains { range in
-            let left = answer[..<range.lowerBound].last
-            let right = answer[range.upperBound...].first
-            return left?.isNumber != true && right?.isNumber != true && right != "%"
-        }
+    /// One-based cards whose previous value is already readable in the answer.
+    public var inlineComparisons: Set<Int> {
+        let checked = cards.prefix(6)
+        guard checked.contains(where: { $0.previous != nil && $0.field != nil }) else { return [] }
+        let amounts = AskText.comparisonAmounts(in: answer)
+        return Set(checked.enumerated().compactMap { index, card in
+            guard let previous = card.previous, card.field != nil else { return nil }
+            let before = card.text(previous)
+            return before != card.text(card.value) && amounts.contains(before) ? index + 1 : nil
+        })
     }
 
     /// How the checked text names a figure it places: its kind and its place among that kind's ("chart1").
