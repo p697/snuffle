@@ -104,7 +104,7 @@ struct AskChartView: View {
                             .foregroundStyle(Palette.ink)
                             .fixedSize()
                     }
-                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 6, color: index == 0 ? accent : Palette.ink.opacity(0.7))
+                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 6, color: index == 0 ? accent : Palette.ink.opacity(0.7), minimumWidth: 0)
                         .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.86).delay(Double(index) * 0.05), value: grown)
                 }
                 .accessibilityElement(children: .combine)

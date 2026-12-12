@@ -116,7 +116,12 @@ struct AskExplorationView: View {
                     }
                 }
             case .change: AskChangePanel(panel: panel)
-            case .split: AskPartsPanel(panel: panel)
+            case .split:
+                AskPartsPanel(panel: panel)
+                if panel.partialLast {
+                    Text(verbatim: String(localized: "今天") + " " + String(localized: "（还没过完）"))
+                        .font(.footnote).foregroundStyle(Palette.ink2)
+                }
             case .stages: AskStagesPanel(panel: panel)
             }
             if let caption = panel.caption, !caption.isEmpty {
@@ -148,9 +153,7 @@ private struct AskDayPanel: View {
 
     var body: some View {
         if panel.rows.indices.contains(focus) {
-            let range = panel.rows.flatMap(\.values)
-            let high = max(0, range.max() ?? 0)
-            let low = min(0, range.min() ?? 0)
+            let top = panel.rows.flatMap(\.values).max() ?? 0
             let shown = panel.rows[focus]
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
@@ -184,7 +187,7 @@ private struct AskDayPanel: View {
                         } label: {
                             VStack(spacing: 5) {
                                 GeometryReader { proxy in
-                                    bars(row.values, size: proxy.size, low: low, high: high, active: active)
+                                    bars(row.values, size: proxy.size, top: top, active: active)
                                 }
                                 .frame(height: 82)
                                 let last = i == panel.rows.count - 1
@@ -250,27 +253,17 @@ private struct AskDayPanel: View {
         return column == 0 ? Palette.ink : accent
     }
 
-    private func bars(_ values: [Double], size: CGSize, low: Double, high: Double, active: Bool) -> some View {
-        let height = size.height
-        let interval = high > low ? high - low : 1
-        let baseline = high > low ? height * high / interval : height
-        let width = max(1, min(13, (size.width - 5) / Double(max(values.count, 1))))
-        return ZStack(alignment: .top) {
-            if low < 0 {
-                Rectangle().fill(Palette.line).frame(height: 1).offset(y: baseline)
-            }
-            HStack(alignment: .top, spacing: 2) {
-                ForEach(values.indices, id: \.self) { column in
-                    let value = values[column]
-                    let h = height * abs(value) / interval
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(tint(column, active: active))
-                        .frame(width: width, height: h)
-                        .offset(y: value >= 0 ? baseline - h : baseline)
-                }
+    private func bars(_ values: [Double], size: CGSize, top: Double, active: Bool) -> some View {
+        let width = max(1, min(13, (size.width - 5) / CGFloat(max(values.count, 1))))
+        return HStack(alignment: .bottom, spacing: 2) {
+            ForEach(values.indices, id: \.self) { column in
+                let fraction = top > 0 ? max(0, values[column] / top) : 0
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(tint(column, active: active))
+                    .frame(width: width, height: size.height * fraction)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 }
 
@@ -386,9 +379,7 @@ private struct AskPartsPanel: View {
     let panel: AskExploration.Panel
 
     var body: some View {
-        let values = panel.rows.compactMap { $0.values.first }
-        let low = min(0, values.min() ?? 0)
-        let high = max(0, values.max() ?? 0)
+        let top = panel.rows.compactMap { $0.values.first }.max() ?? 0
         VStack(alignment: .leading, spacing: 12) {
             ForEach(panel.rows.indices, id: \.self) { i in
                 let item = panel.rows[i]
@@ -405,19 +396,7 @@ private struct AskPartsPanel: View {
                                 number(amount)
                             }
                         }
-                        GeometryReader { proxy in
-                            let range = high > low ? high - low : 1
-                            let origin = (min(amount, 0) - low) / range
-                            Capsule().fill(Palette.pill)
-                                .overlay(alignment: .leading) {
-                                    Capsule().fill(Palette.ink)
-                                        .frame(width: proxy.size.width * abs(amount) / range)
-                                        .padding(.leading, origin * proxy.size.width)
-                                }
-                                .clipped()
-                        }
-                        .frame(height: 7)
-                        .accessibilityHidden(true)
+                        ShareBar(share: top > 0 ? amount / top : 0, height: 7, minimumWidth: 0)
                     }
                     .accessibilityElement(children: .combine)
                 }
