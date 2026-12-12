@@ -419,7 +419,7 @@ final class AskStore {
         store = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
         self.model = model
         memory = MemoryStore(model: model)
-        approvedDestination = AskOwnModels.consent(in: .standard)
+        var usedOwnModel = false
         lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
         var offsets: [UUID: Int] = [:]
@@ -428,6 +428,7 @@ final class AskStore {
         for c in loaded.indices {
             for t in loaded[c].turns.indices {
                 offsets[loaded[c].turns[t].id] = t
+                if !loaded[c].demo, loaded[c].turns[t].ownKey == true { usedOwnModel = true }
                 loaded[c].restoreReferences(at: t)
                 // A question that was running when the app was closed did not finish.
                 if loaded[c].turns[t].isRunning {
@@ -452,6 +453,7 @@ final class AskStore {
                 }
             }
         }
+        approvedDestination = AskOwnModels.consent(in: .standard, usedOwnModel: usedOwnModel)
         all = loaded
         turnOffsets = offsets
         interruptions = pending
@@ -546,6 +548,12 @@ final class AskStore {
             conversation.turns[0].answer?.charts = ["days"]
             conversation.turns[0].answer?.followUps = []
             all.append(conversation)
+        }
+        if arguments.contains("-askDuplicateProjects"), model.settings.demoMode {
+            for var project in model.projects.prefix(2) {
+                project.name = "Twin"
+                model.save(project: project)
+            }
         }
         if arguments.contains("-askAttachedFixture") {
             var conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())

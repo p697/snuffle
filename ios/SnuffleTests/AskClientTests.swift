@@ -534,17 +534,22 @@ final class AskClientTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let key = AskOwnModels.consentKey
-        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
         defaults.set(true, forKey: key)
-        XCTAssertEqual(AskOwnModels.consent(in: defaults), AskOwnModels.official)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
         XCTAssertEqual(defaults.data(forKey: key), AskOwnModels.official)
         defaults.set(Data("null".utf8), forKey: "askOwnModel")
         defaults.set(true, forKey: key)
-        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: true))
+        defaults.set(Data("{}".utf8), forKey: "askOwnModel")
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
         XCTAssertNil(defaults.object(forKey: key))
         let own = Data(repeating: 1, count: 32)
         defaults.set(own, forKey: key)
-        XCTAssertEqual(AskOwnModels.consent(in: defaults), own)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), own)
         XCTAssertNotEqual(own, AskOwnModels.official)
     }
 
@@ -758,6 +763,28 @@ final class AskClientTests: XCTestCase {
         XCTAssertNotEqual(scopes.label(for: UUID()), scopes.label(for: nil))
         XCTAssertEqual(scopes.choices, [one.id])
         XCTAssertFalse(scopes.allows(two.id))
+    }
+
+    func testDeferredCountingKeepsTheWorkspaceThatNamedEachProject() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let memory = MemoryStore(model: model)
+        let before = model.projects
+        let first = memory.scopes
+        var changed = try XCTUnwrap(before.first)
+        XCTAssertEqual(first.label(for: changed.id), changed.name)
+        XCTAssertTrue(memory.scopes === first)
+        changed.name = "Renamed"
+        changed.metrics.activityEvent = "new_event"
+        model.save(project: changed)
+        let next = memory.scopes
+        XCTAssertFalse(first === next)
+        XCTAssertEqual(next.label(for: changed.id), changed.name)
+        XCTAssertEqual(first.counting.stamp, AskCounting(projects: before).stamp)
+        XCTAssertNotEqual(first.counting.stamp, next.counting.stamp)
+        XCTAssertEqual(next.counting.stamp, AskCounting(projects: model.projects).stamp)
     }
 
     func testReconfirmingASourceOnlyAppliesToTheDisplayedVersion() throws {

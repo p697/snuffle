@@ -4126,6 +4126,40 @@ final class SnuffleUITests: XCTestCase {
         done.tap()
     }
 
+    func testAskPickerSeparatesProjectsWithTheSameName() {
+        let app = launch(["-askConsented", "-askDuplicateProjects", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        app.buttons["askQuickAttach"].tap()
+        let names = ["1 · Twin", "2 · Twin"]
+        for name in names {
+            let chip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachProject-" + name)).firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-projects")
+        app.buttons["askAttachSearch"].tap()
+        app.textFields["askAttachSearchField"].typeText("累计用户")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'"))
+        var ids = Set<String>()
+        for (index, name) in names.enumerated() {
+            let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            let row = rows.element(boundBy: index)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(ids.insert(row.identifier).inserted)
+            if !row.isHittable { app.swipeUp() }
+            row.tap()
+            XCTAssertTrue(row.isSelected)
+        }
+        attach(app, name: "twin-results")
+        app.buttons["askAttachDone"].tap()
+        for name in names {
+            let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label BEGINSWITH %@", name)
+            XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-metrics")
+    }
+
     /// Equal metric ids must stay distinct and removable in a cross-project comparison.
     func testAskPickerKeepsMatchingMetricsForTwoProjects() {
         let arguments = ["-askConsented", "-askServer", "http://127.0.0.1:1"]
@@ -4166,7 +4200,8 @@ final class SnuffleUITests: XCTestCase {
         let send = app.buttons["askSend"]
         XCTAssertTrue(plus.waitForExistence(timeout: 5) && send.waitForExistence(timeout: 5), language)
         let bounds = plus.frame.union(send.frame)
-        for key in keys {
+        let metric = ["de": "Nutzer gesamt", "ar": "إجمالي المستخدمين"][language] ?? "累计用户"
+        for (index, key) in keys.enumerated() {
             let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
             let chip = app.descendants(matching: .any)[id].firstMatch
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
@@ -4174,6 +4209,12 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(value.exists && !value.label.isEmpty, language)
             XCTAssertTrue(value.frame.minX >= bounds.minX && value.frame.maxX <= bounds.maxX,
                           "\(language) value \(value.frame) clipped in \(bounds)")
+            let remove = chip.buttons.firstMatch
+            XCTAssertTrue(remove.isHittable, language)
+            XCTAssertTrue(remove.label.contains(metric) && remove.label.contains(index == 0 ? "Lumen Notes" : "Pocket Ferry"),
+                          "The accessible name must include both the full project and metric: \(remove.label)")
+            XCTAssertTrue(remove.frame.midX - 7 >= bounds.minX && remove.frame.midX + 7 <= bounds.maxX,
+                          "\(language) remove icon \(remove.frame) clipped in \(bounds)")
         }
         for name in ["Lumen Notes", "Pocket Ferry"] {
             let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)

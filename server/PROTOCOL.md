@@ -299,7 +299,7 @@ The unannotated steps remain the source for numeric verification.
   change stops automatic retries, pending consent sends and implicit history, even on the same API.
   Only the last accepted destination may receive a new question or photo. Switching destinations
   requires the notice again before sending, including a switch after losing Pro. A legacy yes/no
-  grant applies only to the relay on installs without any saved model configuration. The current
+  grant applies only to the relay with neither a configured own model nor recorded direct sends. The current
   message can still be sent explicitly as a fresh attempt. On a scope change the phone
   omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
   Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
