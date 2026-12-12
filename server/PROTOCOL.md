@@ -635,10 +635,9 @@ whole object:
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
 - `remember` (≤ 3) holds lasting facts or preferences from the current message in the person's own words.
-  The current schema adds `definition` (`"event"`, `"revenue"`, or null) and `quote` (a short excerpt or null).
-  Older clients supply their own schema. To save, the current client requires the note text within a
-  verbatim excerpt of up to 80 characters of this message. A brief assent alone cannot support a write.
-  The excerpt is used for local validation only and is stripped from saved answers and future model turns.
+  A `quote` of up to 80 characters is both the proposed note and the text checked against this message.
+  The phone rejects paraphrases and brief assent. It stores no separate supporting quotation.
+  The required `definition` is `"event"`, `"revenue"`, or `"note"` for ordinary notes. Older clients supply their own schema.
   A typed definition requires one readable project with that source.
   `project` is a readable project id, `"all"` for personal or shared notes, or null to inherit the question's
   scope. `forget` holds exact, unique ids from the visible `<memory>` list. A correction pairs an old id and its
