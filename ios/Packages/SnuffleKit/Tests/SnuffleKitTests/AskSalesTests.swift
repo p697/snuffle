@@ -92,6 +92,8 @@ struct AskSalesTests {
         #expect(total["revenue"]?.text == "0" && total["revenueBefore"]?.text == "39.99")
         #expect(total["orders"] == .int(0) && total["ordersBefore"] == .int(1))
         #expect(total["changePercent"]?.text == "-100")
+        #expect(total["revenueDelta"]?.text == "-39.99")
+        #expect(total["ordersDelta"]?.text == "-1")
         #expect(total["revenuePerOrder"] == .null && total["revenuePerOrderBefore"]?.text == "39.99")
         #expect(result.json["currency"] == .string("USD"))
         let short = AskSales.run(Array(Self.sold.prefix(8)), project: Self.ferry, window: window, split: nil)
@@ -116,10 +118,19 @@ struct AskSalesTests {
         #expect(result.json["currency"] == .null && result.visual == nil)
         #expect(result.json["partialDay"] == .string("2026-11-20"))
         #expect(result.json["total"]?["changePercent"] == nil)
+        #expect(result.json["total"]?["revenueDelta"] == nil)
+        #expect(result.json["total"]?["ordersDelta"] == nil)
         var onlyCountry = Self.sold
         for index in onlyCountry.indices { onlyCountry[index].split.removeValue(forKey: .plan) }
         let missing = AskSales.run(onlyCountry, project: Self.ferry, window: Self.week, split: .plan)
         #expect(missing.visual == nil && missing.json["byCountry"] != nil)
+    }
+
+    @Test func signedDeltasUseBothSourceAmountsAtTheirCurrencyPrecision() throws {
+        #expect(AskSales.difference(15.004, 11.996, currency: "USD") == 3)
+        #expect(AskSales.difference(1364, 3593.6, currency: "USD") == -2229.6)
+        #expect(AskSales.difference(20.1, 14.6, currency: nil) == 5.5)
+        #expect(AskSales.difference(1.234, 1.232, currency: "KWD") == 0.002)
     }
 
     @Test func noTransactionsMeasurePreservesRevenueWithoutClaimingZeroSales() throws {
@@ -131,6 +142,7 @@ struct AskSalesTests {
         let result = AskSales.run(days, project: Self.ferry, window: Self.week, split: nil)
         let total = try #require(result.json["total"])
         #expect(total["revenue"]?.text == "36.75" && total["orders"] == .null && total["revenuePerOrder"] == .null)
+        #expect(total["ordersDelta"] == nil)
         #expect(JSONValue.parse(result.json.text)?["byCountry"]?.items?.first?["orders"] == .null)
     }
 

@@ -273,7 +273,9 @@ The unannotated steps remain the source for numeric verification.
 - At most `callsMax` (16) model calls; the last, or any call once the conversation passes 300,000 characters,
   may not call tools. Most questions take one or two: the budget is for work that builds on what it read (a chart
   checked, changed and checked again).
-- An answer that shows nothing (none, empty, a placeholder, or a few words beside text written outside the `answer`
+- Follow-up drafts for a retained review can display as plain text. The app checks the project's original
+  review number and store before using it. A historical reference cannot create a publish action.
+- An answer that shows nothing after reference verification (none, empty, a placeholder, or a few words beside text written outside the `answer`
   tool, which is never shown) is asked for once more within the same budget.
 - At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
@@ -419,7 +421,7 @@ them elsewhere.
 | `sql` | `project`, `query` (HogQL `SELECT`) | `chart` | `columns` and `rows` (≤ 200), or PostHog's error to fix the query by. Drawn as a table. |
 | `posthog_read` | `project`, `path` (under `api/projects/<id>/`, starting with one of `PostHogReadTool.paths`: the project's analytics, never its settings or integrations) | — | PostHog's JSON as it came, keys sorted, without any credential-like key, cut to fit (a long `results` list keeps its first items). |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
-| `revenue_breakdown` | `project`, `days` (1–15, default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial. |
+| `revenue_breakdown` | `project`, `days` (1–15, default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, signed total deltas for complete periods, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial. |
 | `subscription_health` | `project`, optional `days` (1–30 for movement) | `numbers` | Current RevenueCat status counts, auto-renew off as a percentage of active subscriptions when known, plus actual starts and churn in the optional UTC window. Settings can change. Null means unavailable. |
 | `stripe_revenue` | `project`, `from`, `to` (default last 28 UTC days) | `numbers`, `trend` | Daily revenue after refunds, gross payments, paid orders, refund counts and amounts, and proceeds when known, in the Stripe account currency. |
 | `stripe_subscriptions` | `project`, optional `status` | `numbers` | Count for the requested Stripe status, or active and trialing. Search can lag; counts cap at 10,000. |

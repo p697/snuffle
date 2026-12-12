@@ -61,17 +61,17 @@ struct RevenueBreakdownTool: SourceTool {
     }
 
     let name = "revenue_breakdown"
-    let summary = "Explain a revenue change: sales, orders and revenue per order vs an earlier period by country, plan or product, sale kind and store where available. Uses the configured revenue source. Both periods must fit the last 30 calendar days (Stripe and RevenueCat UTC, PostHog project time)."
+    let summary = "Explain sales, orders and revenue per order by country, plan or product, sale kind and store. Use the configured source and the exact signed deltas in total for a difference. Both periods must fit the last 30 calendar days (Stripe and RevenueCat UTC, PostHog project time)."
     let parameters = [
         ToolParameter("days", ToolParameter.integer("Days per period, 1–\(AskSales.maxDays), default 7. For one day set 1.")),
         ToolParameter("to", ToolParameter.string("Last day YYYY-MM-DD. Default today (partial). For a past change use the actual day.")),
         ToolParameter("compare_to", ToolParameter.string("Last day YYYY-MM-DD of a separate earlier period. Default immediately preceding. Use for same weekday.")),
-        ToolParameter("by", ToolParameter.string("Split to chart, if available.", values: RevenueDetail.Split.allCases.map(\.rawValue)))
+        ToolParameter("by", ToolParameter.string("Only set when they specify a split. Omit to chart the biggest driver.", values: RevenueDetail.Split.allCases.map(\.rawValue)))
     ]
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`)",
-        result: "Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial."
+        result: "Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, signed total deltas for complete periods, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial."
     )
 
     func offered(to project: Project) -> Bool { project.metrics.revenue != .none }
