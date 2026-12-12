@@ -382,7 +382,7 @@ final class AskStore {
             card.field = "total.current"
             let answer = AskAnswer(answer: "\(card.text(card.value))[1] · \(title)", cards: [card])
             var turn = AskTurn(question: title, status: .done, answer: answer)
-            turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true)]
+            turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true, readAt: .now)]
             let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
             all.append(conversation)
             openId = conversation.id
