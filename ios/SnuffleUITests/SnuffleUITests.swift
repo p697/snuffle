@@ -570,6 +570,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         let share = app.buttons["askShare"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
+        // A long answer starts at its question. On a short screen the composer covers the final actions.
+        let jump = app.buttons["askJump"]
+        if jump.exists { jump.tap() }
         share.tap()
         let save = app.buttons["shareSave"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
