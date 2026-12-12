@@ -1913,7 +1913,7 @@ final class SnuffleUITests: XCTestCase {
             let reason = app.staticTexts["askReportUnavailable"]
             XCTAssertTrue(reason.waitForExistence(timeout: 5))
             XCTAssertTrue(app.frame.contains(reason.frame))
-            XCTAssertFalse(app.buttons["askReportSend"].isEnabled)
+            XCTAssertFalse(app.buttons["askReportSend"].exists)
             attach(app, name: "feedback-access-" + language)
             app.terminate()
         }

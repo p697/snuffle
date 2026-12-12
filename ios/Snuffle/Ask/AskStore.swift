@@ -702,7 +702,7 @@ final class AskStore {
         let projectId = all[c].projectId
         let attachments = turn.attachments ?? []
         let inputs = AskInputs(self, scope: projectId)
-        guard attachments.isEmpty || (turn.access == inputs.stamp && inputs.permits(attachments)) else {
+        guard attachments.isEmpty || (inputs.permits(attachments) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
                 $0.failure = AskFailure(code: "invalid")
@@ -1590,6 +1590,7 @@ final class AskStore {
     func report(_ turnId: UUID, note: String) async -> Bool {
         guard consented, !model.settings.demoMode, let (c, t) = locate(turnId), !all[c].demo,
               let thread = thread(turnId).load(), let required = thread.access,
+              all[c].turns[t].access == required.stamp,
               AskAccess(projects: projects(for: all[c].projectId)).includes(required) else { return false }
         let turn = all[c].turns[t]
         let transcript: JSONValue = [

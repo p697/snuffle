@@ -113,63 +113,66 @@ struct AskReportSheet: View {
                     RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
                         .disabled(sending)
                 }
-                Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.ink2)
                 if unavailable {
                     Text("已无法访问这次问答的数据，不能发送反馈。")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.warn)
                         .accessibilityIdentifier("askReportUnavailable")
-                } else if failed {
-                    Text("没发出去，稍后再试").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
-                }
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
-                        .lineLimit(keyboardShown ? 1...4 : 4...6)
-                        .font(.body)
-                        .padding(.vertical, 10)
-                        .disabled(sending)
-                        .accessibilityIdentifier("askReportNote")
-                    Button {
-                        guard !sending, !unavailable else { return }
-                        failed = false
-                        sending = true
-                        Task {
-                            if await ask.report(turnId, note: note) {
-                                onSent()
-                                dismiss()
-                            } else {
-                                unavailable = !ask.canReport(turnId)
-                                failed = true
-                                sending = false
-                            }
-                        }
-                    } label: {
-                        Group {
-                            if sending {
-                                ProgressView().tint(Palette.paper)
-                            } else {
-                                Image(systemName: "arrow.up")
-                                    .font(.primaryIcon)
-                                    .foregroundStyle(Palette.paper)
-                            }
-                        }
-                        .frame(width: 36, height: 36)
-                        .background(Palette.ink, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    if !note.isEmpty {
+                        Text(note).font(.body).textSelection(.enabled)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(sending)
-                    .accessibilityLabel(sending ? Text("发送中…") : Text("发送反馈"))
-                    .accessibilityIdentifier("askReportSend")
+                } else {
+                    Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.ink2)
+                    if failed {
+                        Text("没发出去，稍后再试").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
+                    }
+                    HStack(alignment: .bottom, spacing: 8) {
+                        TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
+                            .lineLimit(keyboardShown ? 1...4 : 4...6)
+                            .font(.body)
+                            .padding(.vertical, 10)
+                            .disabled(sending)
+                            .accessibilityIdentifier("askReportNote")
+                        Button {
+                            guard !sending else { return }
+                            failed = false
+                            sending = true
+                            Task {
+                                if await ask.report(turnId, note: note) {
+                                    onSent()
+                                    dismiss()
+                                } else {
+                                    unavailable = !ask.canReport(turnId)
+                                    failed = true
+                                    sending = false
+                                }
+                            }
+                        } label: {
+                            Group {
+                                if sending {
+                                    ProgressView().tint(Palette.paper)
+                                } else {
+                                    Image(systemName: "arrow.up")
+                                        .font(.primaryIcon)
+                                        .foregroundStyle(Palette.paper)
+                                }
+                            }
+                            .frame(width: 36, height: 36)
+                            .background(Palette.ink, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(sending)
+                        .accessibilityLabel(sending ? Text("发送中…") : Text("发送反馈"))
+                        .accessibilityIdentifier("askReportSend")
+                    }
+                    .padding(6)
+                    .padding(.leading, 8)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-                .padding(6)
-                .padding(.leading, 8)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .disabled(unavailable)
-                .opacity(unavailable ? 0.5 : 1)
             }
             .padding([.horizontal, .top], 16)
             .padding(.bottom, 4)
@@ -178,7 +181,8 @@ struct AskReportSheet: View {
         .defaultScrollAnchor(keyboardShown ? .bottom : .top, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .background(Palette.paper.ignoresSafeArea())
-        .presentationDetents(keyboardShown ? [.height(contentHeight)] : [.medium])
+        .presentationDetents(keyboardShown || unavailable ? [.height(contentHeight)] : [.medium])
+        .disableVerticalToolbarIfAvailable()
         .interactiveDismissDisabled(sending)
         .onAppear { unavailable = !ask.canReport(turnId) }
     }
