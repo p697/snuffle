@@ -138,6 +138,17 @@ reject event-property filters. The daily tool’s `whole_days` option covers com
 day included even when it had zero events. Windows longer than a week include the median and the last seven days'
 average. With a breakdown these statistics describe the total column.
 
+For a known change date, pass `anchor_day` to `metric_daily`. Check the two dated averages under
+`summary.comparison` against equal complete days on either side (up to `side_days`, default seven).
+The date itself stays in the rows and is excluded from both averages. `from`, `to` and yesterday in
+project time limit the comparison. If either side has no complete day, the tool declines the comparison.
+A comparison measures a change and cannot establish what caused it.
+
+For grouped distinct counts in `metric_window`, check `groupCheck` against the integer counts in the rows,
+including `(none)` and `(other)`. `minusTotal` is the displayed sum less the independently counted total.
+An ID in three groups can contribute two extra counts. A truncated ranking can also hide groups, including
+the missing-value bucket, in which case an unseen bucket has a null count.
+
 Use `OutcomeOrigin` and `OutcomeUnknown` for attributed and unattributable backend events, `A3` for a client-reported
 purchase, and `L4` for platform and version comparisons. For a live comparison, repeat the same question in fresh
 threads on both builds, keep the model, effort and project fixed, and grade the filter, date range and final figures.

@@ -229,6 +229,14 @@ struct AskRange: Equatable, Sendable {
     var to: AskDay?
     /// A trailing window ending yesterday in the project’s time zone.
     var wholeDays: Int?
+    /// Compare equal numbers of complete days on each side of a known date.
+    struct Anchor: Equatable, Sendable {
+        var day: AskDay
+        var sideDays: Int
+
+        static let maxSideDays = (AskSpan.maxDays - 1) / 2
+    }
+    var anchor: Anchor?
 }
 
 /// A range settled against the project's clock: whole days from `first` through `last`, read as
@@ -240,6 +248,8 @@ struct AskSpan: Equatable, Sendable {
     var end: Date
     /// Today, when the span reaches it.
     var partialDay: AskDay?
+    /// The middle day stays in the daily rows, outside both comparison periods.
+    var anchorDay: AskDay?
 
     var days: Int { first.days(through: last) }
 
@@ -261,6 +271,22 @@ struct AskSpan: Equatable, Sendable {
     /// before `to`. Longer than `maxDays`, or starting after today, is invalid.
     static func resolve(_ range: AskRange, defaultDays: Int, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
         let today = AskDay(now, in: zone)
+        if let anchor = range.anchor {
+            let day = anchor.day
+            let yesterday = today.adding(days: -1, in: zone)
+            let before = range.from.map { $0.days(through: day) - 1 } ?? anchor.sideDays
+            let after = day.days(through: min(range.to ?? yesterday, yesterday)) - 1
+            let count = min(anchor.sideDays, before, after)
+            guard (1...AskRange.Anchor.maxSideDays).contains(count) else {
+                throw ToolInvalid(detail: "Need a complete day on each side of anchor_day \(day). Today is \(today) in the project. No before/after comparison yet.")
+            }
+            var span = AskSpan(first: day.adding(days: -count, in: zone), last: day.adding(days: count, in: zone), zone: zone, today: today)
+            guard span.first.days(through: day) == count + 1, day.days(through: span.last) == count + 1 else {
+                throw ToolInvalid(detail: "Cannot form matching calendar periods around anchor_day \(day).")
+            }
+            span.anchorDay = day
+            return span
+        }
         if let from = range.from, from > today { throw ToolInvalid(detail: "\"from\" is after today (\(today)).") }
         let last = range.wholeDays == nil ? min(range.to ?? today, today) : today.adding(days: -1, in: zone)
         let first = range.from ?? last.adding(days: 1 - (range.wholeDays ?? defaultDays), in: zone)

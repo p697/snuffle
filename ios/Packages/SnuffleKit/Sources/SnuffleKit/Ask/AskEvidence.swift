@@ -271,6 +271,16 @@ struct AskEvidence {
                 let period = name == "sum" ? all : name == "last7WholeDaysAverage" ? recent : whole
                 append(body["summary"]?[name], "summary.\(name)", name, unit, period: period)
             }
+            if let comparison = body["summary"]?["comparison"] {
+                let unit = measured == "money" ? measured : "number"
+                for side in ["before", "after"] {
+                    guard let period = AskCard.Period(comparison[side]) else { continue }
+                    append(comparison[side]?["averageWholeDay"], "summary.comparison.\(side).averageWholeDay",
+                           "averageWholeDay", unit, period: period)
+                }
+                append(comparison["delta"], "summary.comparison.delta", "averageDelta", unit)
+                append(comparison["changePercent"], "summary.comparison.changePercent", "averageChangePercent", "percent")
+            }
             for (index, row) in (body["summary"]?["groups"]?.items ?? []).enumerated() {
                 guard let label = row["label"]?.string else { continue }
                 append(row["averageWholeDay"], "summary.groups.\(index).averageWholeDay", "averageWholeDay",
