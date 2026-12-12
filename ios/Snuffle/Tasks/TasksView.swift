@@ -451,7 +451,7 @@ struct TaskEditView: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(tasks.running.contains(id) || (task.kind == .ask && (task.text == nil || !ask.consented)))
+                .disabled(tasks.running.contains(id) || (task.kind == .ask && (task.text == nil || !ask.canSend)))
                 .accessibilityIdentifier("taskRunNow")
                 if ask.conversation(ofTask: task) != nil {
                     Button("看结果") { tasks.open(id) }

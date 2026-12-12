@@ -719,6 +719,7 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(saved.counting, AskCounting(projects: [project]).stamp)
         XCTAssertNotEqual(saved.counting, AskCounting(projects: model.projects).stamp)
         XCTAssertEqual(saved.access, AskAccess(projects: [project]).stamp)
+        XCTAssertEqual(saved.destination, store.destination)
         try FileManager.default.removeItem(at: folder)
     }
 
