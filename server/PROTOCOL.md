@@ -581,7 +581,7 @@ whole object:
   For daily summaries a card carries the measured period. Days in progress are excluded from
   whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
   An optional `title` describes the measure in plain language, without markup, event keys or numeric
-  claims. Series, funnel steps and SQL/event split rows may have display labels in source order.
+  claims. Series use `labels`. Native stages and technical property rows use `rowNames` in source order.
   `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,
   `split` a single measure over 2–8 categories, and `stages` 2–6 ordered funnel counts. These shapes use
   numeric cells from the original read. Missing cells, mismatched ranges and unavailable references fail
