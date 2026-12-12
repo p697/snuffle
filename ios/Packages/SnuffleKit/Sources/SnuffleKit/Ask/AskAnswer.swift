@@ -129,20 +129,13 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
             links.append(AskLink(title: title, url: url))
         }
-        var remember: [AskNote] = []
-        for item in raw["remember"]?.items ?? [] {
-            let text = MemoryNote.clean(item["text"]?.string ?? "")
-            let project = item["project"]?.string?.trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty, !remember.contains(where: { $0.text == text }) else { continue }
-            remember.append(AskNote(text: text, project: project?.isEmpty == false ? project : nil))
-        }
-        let forget = (raw["forget"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let (remember, forget) = AskNote.changes(in: raw)
         return AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
             followUps: choices.isEmpty ? Array(followUps.prefix(3)) : [], choices: Array(choices.prefix(AskChoice.limit)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
-            remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+            remember: remember, forget: forget
         )
     }
 
@@ -316,8 +309,7 @@ public enum AskMood: String, Codable, CaseIterable, Sendable {
     case calm, glad, cheer, concerned, puzzled
 }
 
-/// A note an answer asks to keep: one sentence in the person's words, and the project it is about by its id in the
-/// context.
+/// A note an answer asks to keep. Nil inherits the question's scope or a corrected note's previous scope.
 public struct AskNote: Codable, Hashable, Sendable {
     public var text: String
     public var project: String?
@@ -329,6 +321,53 @@ public struct AskNote: Codable, Hashable, Sendable {
 
     /// At most this many from one answer.
     static let limit = 3
+    /// Explicitly global even when asked about one project. Project ids are hexadecimal.
+    public static let allProjects = "all"
+
+    /// Read both lists together. A malformed scope or half of a correction must never become a global note or a
+    /// standalone delete. The strict answer schema requires an explicit string or null for each scope.
+    static func changes(in raw: JSONValue) -> ([AskNote], [String]) {
+        let requested = raw["remember"]?.items ?? []
+        let dropped = raw["forget"]?.items ?? []
+        guard raw["remember"] == nil || raw["remember"]?.items != nil,
+              raw["forget"] == nil || raw["forget"]?.items != nil,
+              requested.count <= limit, dropped.count <= MemoryNote.limit else { return ([], []) }
+        var ids: [String] = []
+        for value in dropped {
+            guard case .string(let name) = value else { return ([], []) }
+            let id = AskRun.normalized(name)
+            guard !id.isEmpty else { return ([], []) }
+            ids.append(id)
+        }
+        var remember: [AskNote] = []
+        var forget: [String] = []
+        for (index, item) in requested.enumerated() {
+            guard case .string(let value) = item["text"] else { return ([], []) }
+            let text = MemoryNote.clean(value)
+            let project: String?
+            switch item["project"] {
+            case .null: project = nil
+            case .string(let value):
+                let id = AskRun.normalized(value)
+                guard !id.isEmpty else { return ([], []) }
+                project = id
+            default: return ([], [])
+            }
+            guard !text.isEmpty else { return ([], []) }
+            let note = AskNote(text: text, project: project)
+            // Identical replacements can inherit different projects. Collapse only repeated pairs.
+            if ids.indices.contains(index) {
+                if let earlier = forget.firstIndex(of: ids[index]) {
+                    guard remember[earlier] == note else { return ([], []) }
+                    continue
+                }
+                forget.append(ids[index])
+            } else if remember.dropFirst(forget.count).contains(note) { continue }
+            remember.append(note)
+        }
+        for id in ids.dropFirst(requested.count) where !forget.contains(id) { forget.append(id) }
+        return (remember, forget)
+    }
 }
 
 /// A review an answer shows (`Review.id` once checked; "r3.2" as the model names it), with the reply 问问 drafted

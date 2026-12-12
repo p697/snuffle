@@ -54,8 +54,9 @@ public enum AskPrompt {
     - After a change, say in a line what changed, only once the tool said so; a chart drawn for it follows that line.
 
     Memory
-    - <memory> is what the person asked you to keep in mind; follow it. A release, launch or campaign in it that falls inside the days you describe goes next to the move it may explain ("since 3.2 on Nov 25"). A project they leave out stays out.
-    - A lasting fact about their products, plans or themselves (their cat's name, a trip next week; not a passing moment), how they want answers, or anything they ask you to remember goes in remember: one short sentence each in their words and language, with its date and project id when it has them; say in a few words you will keep it in mind. A note they say no longer holds: its id in forget. Never a number you read or a guess.
+    - Use <memory> for preferences, product terms and dates. Mention a relevant launch alongside the change it might explain. Project notes apply only there. Current counting comes from <context>. A one-time override carries through direct follow-ups only.
+    - Follow the current message and <memory>. Never revive deleted preferences from earlier turns. Save only lasting facts or preferences from this message in remember, one short sentence each in their language, with dates. Skip guesses and one-off overrides.
+    - Set project to "all" for personal or cross-project preferences even in one project, a context id for a specific project, or null to keep the current scope. For a lasting correction pair the old id in forget with its replacement in remember, in the same order, before standalone changes. Null keeps its old scope. Briefly acknowledge the change.
 
     Answer
     - answer: use the language of the person’s actual request, even if their locale or evidence differs. Use local punctuation (，。！？ for Chinese). On the first line answer the exact question, including the requested number or the decisive limitation. A short answer may be just a number. Respect a sentence limit across the entire reply, including drafts. Usually one to three sentences, with the caveat that matters next to the finding. If they asked for a draft, give the draft itself.
@@ -92,7 +93,7 @@ public enum AskPrompt {
         var context = context
         if let previous {
             context = AskContext.unchanged(context, since: previous.context) ?? context
-            if memory == previous.memory { notes = "" } else if memory == nil { notes = "<memory>\n(none)\n</memory>" }
+            if memory == previous.memory { notes = "" }
             if locale == previous.locale, timeZone == previous.timeZone { place = "" }
         }
         // A device can use a different language from this conversation. A short follow-up
@@ -174,7 +175,7 @@ public enum AskPrompt {
                 "description": "Notes to keep from what the person wrote in this message: what they asked you to remember or a lasting fact they told you; else empty.",
                 "items": [
                     "type": "object",
-                    "properties": ["text": ["type": "string"], "project": ["type": ["string", "null"]]],
+                    "properties": ["text": ["type": "string"], "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."]],
                     "required": ["text", "project"],
                     "additionalProperties": false
                 ]

@@ -56,6 +56,13 @@ public struct AskThread: Codable, Sendable {
     public var context: String
     /// The person's notes (`MemoryBook.context`), sent after the context.
     public var memory: String?
+    /// Local proof that earlier turns and their tools are still readable. Never sent to a model or the relay.
+    public var access: AskAccess?
+    /// The phone's start time of this attempt. A retry of the same turn must not reuse a file from before it.
+    public var attemptedAt: Date?
+
+    /// A finished reply is kept for history and feedback. Sending it again could repeat a memory operation.
+    public var hasAnswer: Bool { AskDialect.answers(api, items.last) }
     /// What they attached to the question (`AskAttachment.context`), sent just before it.
     public var attached: String?
     /// The reviews they attached, by the name an answer may show them with ("a1"; `AskAttachment.reviewRefs`).
@@ -96,19 +103,26 @@ public struct AskThread: Codable, Sendable {
     public init(
         api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
         attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], previous: AskThread? = nil, tools: [ToolSpec],
-        locale: String?, timeZone: String?
+        locale: String?, timeZone: String?, access: AskAccess? = nil
     ) {
         self.api = api
         self.model = model
         self.question = question
         self.context = context
         self.memory = memory
+        let access = access ?? AskAccess.inferred(from: context)
+        self.access = access
         self.attached = attached
         self.attachedReviews = attachedReviews?.isEmpty == false ? attachedReviews : nil
         self.tools = tools.map(\.name)
         self.locale = locale
         self.timeZone = timeZone
-        let kept = previous.flatMap { Self.continuing($0, history: history, api: api, model: model) }
+        // A different scope invalidates even plain answers and photos. A change to memory drops every cached
+        // opening (including older injected notes), result and thinking block, but keeps the visible exchange.
+        let history = previous.map { $0.access == access ? history : [] } ?? history
+        let kept = previous.flatMap {
+            $0.access == access && $0.memory == memory ? Self.continuing($0, history: history, api: api, model: model) : nil
+        }
         self.history = kept?.history ?? Array(history.suffix(Self.keptHistory))
         // What the kept conversation already says is not said again; after a cut it may no longer be there.
         let opening = AskDialect.asking(api, AskPrompt.opening(
@@ -236,8 +250,9 @@ public struct AskThread: Codable, Sendable {
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone, access: access)
         thread.calls = calls
+        thread.attemptedAt = attemptedAt
         return thread
     }
 

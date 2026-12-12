@@ -162,29 +162,173 @@ final class AskClientTests: XCTestCase {
         XCTAssertTrue(AskStore.keepsThread(for: .failed))
         XCTAssertTrue(AskStore.keepsThread(for: .running))
 
-        let project = DemoWorld.projects[0]
+        let projects = Array(DemoWorld.projects.prefix(2))
+        let access = AskAccess(projects: projects)
+        let reduced = AskAccess(projects: [projects[0]])
         var kept = AskThread(api: .responses, model: "official", question: "q", context: #"{"projects":[]}"#,
-                             history: [], tools: [], locale: nil, timeZone: nil)
+                             history: [], tools: [], locale: nil, timeZone: nil, access: access)
+        func fresh(_ turn: AskTurn, scope: AskAccess? = nil, memory: String? = nil, model: String = "official") -> Bool {
+            AskStore.startsFreshOnRetry(turn, kept: kept, currentModel: model, access: scope ?? access, memory: memory)
+        }
         var stopped = AskTurn(question: "q")
         stopped.status = .stopped
-        XCTAssertTrue(AskStore.startsFreshOnRetry(stopped, kept: kept, currentModel: "official", project: nil))
+        kept.attemptedAt = stopped.askedAt
+        XCTAssertTrue(fresh(stopped))
         XCTAssertTrue(AskStore.tracksRetryStart(for: stopped))
 
         var interrupted = AskTurn(question: "q")
         interrupted.status = .failed
         interrupted.failure = .interrupted
-        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: nil))
+        kept.attemptedAt = interrupted.askedAt
+        XCTAssertFalse(fresh(interrupted))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", access: access,
+                                                  memory: nil, after: interrupted.askedAt))
         XCTAssertFalse(AskStore.tracksRetryStart(for: interrupted))
-        XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: project))
-        kept.context = AskContext.make(projects: [project], cache: RefreshCache(), now: .now)
-        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: project))
-        XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: DemoWorld.projects[1]))
+        XCTAssertTrue(fresh(interrupted, scope: reduced))
+        kept.access = nil
+        XCTAssertTrue(fresh(interrupted), "A legacy checkpoint has no proof of project access.")
+        kept.access = reduced
+        kept.memory = "Old note"
+        XCTAssertTrue(fresh(interrupted, scope: reduced))
+        XCTAssertTrue(fresh(interrupted, scope: reduced, memory: "New note"))
+        XCTAssertFalse(fresh(interrupted, scope: reduced, memory: "Old note"))
+        kept.access = access
+        kept.memory = nil
 
         var failed = AskTurn(question: "q")
         failed.status = .failed
         failed.failure = .offline
-        XCTAssertFalse(AskStore.startsFreshOnRetry(failed, kept: kept, currentModel: "official", project: nil))
+        kept.attemptedAt = failed.askedAt
+        XCTAssertFalse(fresh(failed))
         XCTAssertTrue(AskStore.tracksRetryStart(for: failed))
-        XCTAssertTrue(AskStore.startsFreshOnRetry(failed, kept: kept, currentModel: "other", project: nil))
+        XCTAssertTrue(fresh(failed, model: "other"))
+        failed.failure = AskFailure(code: "state")
+        XCTAssertTrue(fresh(failed))
+    }
+
+    func testAutomaticResumeRequiresTheSameUnfinishedReadOnlyAttempt() throws {
+        let access = AskAccess(projects: [DemoWorld.projects[0]])
+        let instant = Date(timeIntervalSinceReferenceDate: 815_123_456.1234567)
+        var turn = AskTurn(question: "q", askedAt: instant, access: access.stamp, status: .failed, failure: .interrupted)
+        var thread = AskThread(api: .responses, model: "official", question: "q", context: "{}", history: [],
+                               tools: [], locale: nil, timeZone: nil, access: access)
+        thread.attemptedAt = turn.askedAt
+        func resume(_ kept: AskThread?, memory: String? = nil) -> Bool {
+            let fresh = AskStore.startsFreshOnRetry(turn, kept: kept, currentModel: "official", access: access, memory: memory)
+            return AskStore.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: access.stamp)
+        }
+        // The two files save independently. Matching the exact attempt must survive both trips to disk.
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let conversations = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
+        let checkpoint = FileStore<AskThread>(directory: directory, name: "thread.json")
+        conversations.save([AskConversation(demo: false, turns: [turn])])
+        checkpoint.save(thread)
+        turn = try XCTUnwrap(conversations.load()?.first?.turns.first)
+        thread = try XCTUnwrap(checkpoint.load())
+        XCTAssertEqual(turn.askedAt, instant)
+        XCTAssertEqual(thread.attemptedAt, instant)
+        XCTAssertTrue(resume(thread), "A known first call can resume even before it received its first token.")
+        XCTAssertFalse(resume(nil))
+        XCTAssertFalse(resume(thread, memory: "Changed while away"))
+        thread.attemptedAt = turn.askedAt.addingTimeInterval(-1)
+        XCTAssertFalse(resume(thread))
+        thread.attemptedAt = turn.askedAt
+        turn.access = nil
+        XCTAssertFalse(resume(thread))
+        turn.access = access.stamp
+        turn.tasks = [UUID()]
+        XCTAssertFalse(resume(thread))
+        turn.tasks = nil
+        turn.memory = [MemoryChange(.init(note: MemoryNote(text: "Saved", fromChat: true), kind: .saved))]
+        XCTAssertFalse(resume(thread))
+        turn.memory = nil
+        turn.changes = [AskChange(id: "a", projectId: nil, verb: .update, object: .card, name: "Test", summary: "Test", confirm: false)]
+        XCTAssertFalse(resume(thread))
+        turn.changes = nil
+        turn.steps = [AskStep(id: "call", title: "Read")]
+        XCTAssertFalse(resume(thread), "An unrecorded step might be a partially completed write.")
+        for name in [TaskTools.list, TaskTools.create, TaskTools.update, TaskTools.delete, "app_change", "unknown"] {
+            let step = #"{"callId":"call","name":"\#(name)","arguments":{},"output":"{}"}"#
+            thread.steps = [try JSONDecoder().decode(AskThread.Step.self, from: Data(step.utf8))]
+            XCTAssertEqual(resume(thread), name == TaskTools.list, name)
+            XCTAssertEqual(AskStore.onlyRead(turn, thread: thread), name == TaskTools.list, name)
+        }
+        thread.steps = []
+        turn.steps = []
+        thread.items.append(["type": "message", "role": "assistant"])
+        XCTAssertFalse(resume(thread), "A completed answer might already have saved notes.")
+    }
+
+    func testHistoryDoesNotReplayOldScopeOrUnverifiedPhotos() {
+        let projects = Array(DemoWorld.projects.prefix(2))
+        let scope = AskAccess(projects: [projects[0]]).stamp
+        var first = AskTurn(question: "Earlier", photoCount: 2, access: scope, status: .done, answer: AskAnswer(answer: "Earlier answer"))
+        var restricted = AskTurn(question: "Private", photoCount: 1, access: AskAccess(projects: projects).stamp, status: .done, answer: AskAnswer(answer: "Private answer"))
+        let last = AskTurn(question: "Now", photoCount: 1, access: scope, status: .done, answer: AskAnswer(answer: "Current answer"))
+        func history() -> [AskHistoryTurn] {
+            let conversation = AskConversation(demo: false, turns: [first, restricted, last])
+            return AskStore.history(before: conversation.turns.count, in: conversation, projects: [projects[0]], access: scope)
+        }
+        XCTAssertEqual(history().map(\.turnId), [last.id])
+        restricted.access = nil
+        XCTAssertEqual(history().map(\.turnId), [last.id])
+        restricted.access = scope
+        XCTAssertEqual(history().map(\.turnId), [first.id, restricted.id, last.id])
+        let previous = AskConversation(demo: false, turns: [first, restricted, last])
+        XCTAssertTrue(AskStore.history(before: 3, in: previous, projects: [projects[0]], access: scope, after: last.askedAt).isEmpty)
+        first.access = nil
+        XCTAssertEqual(history().map(\.photoCount), [1, 1])
+    }
+
+    func testMemoryChangeReadsLegacyRowsAndRoundTripsCorrections() throws {
+        let old = MemoryNote(text: "Previous", fromChat: true)
+        var corrected = old
+        corrected.text = "Current"
+        let legacy = MemoryChange(.init(note: old, kind: .saved))
+        let update = MemoryChange(.init(note: corrected, kind: .saved, previous: old))
+        let data = try JSONEncoder().encode([legacy, update])
+        let restored = try JSONDecoder().decode([MemoryChange].self, from: data)
+        XCTAssertNil(restored[0].previous)
+        XCTAssertEqual(restored[1].operation, update.operation)
+    }
+
+    func testFeedbackExcludesMemoryWrites() throws {
+        let answer = AskAnswer(answer: "OK", remember: [AskNote(text: "Private preference")], forget: ["abcd12"])
+        let result = AskStore.reportedAnswer(answer)
+        XCTAssertEqual(result["answer"]?.string, "OK")
+        XCTAssertEqual(result["remember"]?.items, [])
+        XCTAssertEqual(result["forget"]?.items, [])
+    }
+
+    func testOnlyChangesToVisibleNotesInvalidateAnActiveQuestion() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let visible = try XCTUnwrap(model.projects.first)
+        let hidden = try XCTUnwrap(model.projects.dropFirst().first)
+        let first = AskInputs(ask, scope: visible.id)
+        XCTAssertTrue(ask.memory.add("Unrelated \(UUID())", projectId: hidden.id))
+        let hiddenNote = try XCTUnwrap(ask.memory.notes.last)
+        defer { ask.memory.delete(hiddenNote.id) }
+        XCTAssertNoThrow(try first.validate(in: ask))
+        XCTAssertTrue(ask.memory.add("For this question \(UUID())", projectId: visible.id))
+        let visibleNote = try XCTUnwrap(ask.memory.notes.last)
+        defer { ask.memory.delete(visibleNote.id) }
+        XCTAssertThrowsError(try first.validate(in: ask))
+        let second = AskInputs(ask, scope: visible.id)
+        XCTAssertTrue(second.memory?.contains(visibleNote.text) == true)
+        XCTAssertFalse(second.memory?.contains(hiddenNote.text) == true)
+        XCTAssertNoThrow(try second.validate(in: ask))
+        let chart = AskAttachment.screenChart(id: "private", title: "Private", about: "", values: .null, visual: nil, project: hidden.id, readAt: .now)
+        XCTAssertFalse(second.permits([chart]))
+        var aggregate = chart
+        aggregate.projectId = nil
+        XCTAssertFalse(second.permits([aggregate]))
+        XCTAssertTrue(AskInputs(ask, scope: nil).permits([aggregate]))
+        ask.memory.delete(visibleNote.id)
+        XCTAssertThrowsError(try second.validate(in: ask))
     }
 }
