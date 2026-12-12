@@ -48,6 +48,14 @@ extension AskAttachment {
     /// silently remain on the latest day after they pick a different one.
     var selectionLabel: String? { selectionText(separator: " · ") }
 
+    /// Only distinguish equal titles from different projects. Reuse the workspace's cached labels,
+    /// including the disambiguation for projects that share a name. A draft contains at most four items.
+    @MainActor
+    func projectLabel(among items: [Self], in ask: AskStore) -> String? {
+        guard let projectId, items.contains(where: { $0.title == title && $0.projectId != projectId }) else { return nil }
+        return ask.memory.scopes.label(for: projectId)
+    }
+
     fileprivate func selectionText(separator: String) -> String? {
         guard let selection else { return nil }
         if let day = selection["retentionDay"]?.int { return AxisText.period(day, "Day") }
@@ -123,16 +131,26 @@ struct AskAttachmentChips: View {
                 }
                 ForEach(attachments) { item in
                     let thumb = item.thumb(in: model)
+                    let projectLabel = item.projectLabel(among: attachments, in: ask)
+                    let spoken = projectLabel.map { $0 + " · " + item.title } ?? item.title
                     HStack(spacing: 7) {
                         if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
                             ProjectBadge(project: project, size: 16)
                         } else {
                             AskThumbMark(attachment: item, thumb: thumb)
                         }
-                        Text(verbatim: item.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let projectLabel {
+                                Text(verbatim: projectLabel)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Palette.ink2)
+                                    .accessibilityIdentifier("askAttachmentProject-\(item.id)")
+                            }
+                            Text(verbatim: item.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                        }
+                        .lineLimit(1)
                         if let value = thumb?.value {
                             Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1)
                                 .minimumScaleFactor(0.75).layoutPriority(1).accessibilityIdentifier("askAttachmentValue")
@@ -143,7 +161,7 @@ struct AskAttachmentChips: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text("移除"))
+                        .accessibilityLabel(projectLabel == nil ? Text("移除") : Text("移除 \(spoken)"))
                     }
                     .frame(maxWidth: 230, alignment: .leading)
                     .padding(.leading, 9)

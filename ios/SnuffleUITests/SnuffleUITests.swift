@@ -4091,6 +4091,10 @@ final class SnuffleUITests: XCTestCase {
             let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
             XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 5))
         }
+        for name in ["Lumen Notes", "Pocket Ferry"] {
+            let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)
+            XCTAssertTrue(app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 5))
+        }
         attach(app, name: "two-project-metrics")
     }
 

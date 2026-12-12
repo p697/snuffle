@@ -290,6 +290,8 @@ private struct AskAttachTray: View {
             if showsTray {
                 HStack(spacing: 6) {
                     ForEach(selection.picked) { item in
+                        let project = item.projectLabel(among: selection.picked, in: ask)
+                        let spoken = project.map { $0 + " · " + item.title } ?? item.title
                         Button {
                             if selection.toggle(item) { model.feedback.select() }
                         } label: {
@@ -306,7 +308,7 @@ private struct AskAttachTray: View {
                         }
                         .buttonStyle(TactilePressStyle(scale: 0.92))
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
-                        .accessibilityLabel(Text("移除 \(item.title)"))
+                        .accessibilityLabel(Text("移除 \(spoken)"))
                     }
                     if !selection.picked.isEmpty {
                         Text(verbatim: "\(Format.number(selection.picked.count)) / \(Format.number(AskAttachment.limit))")
