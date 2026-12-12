@@ -175,7 +175,7 @@ enum AskProjection {
         return cells.count == 4
     }
 
-    private static let fields: Set<String> = ["ref", "view", "columns", "labels", "title", "question", "text"]
+    private static let fields: Set<String> = ["ref", "view", "columns", "labels", "rowNames", "title", "question", "text"]
 
     /// A disclosure can quote one aggregate cell. The model supplies only its coordinates.
     /// Plain notes stay with the first read. Do not expand identifiers or partial, truncated lists.
@@ -230,7 +230,7 @@ enum AskProjection {
         return value == 0 ? 0 : value
     }
 
-    private static func names(_ list: [String]) -> [String]? {
+    static func names(_ list: [String]) -> [String]? {
         let valid = list.compactMap { clean($0) }
         return valid.count == list.count && Set(valid.map { $0.lowercased() }).count == valid.count ? valid : nil
     }
@@ -248,7 +248,21 @@ enum AskProjection {
         guard columns.count == raw.count, Set(columns).count == columns.count,
               labels.count == requested.count, names(labels) != nil else { return nil }
         let note = caption ? copy(plan["text"], limit: 100) : nil
-        var panel = makePanel(view, columns: columns, labels: labels, note: note, tool: tool, body: body)
+        let rawNames = plan["rowNames"]?.items ?? []
+        guard rawNames.count <= 8 else { return nil }
+        let rowNames = rawNames.compactMap { title($0) }
+        let canTranslate = !rowNames.isEmpty && rowNames.count == rawNames.count && names(rowNames) != nil
+        let usesActions = view == .stages && canTranslate
+        var panel = makePanel(view, columns: columns, labels: usesActions ? rowNames : labels,
+                              note: note, tool: tool, body: body)
+        if canTranslate, let original = panel, view == .change || view == .split,
+           body["breakdown"] == "property" || tool == "sql" || tool == "events",
+           tool != "revenue_breakdown", rowNames.count == original.rows.count {
+            guard aligned(rowNames, with: original.rows.map(\.label)) else { return nil }
+            let rows = zip(original.rows, rowNames).map { Row(label: $1, values: $0.values) }
+            panel = Panel(style: view, labels: original.labels, rows: rows, money: original.money,
+                          currency: original.currency, partialLast: original.partialLast, caption: note)
+        }
         panel?.title = title(plan["title"])
         return panel
     }
@@ -261,8 +275,14 @@ enum AskProjection {
                   let cells = body["total"]?["people"]?.items, cells.count == steps.count else { return nil }
             let values = cells.compactMap(number)
             let keys = steps.compactMap(\.text)
-            let titles = labels.isEmpty ? keys : labels
-            guard keys.count == steps.count, aligned(titles, with: keys), names(titles) != nil, values.count == titles.count,
+            // A step's conditions belong in its source sheet. Keep them when two
+            // stages use the same event and the filter is what distinguishes them.
+            let events = keys.map { $0.components(separatedBy: " (").first ?? $0 }
+            let compact = events.map { $0.replacingOccurrences(of: "_", with: " ") }
+            let defaults = names(compact) != nil ? compact : keys
+            let titles = labels.isEmpty || labels == keys ? defaults : labels
+            guard keys.count == steps.count, aligned(titles, with: keys), aligned(titles, with: events),
+                  names(titles) != nil, values.count == titles.count,
                   values.first.map({ $0 > 0 }) == true, values.allSatisfy({ $0.rounded() == $0 }),
                   zip(values, values.dropFirst()).allSatisfy({ $0 >= $1 }) else { return nil }
             let rows = zip(titles, values).map { Row(label: $0, values: [$1]) }
@@ -310,7 +330,8 @@ enum AskProjection {
         guard picks.allSatisfy({ $0 > 0 && keys.indices.contains($0) }) else { return nil }
         let originals = picks.map { key in body["labels"]?[keys[key]]?.text ?? keys[key] }
         let periods = view == .change ? periodLabels(body) : nil
-        let renameRows = view == .split && labels.count == rows.count && ["sql", "events"].contains(tool)
+        let renameRows = view == .split && labels.count == rows.count &&
+            (tool == "sql" || tool == "events" || body["breakdown"] == "property")
         let provided = labels.isEmpty || renameRows ? originals : labels
         guard let headings = names(periods ?? provided), aligned(headings, with: originals) else { return nil }
         var items: [Row] = []

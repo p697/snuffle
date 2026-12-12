@@ -57,6 +57,29 @@ struct AskProjectionTests {
         #expect(AskProjection.panel(inverted, tool: "funnel", body: funnel) == nil)
     }
 
+    @Test func translateTechnicalRowsWhileKeepingAllNumbersAndPeriodsFromTheRead() throws {
+        let body: JSONValue = [
+            "columns": ["result", "current", "previous"], "breakdown": "property",
+            "rows": [["stored_locally", 23, 24], ["write_failed", 5, 3]],
+            "current": ["from": "2026-04-02", "to": "2026-04-02"],
+            "previous": ["from": "2026-04-01", "to": "2026-04-01"]
+        ]
+        var change: JSONValue = ["view": "change", "columns": [], "labels": [], "rowNames": ["Saved", "Failed"]]
+        let panel = try #require(AskProjection.panel(change, tool: "metric_window", body: body))
+        #expect(panel.rows.map(\.label) == ["Saved", "Failed"] && panel.rows.map(\.values) == [[24, 23], [3, 5]])
+        #expect(panel.labels.last == AskCard.Period(body["current"])?.label)
+        change.set("rowNames", ["Saved 999", "Failed"])
+        #expect(AskProjection.panel(change, tool: "metric_window", body: body)?.rows.first?.label == "stored_locally")
+        let steps: JSONValue = [
+            "steps": ["open_detail (platform = 'app:ios', edition starts_with 'long_condition')", "save_item"],
+            "total": ["people": [93, 80]]
+        ]
+        var stages: JSONValue = ["view": "stages", "columns": [], "labels": [], "rowNames": ["Open details", "Save"]]
+        #expect(AskProjection.panel(stages, tool: "funnel", body: steps)?.rows.map(\.label) == ["Open details", "Save"])
+        stages.set("rowNames", [])
+        #expect(AskProjection.panel(stages, tool: "funnel", body: steps)?.rows.map(\.label) == ["open detail", "save item"])
+    }
+
     @Test func groupedDaysRemainSeparateThroughPersistence() throws {
         let answer = try answer([Self.selection, Self.note])
         let display = try #require(answer.exploration)
