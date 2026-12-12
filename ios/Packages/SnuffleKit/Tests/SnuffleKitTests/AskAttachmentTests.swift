@@ -99,8 +99,8 @@ struct AskAttachmentTests {
         #expect(parts[2] == attached && parts[3] == "这张图是怎么算的？")
         // A card from what was attached checks against it, as one from the context does.
         let answer = AskAnswer(answer: "最近一周 640[1]。", cards: [AskCard(label: "entity_opened", value: 640, format: "count", source: "context")])
-        #expect(answer.verified(outputs: [:], context: thread.readable).cards.count == 1)
-        #expect(answer.verified(outputs: [:], context: thread.context).cards.isEmpty)
+        #expect(answer.verified(in: thread).cards.count == 1)
+        #expect(answer.verified(in: AskEvidenceTests.thread([], context: thread.context)).cards.isEmpty)
         // Begun again in the other API, it still carries them.
         #expect(thread.restarted(in: .messages).items.last?["content"]?.items?.contains { $0["text"]?.text == attached } == true)
     }

@@ -4,21 +4,6 @@ import Testing
 
 @Suite("问问: answers, cards and suggestions")
 struct AskAnswerTests {
-    // MARK: Numbers
-
-    @Test func aCardsNumberIsFoundInWhatItsToolReturned() {
-        let output = #"{"current":{"total":58},"previous":{"total":94},"rows":[{"day":"2026-12-01","value":12.5}]}"#
-        #expect(AskNumbers.mentions(58, in: output, percent: false))
-        #expect(AskNumbers.mentions(12.5, in: output, percent: false))
-        #expect(!AskNumbers.mentions(57, in: output, percent: false))
-        // A sentence rounds: 1.26 written as 1.3.
-        #expect(AskNumbers.mentions(1.3, in: #"{"rate":1.26}"#, percent: false))
-        // A share in the output, a percentage on the card.
-        #expect(AskNumbers.mentions(38.3, in: #"{"change":-0.383}"#, percent: true))
-        #expect(!AskNumbers.mentions(38.3, in: #"{"change":-0.383}"#, percent: false))
-        #expect(AskNumbers.mentions(-12, in: #"{"delta":-12}"#, percent: false))
-    }
-
     // MARK: Text
 
     @Test func aMarkerCitesTheNumberRightBeforeIt() {
@@ -93,22 +78,27 @@ struct AskAnswerTests {
             ],
             links: []
         )
-        let verified = answer.verified(outputs: ["call_a": #"{"total":58,"previous":94}"#], context: #"{"stores":[{"rating":4.6}]}"#)
+        let thread = AskEvidenceTests.thread([.init(callId: "call_a", name: "metric_window", arguments: [:],
+                                                   output: #"{"total":{"current":58,"previous":94}}"#, source: .posthog)],
+                                             context: #"{"stores":[{"rating":4.6}]}"#)
+        let verified = answer.verified(in: thread)
         #expect(verified.cards.map(\.label) == ["7 日新增", "评分"])
         #expect(verified.answer == "新增 58[1]，上周 94，评分 4.6[2]，行业平均 3%。")
 
         var withLinks = answer
         withLinks.links = [AskLink(title: "#482 End the sale", url: "https://github.com/lumen/app/pull/482")]
-        #expect(withLinks.verified(outputs: [:], context: "{}").cards.isEmpty, "a pull request is not the page a web number came from")
+        #expect(withLinks.verified().cards.isEmpty, "a pull request is not the page a web number came from")
         withLinks.links.append(AskLink(title: "Benchmarks", url: "https://example.com"))
-        #expect(withLinks.verified(outputs: [:], context: "{}").cards.map(\.source) == ["web"])
+        #expect(withLinks.verified().cards.map(\.source) == ["web"])
     }
 
-    @Test func aCardWithoutItsCallIsFoundInTheCallHoldingItsNumbers() {
-        let outputs = [
-            "call_a": #"{"total":{"current":58,"previous":94}}"#,
-            "call_b": #"{"rows":[["android",12,41],["ios",46,53],["web",58,60]]}"#
-        ]
+    @Test func aMissingReferenceCanUseOneExactMatchButABadReferenceIsNeverRebound() {
+        let thread = AskEvidenceTests.thread([
+            .init(callId: "call_a", name: "metric_window", arguments: [:], output: #"{"total":{"current":58,"previous":94}}"#, source: .posthog),
+            .init(callId: "call_b", name: "metric_window", arguments: [:],
+                  output: #"{"columns":["platform","current","previous"],"rows":[["android",12,41],["ios",46,53],["web",58,60]]}"#,
+                  source: .posthog)
+        ])
         let answer = AskAnswer(
             answer: "Android 12[1]，Web 58[2]，没有的 7[3]。",
             cards: [
@@ -118,22 +108,23 @@ struct AskAnswerTests {
             ],
             links: []
         )
-        let verified = answer.verified(outputs: outputs, context: "{}")
-        #expect(verified.cards.map(\.callId) == ["call_b", "call_b"], "58 is in both calls; only call_b also holds 60")
-        #expect(verified.answer == "Android 12[1]，Web 58[2]，没有的 7。")
+        let verified = answer.verified(in: thread)
+        #expect(verified.cards.map(\.callId) == ["call_b"])
+        #expect(verified.cards.first?.previousField == "rows.0.2")
+        #expect(verified.answer == "Android 12[1]，Web 58，没有的 7。")
     }
 
     @Test func chartsPointOnlyAtResultsTheAppCanDraw() throws {
         let answer = try #require(AskAnswer.read(#"{"answer":"涨了。","cards":[],"charts":["call_a"," call_a","call_b","call_c","call_d","call_e"],"followUps":[],"links":[]}"#, pages: [:]))
         #expect(answer.charts == ["call_a", "call_b", "call_c", "call_d"], "four at most, once each")
-        #expect(answer.verified(outputs: [:], context: "{}", charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b", "call_c"])
+        #expect(answer.verified(charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b", "call_c"])
     }
 
     @Test func figuresStayWhereTheTextPlacesThem() throws {
         let raw = #"{"answer":"新增涨了。\n[[r1]]\n收入也涨了 [[ r2 ]]\n[[r9]]\n差评两条。\n[[r3.1]]\n[[r1]]","cards":[],"reviews":[{"review":"r3.2","reply":null},{"review":"r3.1","reply":"Thanks"}],"followUps":[],"links":[]}"#
         let answer = try #require(AskAnswer.read(raw, pages: [:]))
         let figures: [String: AskFigure] = ["r1": .chart("call_a"), "r2": .chart("call_b"), "r3.1": .review("app_store:1"), "r3.2": .review("app_store:2")]
-        let verified = answer.verified(outputs: [:], context: "{}", charts: ["r1": "call_a", "r2": "call_b"], reviews: ["r3.1": "app_store:1", "r3.2": "app_store:2"])
+        let verified = answer.verified(charts: ["r1": "call_a", "r2": "call_b"], reviews: ["r3.1": "app_store:1", "r3.2": "app_store:2"])
         #expect(verified.answer == "新增涨了。\n[[chart1]]\n收入也涨了 [[chart2]]\n\n差评两条。\n[[review1]]")
         #expect(verified.charts == ["call_a", "call_b"])
         #expect(verified.reviews == [AskReviewPick(review: "app_store:1", reply: "Thanks"), AskReviewPick(review: "app_store:2")], "placed first, its draft kept")
@@ -150,7 +141,7 @@ struct AskAnswerTests {
     @Test func placedFiguresKeepTheirRoomOverListedOnes() {
         let answer = AskAnswer(answer: "a\n[[r1]]\nb\n[[r2]]\nc\n[[r3]]\nd\n[[r4]]\ne\n[[r5]]", charts: ["r6"])
         let names = Dictionary(uniqueKeysWithValues: (1...6).map { ("r\($0)", "call_\($0)") })
-        let verified = answer.verified(outputs: [:], context: "{}", charts: names)
+        let verified = answer.verified(charts: names)
         #expect(verified.charts == ["call_1", "call_2", "call_3", "call_4"])
         #expect(verified.answer == "a\n[[chart1]]\nb\n[[chart2]]\nc\n[[chart3]]\nd\n[[chart4]]\ne")
         #expect(verified.unplaced.isEmpty)
@@ -163,7 +154,7 @@ struct AskAnswerTests {
         #expect(answer.reviews.map(\.review) == ["r1.1", "r1.2", "r1.3"], "three at most, once each")
         #expect(answer.reviews[0].reply == nil, "a blank draft is none")
         #expect(answer.reviews[1].reply?.count == AskReviewPick.maxReply)
-        let verified = answer.verified(outputs: [:], context: "{}", reviews: ["r1.1": "app_store:1", "call_a.1": "app_store:1", "r1.3": "google_play:3"])
+        let verified = answer.verified(reviews: ["r1.1": "app_store:1", "call_a.1": "app_store:1", "r1.3": "google_play:3"])
         #expect(verified.reviews == [AskReviewPick(review: "app_store:1"), AskReviewPick(review: "google_play:3")])
     }
 

@@ -487,7 +487,8 @@ whole object:
     "previousLabel": "上 7 天",
     "note": null,
     "source": "posthog",
-    "callId": "call_abc"
+    "callId": "r2.rows.0.1",
+    "previousCallId": "r2.rows.0.2"
   }],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
@@ -504,13 +505,22 @@ whole object:
   and the rest left to figures and cards; `- ` items only for a few alike things to scan. A chat is a friend's reply
   of a few sentences. No headings, section labels or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
-- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
-  becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is
-  the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
-  appears in that call's output (or in the context), and drops its `[n]` marker otherwise. A kept card shows after
-  the paragraph, or the list, that first cites it (its place held while the answer streams), with the days behind it
-  when its value is the total, average or latest day of that call's trend; a card the text does not cite shows after
-  the text.
+- `cards` (≤ 6) name the exact numeric field that backs a sentence. `source` is the connector's wire name,
+  `context` for snapshots and attachments or `web` for a linked external page. `format` is `count`, `money`,
+  `percent`, `rating` or `number`. Percentages use percent units. Unlabelled amounts carry no currency.
+  `callId` joins the chart/result name or provider call id to a field path with dots. Array indices start at
+  zero. Examples include `r1.averagePercent.day30`, `r2.rows.0.1` and `call_abc.total.current`.
+  `previousCallId` names the comparison field independently, including a field from another read of the same
+  measure and project. Both references are null for context and web. Strict schemas require the nullable keys.
+- The phone resolves the references only against the queried connector, project and retained turns. It checks
+  the unit, currency and exact signed value against structured numeric cells. A missing field or call id in an
+  older response can resolve only to a unique matching fact. A bad reference is never redirected. If a
+  comparison cannot be checked, only the comparison goes. If the value or a number marked `[n]` conflicts,
+  the app removes the card and marker while preserving the person's readable answer. Web cards require a
+  returned external link and are not checked against numeric cells.
+- The app places the card after the paragraph or list that first cites it. A card the text does not cite shows
+  after the text. The phone keeps resolved field paths and turn and project ids locally. They are not added
+  to subsequent model requests.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers
