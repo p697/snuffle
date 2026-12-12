@@ -22,6 +22,13 @@ final class AskReadScopeTests: XCTestCase {
         defaults.set(true, forKey: "askConsent")
         defaults.removeObject(forKey: "askConsentRevokedAt")
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        if workspace == nil {
+            // On a clean simulator the demo seed lands asynchronously. Let it settle before
+            // counting reads, because new sales totals correctly trigger a fresh read.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while model.moneyProjects.contains(where: { model.snapshot($0.id)?.values.isEmpty != false }),
+                  ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+        }
         try await run(model)
     }
 
@@ -175,6 +182,52 @@ final class AskReadScopeTests: XCTestCase {
                 RevenueDetail(projectId: project.id, days: [])
             }
             XCTAssertEqual(Set(model.revenueDetails.keys), [DemoWorld.lumenId])
+        }
+    }
+
+    func testExpandedWorkspaceRequiresAnIntactMatchingCheckpointEvenAfterTheReadStarts() async throws {
+        let connection = Connection(connector: .github, title: "Example", subtitle: "")
+        let project = Project(name: "First", tint: .ink, links: [
+            SourceLink(connector: .github, connectionId: connection.id, resourceId: "sample", name: "Sample")
+        ])
+        let workspace = Workspace(projects: [project, Project(name: "Second", tint: .ink)], connections: [connection])
+        try await withModel(workspace) { model in
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let image = AskImage(source: .github, connectionId: connection.id, url: try XCTUnwrap(URL(string: "https://example.invalid/test")))
+            let step = AskStep(id: "a", title: "Detail", source: .github, projectId: project.id,
+                               items: AskItems(.image, ids: [image.id]), done: true)
+            let original = AskAccess(projects: [project])
+            let turn = AskTurn(question: "Picture", access: original.stamp, status: .done,
+                               steps: [step], answer: AskAnswer(answer: "Picture", images: [image.id]))
+            let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+            history.save([AskConversation(demo: false, turns: [turn])])
+            let store = AskStore(model: model, directory: folder)
+            let file = FileStore<AskThread>(directory: folder.appending(path: "threads"), name: "\(turn.id.uuidString).json")
+            var checkpoint = AskThread(api: .responses, model: "official", question: "Unrelated", context: "{}",
+                                       history: [], tools: [], locale: nil, timeZone: nil, access: original)
+            XCTAssertFalse(store.canReadTurn(turn.id))
+            file.save(checkpoint)
+            XCTAssertFalse(store.canReadTurn(turn.id))
+            try Data("{".utf8).write(to: file.url)
+            XCTAssertFalse(store.canReadTurn(turn.id))
+            checkpoint.question = turn.question
+            file.save(checkpoint)
+            XCTAssertTrue(store.canReadTurn(turn.id))
+            var calls = 0
+            let stale = await store.image(image.id, of: turn.id) { _ in
+                calls += 1
+                file.remove()
+                return Data([1])
+            }
+            XCTAssertNil(stale)
+            file.save(checkpoint)
+            let current = await store.image(image.id, of: turn.id) { _ in
+                calls += 1
+                return Data([2])
+            }
+            XCTAssertEqual(current, Data([2]))
+            XCTAssertEqual(calls, 2)
         }
     }
 

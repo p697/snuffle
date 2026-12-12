@@ -1848,15 +1848,22 @@ final class AskStore {
 
     // MARK: Feedback
 
-    /// Check on a tap, never during rendering. Adding a project need not block access to an earlier answer.
+    /// A tap or a cache miss may need an earlier grant after the person adds a project.
+    /// Skip the checkpoint's model items and outputs. The local question and exact stamp must still agree.
+    private nonisolated struct ThreadGrant: Codable, Sendable {
+        let question: String
+        let access: AskAccess
+    }
+
     func canReadTurn(_ turnId: UUID, in conversation: UUID? = nil) -> Bool {
         guard let (c, t) = locate(turnId, in: conversation), all[c].demo == model.settings.demoMode else { return false }
         if all[c].demo { return true }
         guard let stamp = all[c].turns[t].access else { return false }
         let current = AskAccess(projects: projects(for: all[c].projectId))
         if current.stamp == stamp { return true }
-        guard let required = thread(turnId).load()?.access, required.stamp == stamp else { return false }
-        return current.includes(required)
+        guard let grant = checkpoint(turnId, as: ThreadGrant.self).load(),
+              grant.question == all[c].turns[t].question, grant.access.stamp == stamp else { return false }
+        return current.includes(grant.access)
     }
 
     func canReport(_ turnId: UUID) -> Bool {
@@ -1969,6 +1976,10 @@ final class AskStore {
     /// Where a turn's thread is kept: the model's conversation, the context and every step's output. It stays on
     /// the phone, for going on after an interruption and for feedback, and goes with its conversation.
     private func thread(_ turnId: UUID) -> FileStore<AskThread> {
+        checkpoint(turnId, as: AskThread.self)
+    }
+
+    private func checkpoint<T: Codable & Sendable>(_ turnId: UUID, as _: T.Type) -> FileStore<T> {
         FileStore(directory: directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
