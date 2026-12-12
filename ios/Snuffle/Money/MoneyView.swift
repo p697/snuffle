@@ -64,7 +64,6 @@ struct MoneyView: View {
         NavigationStack {
             Group {
                 if adaptive.usesDualPane, !page.earning.isEmpty {
-                    let leftWidth = min(440, max(360, adaptive.contentWidth * 0.50))
                     HStack(spacing: 0) {
                         ScrollView {
                             VStack(spacing: 12) {
@@ -87,17 +86,14 @@ struct MoneyView: View {
                         }
                         .scrollIndicators(.hidden)
                         .refreshable { await model.refreshAll() }
-                        .frame(width: leftWidth)
+                        .frame(width: adaptive.leadingPaneWidth)
 
-                        Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
-                        if adaptive.paneGap > 0 {
-                            Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
-                        }
+                        PaneDivider()
 
                         ScrollView {
                             VStack(spacing: 12) {
-                                subscriptions(page)
                                 orders(page)
+                                subscriptions(page)
                             }
                             .padding(.horizontal, 16)
                             .padding(.top, adaptive.paneTopPadding)

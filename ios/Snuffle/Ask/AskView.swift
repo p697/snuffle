@@ -172,8 +172,9 @@ struct AskView: View {
                     focusOnHomeArrival = true
                     ask.goHome()
                 }
-                .frame(width: 256)
+                .frame(width: adaptive.leadingPaneWidth)
                 .transition(.move(edge: .leading).combined(with: .opacity))
+                PaneDivider()
             }
             followingPages(layers)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

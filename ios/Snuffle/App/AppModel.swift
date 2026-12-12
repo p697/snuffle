@@ -174,6 +174,31 @@ final class AppModel {
     /// Demo mode's projects and 待你处理 as the person or 问问 arranged them since it was turned on.
     private var demoProjects: [Project]?
     private var demoToDos: ToDoLayout?
+
+    // Local presentation only. Never rewrite a project's chosen metrics or sync a fold to another device.
+    private static let foldedKey = "overview.collapsedProjects"
+    private var folded = Set((UserDefaults.standard.stringArray(forKey: AppModel.foldedKey) ?? []).compactMap(UUID.init(uuidString:)))
+    private var demoFolded = Set<UUID>()
+
+    func isCollapsed(_ id: UUID) -> Bool {
+        (settings.demoMode ? demoFolded : folded).contains(id)
+    }
+
+    func toggleCard(_ id: UUID) {
+        if settings.demoMode {
+            demoFolded.formSymmetricDifference([id])
+        } else {
+            folded.formSymmetricDifference([id])
+            saveFolds()
+        }
+        Analytics.cardCollapsed(isCollapsed(id))
+    }
+
+    private func saveFolds() {
+        folded.formIntersection(workspace.projects.map(\.id))
+        UserDefaults.standard.set(folded.map(\.uuidString), forKey: Self.foldedKey)
+    }
+
     /// A change is being made: what it changes is kept once, by the outermost call (`recorded`).
     @ObservationIgnored private var recording = false
     private static let changeStore = FileStore<ChangeLog>(directory: .applicationSupportDirectory, name: "changes.json")
@@ -1704,6 +1729,7 @@ final class AppModel {
     func delete(project: Project) {
         iconAdoptionTasks.removeValue(forKey: project.id)?.task.cancel()
         workspace.projects.removeAll { $0.id == project.id }
+        if folded.remove(project.id) != nil { saveFolds() }
         ensureChangeLogLoaded()
         changeLog.forget(project: project.id)
         Self.changeStore.saveInBackground(changeLog)
@@ -1820,6 +1846,7 @@ final class AppModel {
         // Demo mode starts from the sample arrangement each time.
         demoProjects = nil
         demoToDos = nil
+        demoFolded.removeAll()
         demoChangeLog = ChangeLog()
         if settings.demoMode {
             startDemo()
@@ -1878,6 +1905,10 @@ final class AppModel {
         if arguments.contains("-resetState") {
             for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url] {
                 try? FileManager.default.removeItem(at: store)
+            }
+            folded.removeAll()
+            for key in [Self.foldedKey, InboxPreference.pin, InboxPreference.dot, InboxPreference.seen, InboxPreference.demoSeen] {
+                UserDefaults.standard.removeObject(forKey: key)
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")

@@ -116,6 +116,14 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertTrue(metrics.usesDualPane)
         XCTAssertTrue(metrics.isPartiallyFolded)
         XCTAssertEqual(metrics.paneGap, 24)
+        XCTAssertEqual(metrics.leadingPaneWidth + (metrics.paneGap + 1) / 2, 951 / 2.0)
+        XCTAssertEqual(metrics.overlayWidth, 381)
+        XCTAssertEqual(metrics.overlayAlignment, .trailing)
+        var mirrored = metrics
+        mirrored.chrome = .verticalRail(.leading)
+        XCTAssertEqual(mirrored.overlayWidth, metrics.overlayWidth)
+        XCTAssertEqual(mirrored.overlayAlignment, .leading)
+        XCTAssertEqual(mirrored.leadingPaneWidth + mirrored.verticalRailWidth + (mirrored.paneGap + 1) / 2, 951 / 2.0)
     }
 
     func testDuoInnerPortraitUsesBottomBarAndFullWidthSingleColumn() {

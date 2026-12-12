@@ -46,7 +46,6 @@ struct StoreView: View {
             ScrollViewReader { scroller in
                 Group {
                     if adaptive.usesDualPane, !storeProjects.isEmpty {
-                        let leftWidth = min(420, max(384, adaptive.contentWidth * 0.47))
                         HStack(spacing: 0) {
                             ScrollView {
                                 VStack(spacing: 12) {
@@ -71,12 +70,9 @@ struct StoreView: View {
                                 await model.refreshAll()
                                 await model.listingsLanded()
                             }
-                            .frame(width: leftWidth)
+                            .frame(width: adaptive.leadingPaneWidth)
 
-                            Palette.line.frame(width: 1).ignoresSafeArea(edges: .vertical)
-                            if adaptive.paneGap > 0 {
-                                Palette.paper.frame(width: adaptive.paneGap).ignoresSafeArea(edges: .vertical)
-                            }
+                            PaneDivider()
 
                             ScrollView {
                                 LazyVStack(spacing: 12) {

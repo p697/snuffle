@@ -27,6 +27,12 @@ public struct ToDo: Identifiable, Hashable, Sendable {
     /// Of those, how many came in since the person last looked: reviews not seen on the 商店 tab, or how much a
     /// number rose since the refresh before.
     public var new: Int
+    /// Latest outstanding arrival, for the inbox badge only. Opening the inbox never marks store reviews read.
+    public var newestReview: Date?
+    public var arrival: Date? {
+        guard new > 0, failure == nil else { return nil }
+        return newestReview ?? readAt
+    }
     /// Where a number's cell opens on the service (`NumberSpec.link(for:)`); nil for reviews, answered on 商店.
     public var link: URL?
     /// On the card unless the person takes it off: false for what only splits one of the others (one project's
@@ -39,7 +45,7 @@ public struct ToDo: Identifiable, Hashable, Sendable {
 
     public init(
         kind: Kind, title: String, source: String? = nil, connectors: [ConnectorID], count: Int, text: String? = nil,
-        new: Int = 0, link: URL? = nil, standard: Bool = true, failure: SourceFailure? = nil, readAt: Date? = nil
+        new: Int = 0, newestReview: Date? = nil, link: URL? = nil, standard: Bool = true, failure: SourceFailure? = nil, readAt: Date? = nil
     ) {
         self.kind = kind
         self.title = title
@@ -48,6 +54,7 @@ public struct ToDo: Identifiable, Hashable, Sendable {
         self.count = count
         self.text = text ?? Format.number(count)
         self.new = min(new, count)
+        self.newestReview = newestReview
         self.link = link
         self.standard = standard
         self.failure = failure
@@ -82,14 +89,20 @@ public enum ToDos {
         func stores(_ projects: [Project]) -> [ConnectorID] {
             Connectors.ordered(projects.flatMap { project in [ConnectorID.appStore, .googlePlay].filter { project.answers($0) } })
         }
-        func reviews(_ project: Project?) -> (count: Int, new: Int) {
+        func reviews(_ project: Project?) -> (count: Int, new: Int, latest: Date?) {
             let waiting = (project.map { [$0] } ?? answering).flatMap { cache.waitingForReply($0.id, at: now) }
-            return (waiting.count, waiting.count(where: { !cache.seenReviews.contains($0.id) }))
+            var unread = 0
+            var latest: Date?
+            for review in waiting where !cache.seenReviews.contains(review.id) {
+                unread += 1
+                latest = max(latest ?? review.createdAt, review.createdAt)
+            }
+            return (waiting.count, unread, latest)
         }
         if !answering.isEmpty {
             let all = stores(answering)
             let waiting = reviews(nil)
-            list.append((rank[all[0]] ?? .max, ToDo(kind: .reviews(project: nil), title: title, connectors: all, count: waiting.count, new: waiting.new)))
+            list.append((rank[all[0]] ?? .max, ToDo(kind: .reviews(project: nil), title: title, connectors: all, count: waiting.count, new: waiting.new, newestReview: waiting.latest)))
             // One project's own only splits the others' when there are others.
             if answering.count > 1 {
                 for project in answering {
@@ -97,7 +110,7 @@ public enum ToDos {
                     let waiting = reviews(project)
                     list.append((rank[all[0]] ?? .max, ToDo(
                         kind: .reviews(project: project.id), title: title, source: project.name, connectors: own,
-                        count: waiting.count, new: waiting.new, standard: false
+                        count: waiting.count, new: waiting.new, newestReview: waiting.latest, standard: false
                     )))
                 }
             }

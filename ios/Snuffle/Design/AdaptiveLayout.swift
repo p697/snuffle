@@ -38,6 +38,24 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var usesSideRail: Bool { chrome != .bottomBar }
     /// Spacing between dual panes; widens slightly when partially folded so controls stay clear of the hinge crease.
     var paneGap: CGFloat { isPartiallyFolded ? 24 : 0 }
+    /// The rail occupies only one side. Bisect the scene, not the remaining content.
+    /// Preserve a usable detail column in narrow regular-width windows.
+    var leadingPaneWidth: CGFloat {
+        let available = contentWidth - paneGap - 1
+        let shift = chrome == .verticalRail(.leading) ? -verticalRailWidth : verticalRailWidth
+        return max(320, min((available + shift) / 2, available - 320))
+    }
+
+    var overlayWidth: CGFloat? {
+        guard usesDualPane else { return nil }
+        return chrome == .verticalRail(.leading) ? leadingPaneWidth : contentWidth - leadingPaneWidth - paneGap - 1
+    }
+
+    var overlayAlignment: Alignment {
+        guard usesDualPane else { return .center }
+        return chrome == .verticalRail(.leading) ? .leading : .trailing
+    }
+
     /// Unified top padding for every top-level tab and dual-pane header so left and right panes align to one baseline,
     /// and outer-display headers clear the top bezel cleanly when the status bar is vertical.
     var paneTopPadding: CGFloat { (isRegularWidth || hasHorizontalSafeAreaStrip) ? 14 : 8 }
@@ -224,5 +242,17 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+/// Keep the rule centered in the extra clearance reserved for a partially folded display.
+struct PaneDivider: View {
+    @Environment(\.adaptive) private var adaptive
+
+    var body: some View {
+        Palette.line.frame(width: 1)
+            .frame(width: adaptive.paneGap + 1)
+            .background(Palette.paper)
+            .ignoresSafeArea(edges: .vertical)
     }
 }

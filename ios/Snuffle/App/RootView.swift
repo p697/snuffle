@@ -439,6 +439,9 @@ private struct FloatingOverlays: View {
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
             }
         }
+        // Keep banner actions on one side of the hinge, next to the refresh button.
+        .frame(width: adaptive.overlayWidth)
+        .frame(maxWidth: .infinity, alignment: adaptive.overlayAlignment)
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: landed)
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: screenshot)
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.36, dampingFraction: 0.78), value: nudges.current?.id)
