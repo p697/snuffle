@@ -527,6 +527,55 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(history().map(\.photoCount), [1, 1])
     }
 
+    func testLegacyPermissionOnlyMigratesForInstallsWithNoModelSelection() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = AskOwnModels.consentKey
+        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        defaults.set(true, forKey: key)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults), AskOwnModels.official)
+        XCTAssertEqual(defaults.data(forKey: key), AskOwnModels.official)
+        defaults.set(Data("null".utf8), forKey: "askOwnModel")
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults))
+        XCTAssertNil(defaults.object(forKey: key))
+        let own = Data(repeating: 1, count: 32)
+        defaults.set(own, forKey: key)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults), own)
+        XCTAssertNotEqual(own, AskOwnModels.official)
+    }
+
+    func testChangingRecipientBlocksNewAndScheduledSendsUntilConfirmed() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let defaults = UserDefaults.standard
+        let key = AskOwnModels.consentKey
+        let previous = defaults.object(forKey: key)
+        let photo = defaults.object(forKey: "askPhotoConsent")
+        defaults.set(Data(repeating: 1, count: 32), forKey: key)
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let mode = model.settings.demoMode
+        defer {
+            defaults.set(previous, forKey: key)
+            defaults.set(photo, forKey: "askPhotoConsent")
+            model.update { $0.demoMode = mode }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        model.update { $0.demoMode = false }
+        let store = AskStore(model: model, directory: folder)
+        XCTAssertTrue(store.hasSharingConsent)
+        XCTAssertFalse(store.consented)
+        XCTAssertFalse(store.canSend)
+        XCTAssertNil(store.ask(for: ScheduledTask(kind: .ask, schedule: .morning, projects: [], text: "Report")))
+        XCTAssertNil(store.ask("Draft", about: nil, from: .typed))
+        XCTAssertTrue(store.all.isEmpty)
+        let pending = try XCTUnwrap(store.acceptConsent())
+        XCTAssertTrue(store.acceptsDestination(of: pending))
+        XCTAssertTrue(store.canSend)
+        XCTAssertEqual(defaults.data(forKey: key), store.destination)
+        XCTAssertTrue(AskStore(model: model, directory: folder).consented)
+    }
+
     func testRecipientProofSeparatesRelayModelEndpointAndAccount() {
         let provider = AskOwnModel(provider: .custom, model: "same", base: "https://first.example/v1")
         let stamp = provider.destination(revision: "a")

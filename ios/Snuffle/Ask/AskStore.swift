@@ -247,7 +247,6 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 @MainActor
 @Observable
 final class AskStore {
-    private static let consentKey = "askConsent"
     private static let photoConsentKey = "askPhotoConsent"
     private static let revokedKey = "askConsentRevokedAt"
     private static let accountKey = "askAccount"
@@ -320,9 +319,13 @@ final class AskStore {
     private(set) var testBuild = false
     /// A free test pack stands in for buying one: the server offers them and this build is not from the App Store.
     var offersTestPacks: Bool { testBuild && account?.testPacks != nil }
-    private(set) var consented: Bool {
-        didSet { UserDefaults.standard.set(consented, forKey: Self.consentKey) }
+    /// Only the last accepted destination may receive a new question. A plan change
+    /// can silently select the relay, so checking a model setting alone is insufficient.
+    private var approvedDestination: Data? {
+        didSet { UserDefaults.standard.set(approvedDestination, forKey: AskOwnModels.consentKey) }
     }
+    var hasSharingConsent: Bool { approvedDestination != nil }
+    var consented: Bool { hasSharingConsent && approvedDestination == destination }
     private var revokedAt: Date { UserDefaults.standard.object(forKey: Self.revokedKey) as? Date ?? .distantPast }
     /// The conversation on screen, or nil for 问问's home.
     var openId: UUID? {
@@ -407,7 +410,7 @@ final class AskStore {
         store = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
         self.model = model
         memory = MemoryStore(model: model)
-        consented = UserDefaults.standard.bool(forKey: Self.consentKey)
+        approvedDestination = AskOwnModels.consent(in: .standard)
         lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
         var offsets: [UUID: Int] = [:]
@@ -447,7 +450,7 @@ final class AskStore {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-resetState") {
             all = []
-            consented = false
+            approvedDestination = nil
             UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
             UserDefaults.standard.removeObject(forKey: Self.revokedKey)
             lastAccount = nil
@@ -483,7 +486,7 @@ final class AskStore {
             openId = conversation.id
         }
         if arguments.contains("-feedbackFixture") {
-            consented = true
+            approvedDestination = destination
             var readable = projects(for: nil)
             if arguments.contains("-feedbackRestricted") { readable.append(Project(name: "Removed", tint: .ink, links: [])) }
             let access = AskAccess(projects: readable)
@@ -496,7 +499,7 @@ final class AskStore {
             openId = conversation.id
         }
         if arguments.contains("-askConsented") {
-            consented = true
+            approvedDestination = destination
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         }
         if arguments.contains("-askInlineNumberFixture") {
@@ -795,8 +798,8 @@ final class AskStore {
     }
 
     func revokeConsent() {
-        guard consented else { return }
-        consented = false
+        guard hasSharingConsent else { return }
+        approvedDestination = nil
         UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
         UserDefaults.standard.set(Date.now, forKey: Self.revokedKey)
         waiting = nil
@@ -820,7 +823,7 @@ final class AskStore {
         waiting = nil
         guard acceptsDestination(of: pending) else { return nil }
         UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
-        consented = true
+        approvedDestination = destination
         Analytics.askConsented()
         return pending
     }
@@ -1147,6 +1150,16 @@ final class AskStore {
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }
 
     private func drive(_ turnId: UUID, _ conversationId: UUID, stream: AskStream, inputs: AskInputs, checkpoint: AskThread?) async {
+        // A change of recipient can invalidate permission across any await, including
+        // before the first call. Finish only this attempt. Stop, delete and retry own theirs.
+        defer {
+            if runs[turnId] === stream, !consented || inputs.destination != destination {
+                finish(turnId, in: conversationId) {
+                    $0.status = .failed
+                    $0.failure = AskFailure(code: "state")
+                }
+            }
+        }
         guard canSendToModel, let (c, index) = locate(turnId, in: conversationId),
               all[c].demo == model.settings.demoMode else { return }
         let conversation = all[c]
@@ -1155,13 +1168,7 @@ final class AskStore {
         let scopeFailure = projects.isEmpty ? accessFailure(for: conversation.projectId) : nil
         // The app can change provider before this task starts. Check here as well as
         // before each send, so the captured provider always belongs to this attempt.
-        guard inputs.destination == destination else {
-            finish(turnId, in: conversationId) {
-                $0.status = .failed
-                $0.failure = AskFailure(code: "state")
-            }
-            return
-        }
+        guard inputs.destination == destination else { return }
         let own = ownModel
         let file = thread(turnId)
         var thread: AskThread

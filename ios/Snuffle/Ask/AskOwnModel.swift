@@ -116,9 +116,21 @@ final class AskOwnModels {
 
     /// Both official APIs belong to the consented relay. Legacy checkpoints have no stamp.
     static let official = Data([0])
+    static let consentKey = "askConsent"
+
+    /// The old yes/no notice proves a relay grant only on installs with no model settings.
+    /// Even switching back to the relay leaves a saved selection (JSON null).
+    static func consent(in defaults: UserDefaults) -> Data? {
+        if let receipt = defaults.data(forKey: Self.consentKey) { return receipt }
+        guard defaults.bool(forKey: Self.consentKey) else { return nil }
+        let relay = defaults.object(forKey: Self.configKey) == nil ? Self.official : nil
+        defaults.set(relay, forKey: Self.consentKey)
+        return relay
+    }
 
     func destination(isPro: Bool) -> Data {
-        guard isPro else { return Self.official }
+        guard isPro, current != nil else { return Self.official }
+        _ = keysChanged
         if let selectedDestination { return selectedDestination }
         guard let own = active(isPro: true) else { return Self.official }
         let revision = UserDefaults.standard.string(forKey: Self.revisionKey(own.model.provider)) ?? ""

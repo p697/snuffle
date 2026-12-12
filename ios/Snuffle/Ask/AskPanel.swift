@@ -283,7 +283,7 @@ private struct AskPanelPage: View {
             }
             .accessibilityIdentifier("settingsAskMemory")
             .accessibilityAddTraits(expanded ? .isSelected : [])
-            if ask.consented {
+            if ask.hasSharingConsent {
                 RowDivider()
                 Button { confirmingRevocation = true } label: {
                     HStack(spacing: 10) {
