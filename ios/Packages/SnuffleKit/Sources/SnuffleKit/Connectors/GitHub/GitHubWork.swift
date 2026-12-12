@@ -33,13 +33,25 @@ extension GitHubClient {
             }
             return reads
         }
-        let repositories = reads.compactMap { $0 }.filter { $0 != .null }
+        let repositories = reads.compactMap { $0 }.filter { $0["nameWithOwner"]?.string != nil }
         let unread = reads.contains { $0 == nil }
         // A failed read names no repository; the light lookup does, and fails as the source does (signed out).
-        let names = unread ? try await self.names(of: ids) : repositories.compactMap { $0["nameWithOwner"]?.string }
-        let read = Set(repositories.compactMap { $0["nameWithOwner"]?.string })
-        let missed = unread ? names.filter { !read.contains($0) } : []
-        guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
+        let resolved = repositories.compactMap { $0["nameWithOwner"]?.string }
+        var names = resolved
+        var incomplete: [WorkFailure] = []
+        if unread {
+            do { names = try await self.names(of: ids) }
+            catch {
+                guard !resolved.isEmpty else { throw error }
+                incomplete.append(WorkFailure(source: .github, error: error, part: "repository lookup"))
+            }
+        }
+        guard !names.isEmpty else { throw SourceError.invalidResponse(.github, "No accessible repository returned.") }
+        if names.count < ids.count {
+            incomplete.append(WorkFailure(source: .github, error: SourceError.invalidResponse(.github, "Some repositories were inaccessible."), part: "repositories"))
+        }
+        let read = Set(resolved)
+        let missed = names.filter { !read.contains($0) }
         let landed = Self.landed(repositories)
         let items = landed.items.filter { $0.matches(words) }
         // GitHub's ranges are inclusive.
@@ -49,16 +61,25 @@ extension GitHubClient {
         var merged: [WorkItem] = []
         var total = 0
         var after: String?
-        for _ in 0..<2 {
-            var variables: [String: Any] = ["q": query]
-            if let after { variables["after"] = after }
-            let search = try await graphql(Self.mergedQuery, variables: variables)["search"]
-            merged += (search?["nodes"]?.items ?? []).compactMap { Self.item($0, qualified: qualified) }
-            total = search?["issueCount"]?.int ?? merged.count
-            guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
-            after = cursor
+        do {
+            for _ in 0..<2 {
+                var variables: [String: Any] = ["q": query]
+                if let after { variables["after"] = after }
+                let search = try await graphql(Self.mergedQuery, variables: variables)["search"]
+                guard let nodes = search?["nodes"]?.items, let count = search?["issueCount"]?.int else {
+                    throw SourceError.invalidResponse(.github, "Missing merged pull requests.")
+                }
+                merged += nodes.compactMap { Self.item($0, qualified: qualified) }
+                total = count
+                guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
+                after = cursor
+            }
+        } catch {
+            guard !resolved.isEmpty || after != nil else { throw error }
+            incomplete.append(WorkFailure(source: .github, error: error, part: "merged pull requests"))
         }
-        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total], missed: missed)
+        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count,
+                        counted: total == 0 ? [:] : ["merged": total], missed: missed, places: names, incomplete: incomplete)
     }
 
     /// The commits pushed straight to each default branch and the releases, from `landedQuery`'s repositories; `more`
@@ -81,6 +102,7 @@ extension GitHubClient {
                 ))
             }
             if items.count > before, (history?["totalCount"]?.int ?? 0) > (history?["nodes"]?.items?.count ?? 0) { more = true }
+            if repository["releases"]?["pageInfo"]?["hasNextPage"] == .bool(true) { more = true }
             for release in repository["releases"]?["nodes"]?.items ?? [] where release["isDraft"] != .bool(true) {
                 guard let tag = release["tagName"]?.string, let published = release["publishedAt"]?.string.flatMap(ISO8601.parse) else { continue }
                 items.append(WorkItem(
@@ -135,6 +157,7 @@ extension GitHubClient {
             return "#\(number) \(title) (\((link["state"]?.string ?? "").lowercased()))"
         }
         guard item.kind == .pullRequest else { return detail }
+        if node["mergedAt"]?.string != nil { detail.mergeCommit = node["mergeCommit"]?["oid"]?.string }
         detail.commits = (node["commits"]?["nodes"]?.items ?? []).compactMap { $0["commit"]?["messageHeadline"]?.string }
         struct File: Decodable {
             let filename: String
@@ -209,7 +232,7 @@ extension GitHubClient {
             totalCount
             nodes { abbreviatedOid committedDate messageHeadline messageBody url parents { totalCount } associatedPullRequests(first: 1) { totalCount } }
           } } } }
-          releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { name tagName publishedAt isDraft isPrerelease url description } }
+          releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { name tagName publishedAt isDraft isPrerelease url description } }
         }
       }
     }
@@ -256,6 +279,7 @@ extension GitHubClient {
             }
             ... on PullRequest {
               __typename number title bodyText bodyHTML url state isDraft createdAt updatedAt closedAt mergedAt baseRefName additions deletions changedFiles
+              mergeCommit { oid }
               labels(first: 10) { nodes { name } }
               comments(last: 5) { nodes { bodyText bodyHTML createdAt } }
               commits(last: 20) { nodes { commit { messageHeadline } } }

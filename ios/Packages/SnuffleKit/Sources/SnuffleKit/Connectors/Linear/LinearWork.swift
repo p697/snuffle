@@ -17,10 +17,14 @@ extension LinearClient {
             "done": Self.filter(teams: teams, words: words, ["completedAt": window]),
             "filed": Self.filter(teams: teams, words: words, ["createdAt": window, "priority": ["in": [1, 2]]])
         ])
-        let lists = [data["done"], data["filed"]]
+        let parts = ["done", "filed"]
+        let lists = parts.compactMap { data[$0] }.filter { $0["nodes"]?.items != nil }
+        let missing = parts.filter { data[$0]?["nodes"]?.items == nil }
+        guard !lists.isEmpty else { throw SourceError.invalidResponse(.linear, "Missing changes pages.") }
         var seen = Set<String>()
-        let items = lists.flatMap { $0?["nodes"]?.items ?? [] }.compactMap(Self.item).filter { seen.insert($0.ref).inserted }
-        return WorkRead(source: .linear, items: items, more: lists.contains { $0?["pageInfo"]?["hasNextPage"] == .bool(true) })
+        let items = lists.flatMap { $0["nodes"]?.items ?? [] }.compactMap(Self.item).filter { seen.insert($0.ref).inserted }
+        let incomplete = missing.map { WorkFailure(source: .linear, error: SourceError.invalidResponse(.linear, "Missing changes page."), part: $0) }
+        return WorkRead(source: .linear, items: items, more: lists.contains { $0["pageInfo"]?["hasNextPage"] == .bool(true) }, incomplete: incomplete)
     }
 
     /// The project reads its teams, while a personal read starts at the authenticated viewer. Only the
