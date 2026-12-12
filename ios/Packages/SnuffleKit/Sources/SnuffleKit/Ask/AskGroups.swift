@@ -4,15 +4,24 @@ import Foundation
 struct AskGroup: Equatable, Sendable {
     var label: String
     var values: [String]
+    var sdk: String?
 
     static let parameter = ToolParameter("groups", [
         "type": "array",
-        "description": "For app_version or property. Up to 5 named groups, 12 exact values or trailing-* prefixes in all. Group before deduplication, e.g. Old: 1.*, 2.*. Unmatched and missing stay separate.",
+        "description": "For app_version or property. Up to 5 disjoint groups, 12 values or trailing-* prefixes total. Group events before counting people.",
         "items": [
             "type": "object", "additionalProperties": false,
-            "properties": ["label": ["type": "string"], "values": ["type": "array", "items": ["type": "string"]]],
-            "required": ["label", "values"]
+            "properties": [
+                "label": ["type": "string"], "values": ["type": "array", "items": ["type": "string"]],
+                "sdk": ["type": ["string", "null"], "description": "app_version only. Exact observed $lib AND version match. Null for any SDK."]
+            ],
+            "required": ["label", "values", "sdk"]
         ]
+    ])
+
+    static let only = ToolParameter("groups_only", [
+        "type": "boolean",
+        "description": "With groups, true limits the population and total to their union. Default false includes unmatched and missing values. Platform still applies."
     ])
 
     static func read(_ read: ToolArguments, breakdown: AskBreakdown) throws(ToolInvalid) -> [Self] {
@@ -21,25 +30,37 @@ struct AskGroup: Equatable, Sendable {
               let rows = read.values["groups"]?.items, (1...5).contains(rows.count) else {
             throw ToolInvalid(detail: "Use 1–5 groups with breakdown app_version or property.")
         }
-        var groups: [Self] = [], seen: [String] = []
+        var groups: [Self] = []
+        var seen: [(value: String, sdk: String?)] = []
         var labels: Set<String> = ["day", "total", AskQueries.other, AskQueries.missing]
         for row in rows {
-            guard row.fields?.count == 2, let label = row["label"]?.text, safe(label),
+            guard row.fields?.count == (row["sdk"] == nil ? 2 : 3), let label = row["label"]?.text, safe(label),
                   labels.insert(label.lowercased()).inserted, let raw = row["values"]?.items, !raw.isEmpty,
                   seen.count + raw.count <= 12 else {
                 throw ToolInvalid(detail: "Give each group a unique label and at least one value (12 values total, 64 bytes each).")
+            }
+            var sdk: String?
+            if let raw = row["sdk"], raw != .null {
+                guard breakdown == .appVersion, let name = raw.text, safe(name), !name.contains("*"),
+                      !["null", AskQueries.other, AskQueries.missing].contains(name.lowercased()) else {
+                    throw ToolInvalid(detail: "sdk requires app_version and an exact non-empty $lib string (64 bytes max).")
+                }
+                sdk = name
             }
             var values: [String] = []
             for value in raw {
                 guard let text = value.text, safe(text), text != "*", !text.dropLast().contains("*"),
                       text != AskQueries.missing, text != AskQueries.other,
-                      !seen.contains(where: { matches($0, text) || matches(text, $0) }) else {
+                      !seen.contains(where: { prior in
+                          (sdk == nil || prior.sdk == nil || prior.sdk == sdk)
+                              && (matches(prior.value, text) || matches(text, prior.value))
+                      }) else {
                     throw ToolInvalid(detail: "Group values must be disjoint. Only a trailing * denotes a prefix.")
                 }
-                seen.append(text)
+                seen.append((text, sdk))
                 values.append(text)
             }
-            groups.append(Self(label: label, values: values))
+            groups.append(Self(label: label, values: values, sdk: sdk))
         }
         return groups
     }
@@ -53,20 +74,27 @@ struct AskGroup: Equatable, Sendable {
         pattern.last == "*" ? value.hasPrefix(pattern.dropLast()) : value == pattern
     }
 
-    static func name(_ value: String, groups: [Self]) -> String {
+    static func name(_ value: String, groups: [Self], sdk: String? = nil) -> String {
         guard !groups.isEmpty, value != AskQueries.missing else { return value }
-        return groups.first { $0.values.contains { matches($0, value) } }?.label ?? AskQueries.other
+        return groups.first { group in
+            (group.sdk == nil || group.sdk == sdk) && group.values.contains { matches($0, value) }
+        }?.label ?? AskQueries.other
     }
 
     static func expression(_ dimension: String, groups: [Self]) -> String {
         guard !groups.isEmpty else { return dimension }
         var parts = ["\(dimension) = \(PostHogQueries.literal(AskQueries.missing))", PostHogQueries.literal(AskQueries.missing)]
         for group in groups {
-            parts.append(group.values.map { value in
+            let versions = group.values.map { value in
                 value.last == "*"
                     ? "startsWith(\(dimension), \(PostHogQueries.literal(String(value.dropLast()))))"
                     : "\(dimension) = \(PostHogQueries.literal(value))"
-            }.joined(separator: " OR "))
+            }.joined(separator: " OR ")
+            if let sdk = group.sdk {
+                parts.append("(\(versions)) AND \(PostHogQueries.lib) = \(PostHogQueries.literal(sdk))")
+            } else {
+                parts.append(versions)
+            }
             parts.append(PostHogQueries.literal(group.label))
         }
         parts.append(PostHogQueries.literal(AskQueries.other))

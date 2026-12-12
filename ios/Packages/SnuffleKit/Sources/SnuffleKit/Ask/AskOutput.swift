@@ -11,7 +11,8 @@ enum AskOutput {
         let settings = project.metrics
         let unit = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
         let surfaces = surfaceText(settings) + conditionText(settings)
-        let senders = platform == nil ? ", across reporting SDKs" : ""
+        let unrestricted = platform == nil && !(measure.groupsOnly && measure.groups.contains { $0.sdk != nil })
+        let senders = unrestricted ? ", across reporting SDKs" : ""
         var text: String
         switch measure.metric {
         case .activeUsers:
@@ -40,9 +41,13 @@ enum AskOutput {
         }
         if let filters = filterText(measure.filters) {
             text += "; \(filters)"
-            if platform == nil { text += "; these conditions describe event fields, with no SDK filter" }
+            if unrestricted { text += "; these conditions describe event fields, with no SDK filter" }
         }
         if let platform { text += "; \(platformText(platform, settings: settings))" }
+        if !measure.groups.isEmpty {
+            if measure.metric == .newUsers, case .firstSeen = settings.newUsers { text += "; group on the original first event" }
+            text += measure.groupsOnly ? "; total covers the union of named groups" : "; total includes missing and unmatched values"
+        }
         return text + "; days in \(zone(project).identifier)"
     }
 
@@ -168,8 +173,9 @@ enum AskOutput {
             + (breakdown == .property ? [AskJSON.Field(key: "property", value: .string(measure.property ?? ""))] : [])
         if !measure.groups.isEmpty {
             fields.append(AskJSON.Field(key: "groups", value: .array(measure.groups.map { group in
-                .obj(["label": .string(group.label), "values": .array(group.values.map(AskJSON.string))])
+                .obj(["label": .string(group.label), "values": .array(group.values.map(AskJSON.string)), "sdk": group.sdk.map(AskJSON.string)])
             })))
+            fields.append(AskJSON.Field(key: "totalScope", value: .string(measure.groupsOnly ? "selected" : "all")))
         }
         return fields
     }
