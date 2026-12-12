@@ -237,6 +237,8 @@ struct AskEvidenceTests {
         let younger = try #require(draw(read).visual)
         #expect(younger.retentionDays?.map(\.day) == [1, 14])
         #expect(younger.retention?.mean[30] == nil)
+        let rounded = AskVisual.RetentionDay(day: 30, returned: 1, eligible: 16)
+        #expect(rounded.text == Format.percent(0.063), "a 6.25% cell rounds the same as the tool's 6.3%")
     }
 
     @Test func aSingleCheckedNumberIsEnoughWhenItsSentenceAlreadyShowsTheComparison() {

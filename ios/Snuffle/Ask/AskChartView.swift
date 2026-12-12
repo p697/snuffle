@@ -150,7 +150,7 @@ private struct AskRetentionDays: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: AxisText.period(selected.day, "Day"))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
-                        Text(verbatim: Format.percent(selected.rate))
+                        Text(verbatim: selected.text)
                             .font(Typeface.number(36)).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(Palette.ink)
                     }
@@ -220,7 +220,7 @@ private struct AskRetentionDays: View {
                 }
             } label: {
                 VStack(spacing: 6) {
-                    Text(verbatim: Format.percent(day.rate))
+                    Text(verbatim: day.text)
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(active ? Palette.ink : Palette.ink2)
                         .lineLimit(1).minimumScaleFactor(0.72)
@@ -240,7 +240,7 @@ private struct AskRetentionDays: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: AxisText.period(day.day, "Day")))
-            .accessibilityValue(Text(verbatim: [Format.percent(day.rate),
+            .accessibilityValue(Text(verbatim: [day.text,
                 String(localized: "回访") + " " + Format.number(day.returned),
                 String(localized: "已满 \(Format.number(day.day)) 天") + " " + Format.number(day.eligible)
             ].joined(separator: ", ")))
