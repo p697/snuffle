@@ -42,7 +42,7 @@ struct AskMetricComparisonTests {
         let thread = AskEvidenceTests.thread([.init(callId: "a", name: "metric_daily", arguments: [:],
                                                     output: result.json.text, source: .posthog, projectId: project.id)])
         let answer = AskAnswer(answer: "Average", cards: [
-            .init(label: "Average", value: 25.125, format: "money", previous: 0, source: "posthog",
+            .init(label: "Average", value: 25.125, format: "money", previous: 0, previousLabel: "Wrong date", source: "posthog",
                   callId: "r1.summary.comparison.after.averageWholeDay", previousCallId: "r1.summary.comparison.before.averageWholeDay"),
             .init(label: "Delta", value: 25.125, format: "money", source: "posthog", callId: "r1.summary.comparison.delta"),
             .init(label: "Days", value: 1, source: "posthog", callId: "r1.summary.comparison.after.days")
@@ -51,6 +51,7 @@ struct AskMetricComparisonTests {
         #expect(cards.count == 2 && cards.last?.field == "summary.comparison.delta")
         #expect(cards.first?.currency == "KWD" && cards.first?.previous == 0)
         #expect(cards.first?.period?.from == "2026-11-13" && cards.first?.previousPeriod?.to == "2026-11-11")
+        #expect(cards.first?.comparisonLabel == cards.first?.previousPeriod?.label)
     }
 
     @Test func truncatedGroupsHaveASignedGapAndUnknownMissingCount() throws {
@@ -91,7 +92,8 @@ extension LiveProviderTests {
         StubProtocol.reset([:])
         let tooSoon = await ask("metric_daily", #"{"metric":"active_users","anchor_day":"2026-11-19"}"#)
         #expect(JSONValue.parse(tooSoon.output)?["error"] == "invalid" && StubProtocol.seen.isEmpty)
-        for rows in [#"["2026-11-18","ios",12]"#, #"["2026-11-18","",null]"#, #"["2026-11-18","",1],["2026-11-18","",2]"#] {
+        for rows in [#"["2026-11-18","ios",12]"#, #"["2026-11-18","",null]"#, #"["2026-11-18","",1],["2026-11-18","",2]"#,
+                     #"["2026-11-18","",true]"#, #"["2026-11-18","",1.5]"#] {
             StubProtocol.reset([Self.query: (200, #"{"results":[\#(rows)]}"#)])
             let bad = await ask("metric_daily", #"{"metric":"active_users","breakdown":"platform","anchor_day":"2026-11-17"}"#)
             #expect(bad.failure != nil && bad.visual == nil)
@@ -116,5 +118,8 @@ extension LiveProviderTests {
         #expect(JSONValue.parse(unique.output)?["note"]?.string?.contains("first event") == true)
         let times = await ask("metric_window", #"{"metric":"pageviews","breakdown":"platform"}"#)
         #expect(JSONValue.parse(times.output)?["groupCheck"] == nil)
+        StubProtocol.reset([Self.query: (200, #"{"results":[["",11,10],["alpha",11,null]]}"#)])
+        let malformed = await ask("metric_window", #"{"metric":"active_users","breakdown":"platform"}"#)
+        #expect(malformed.failure != nil && malformed.visual == nil)
     }
 }

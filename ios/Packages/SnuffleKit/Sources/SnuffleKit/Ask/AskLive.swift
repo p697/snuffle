@@ -137,7 +137,7 @@ extension LiveProvider {
                 // Missing dates mean zero activity, but a malformed or duplicate daily cell cannot be a zero.
                 guard read.values.values.reduce(read.total.count, { $0 + $1.count }) == rows.count,
                       read.total.keys.allSatisfy({ span.first <= $0 && $0 <= span.last }),
-                      rows.allSatisfy({ $0.count > amount && $0[amount].double?.isFinite == true }) else {
+                      measure.metric == .revenue || rows.allSatisfy({ $0.count > amount && Self.validCount($0[amount]) }) else {
                     return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Invalid daily comparison rows."), query: sql)
                 }
             }
@@ -152,6 +152,12 @@ extension LiveProvider {
             }
             return AskOutput.daily(read, measure: measure, project: project, span: span, breakdown: breakdown, platform: platform, query: sql)
         }
+    }
+
+    /// Keep even the sum of every returned day or group inside Double's exact integer range.
+    private static func validCount(_ cell: JSONValue) -> Bool {
+        guard PostHogParsing.validAmount(cell), let count = cell.double, count >= 0, Int(exactly: count) != nil else { return false }
+        return count <= Double((1 << 53) - 1) / Double(max(AskSpan.maxDays, AskQueries.windowTop))
     }
 
     /// The rows of `AskQueries.daily`: day and value, or day, breakdown value (empty for the day's total) and value.
@@ -193,6 +199,11 @@ extension LiveProvider {
                 $0.count > amount + 1 && PostHogParsing.validAmount($0[amount]) && PostHogParsing.validAmount($0[amount + 1])
             }) {
                 return AskRun.failed(.posthog, PostHogParsing.incompleteRevenue, query: sql)
+            }
+            if breakdown != .none, !measure.isAdditive, !rows.allSatisfy({
+                $0.count >= 3 && Self.validCount($0[1]) && Self.validCount($0[2])
+            }) {
+                return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Invalid grouped counts."), query: sql)
             }
             var read = Self.window(rows, split: breakdown != .none)
             if breakdown != .none, !rows.isEmpty, rows.count(where: { $0.count >= 3 && ($0[0].text == "" || $0[0] == .null) }) != 1 {
