@@ -347,7 +347,8 @@ final class AskStore {
     /// What 问问 keeps in mind, sent with every question.
     let memory: MemoryStore
     @ObservationIgnored private lazy var client = AskClient()
-    @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
+    @ObservationIgnored private let directory: URL
+    @ObservationIgnored private let store: FileStore<[AskConversation]>
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: AskStream] = [:]
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
@@ -361,7 +362,9 @@ final class AskStore {
     /// Runs the task tools; set by the app once both exist.
     @ObservationIgnored weak var tasks: TaskStore?
 
-    init(model: AppModel) {
+    init(model: AppModel, directory: URL = URL.applicationSupportDirectory.appending(path: "Ask")) {
+        self.directory = directory
+        store = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
         self.model = model
         memory = MemoryStore(model: model)
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
@@ -405,7 +408,7 @@ final class AskStore {
             UserDefaults.standard.removeObject(forKey: Self.revokedKey)
             lastAccount = nil
             store.remove()
-            try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
+            try? FileManager.default.removeItem(at: directory.appending(path: "images"))
         }
         if arguments.contains("-feedbackFixture") {
             consented = true
@@ -1876,12 +1879,10 @@ final class AskStore {
         all.removeAll { !keep.contains($0.id) && !$0.isRunning }
     }
 
-    private static let directory = URL.applicationSupportDirectory.appending(path: "Ask")
-
     /// Where a turn's thread is kept: the model's conversation, the context and every step's output. It stays on
     /// the phone, for going on after an interruption and for feedback, and goes with its conversation.
     private func thread(_ turnId: UUID) -> FileStore<AskThread> {
-        FileStore(directory: Self.directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
+        FileStore(directory: directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
     /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
@@ -2147,7 +2148,7 @@ final class AskStore {
     }
 
     private func imagesDirectory(_ turnId: UUID) -> URL {
-        Self.directory.appending(path: "images").appending(path: turnId.uuidString)
+        directory.appending(path: "images").appending(path: turnId.uuidString)
     }
 
     /// A picture an answer shows (`AskImage.id`): kept on the phone with its turn, fetched the first time with the
