@@ -219,7 +219,7 @@ Graded against HogQL run by hand.
 - With surfaces found, a platform is a surface id, and `ios` or `android` (as the parameter invites) read 0 for
   everything. They now keep what any app SDK sent from that system, and a name the project has no platform for is
   refused with the list (`AskQueries.platformExpression`, `check`).
-- `usersByPlatform` in the context is everyone ever counted; models read it as current use. Now `totalUsersByPlatform`.
+- `usersByPlatform` in the context is everyone ever counted; models read it as current use. Now `lifetimeUsersByPlatform`. The daily activity series labels its complete dates and separates the partial refresh day.
 - Rules added: last week is Monday to Sunday (the models had picked different weeks); a cross-platform SDK spans both
   systems; tell an old app from a new one by app_version, not the technology (Sonnet had swapped them); time in the
   app comes from the sessions table, median beside mean (Sonnet had spanned each day's first to last event, about

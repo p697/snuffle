@@ -93,6 +93,26 @@ struct AskAttachmentTests {
         #expect(shown[1]["id"] as? String == shown[3]["id"] as? String)
     }
 
+    @Test func repeatedRevenueNamesKeepEverySeriesAndTheExactDailyTotals() throws {
+        func shown(_ names: [String]) throws -> [String: Any] {
+            let amounts: [[Double]] = [[12.5, 3], [-2, 7.75], [14.25, 19]]
+            let chart = AskAttachment.pageDays(id: "revenue-all", title: "Revenue", about: "By project",
+                                               days: ["2026-12-01", "2026-12-02"],
+                                               parts: Array(zip(names, amounts)), money: true,
+                                               project: nil, readAt: Self.read)
+            let block = try #require(AskAttachment.context([chart], projects: [Self.project]))
+            #expect(!block.contains(Self.project.id.uuidString))
+            return try #require(try Self.body(block).first?["shown"] as? [String: Any])
+        }
+        let unique = try shown(["One", "Two"])
+        let plain = try #require(unique["byPart"] as? [String: [Double]])
+        #expect(plain == ["One": [12.5, 3], "Two": [-2, 7.75]])
+        let twins = try shown(["Twin", "Twin", "1 · Twin"])
+        let series = try #require(twins["byPart"] as? [String: [Double]])
+        #expect(series == ["1 · Twin": [12.5, 3], "2 · Twin": [-2, 7.75], "3 · 1 · Twin": [14.25, 19]])
+        #expect(twins["total"] as? [Double] == [24.75, 29.75])
+    }
+
     @Test func aLegacySnapshotKeepsItsHistoricalIdentityButCannotProveItsSource() throws {
         var item = Self.chart()
         item.id = "chart-4242"
