@@ -6,19 +6,22 @@ import SwiftUI
 struct AskCitations {
     var inline = Set<Int>()
     var comparisons = Set<Int>()
+    var needsTiles = false
 
     init(_ answer: AskAnswer?, assistive: Bool = false) {
-        guard let answer, !assistive else { return }
-        let simple = !answer.needsNumberTiles
+        guard let answer else { return }
+        needsTiles = assistive || !answer.charts.isEmpty || answer.needsNumberTiles
+        guard !assistive else { return }
+        guard !answer.charts.isEmpty else {
+            if !needsTiles, !answer.cards.isEmpty { inline.insert(1) }
+            return
+        }
+        let shown = answer.inlineComparisons
         for (index, card) in answer.cards.prefix(6).enumerated() where card.field != nil {
-            if simple {
+            if card.previous == nil || shown.contains(index + 1) {
                 inline.insert(index + 1)
-            } else if !answer.charts.isEmpty {
-                if card.previous == nil || answer.showsComparison(card) {
-                    inline.insert(index + 1)
-                } else if card.previousField != nil {
-                    comparisons.insert(index + 1)
-                }
+            } else if card.previousField != nil {
+                comparisons.insert(index + 1)
             }
         }
     }
