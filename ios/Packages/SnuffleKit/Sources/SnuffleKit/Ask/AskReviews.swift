@@ -12,7 +12,7 @@ struct ReviewsTool: SourceTool {
     }
 
     let name = "reviews"
-    let summary = "Cached store ratings (including ratings without text) and separate reviews saved on this phone. limit=0 returns both counts without text. App Store: starsOneToFive and ratingsOneOrTwoStars when available. Only local written reviews take days, stars, reply and other filters. Pass all requested conditions. Google Play also has crash and ANR rates."
+    let summary = "Cached store ratings (including ratings without text) and separate reviews saved on this phone. limit=0 returns both counts without text. App Store: starsOneToFive and ratingsOneOrTwoStars when available. Only local written reviews take days, stars, reply and other filters. Pass all requested conditions. Google Play also has crash and ANR rates. For affected versions check issues by symptom alongside this read."
     let parameters = [
         ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
         ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
