@@ -82,12 +82,13 @@ struct AskExplorationView: View {
     }
 
     private var title: String {
+        if let title = exploration.panel.title, !title.isEmpty { return title }
         guard let companion, companion.title != step.title else { return step.title }
         return [step.title, companion.title].joined(separator: " · ")
     }
 
-    private func sourceHeader(_ source: AskStep) -> some View {
-        AskChartHeading(title: source.title, source: source.source, attachments: [], sources: [source])
+    private func sourceHeader(_ source: AskStep, title: String? = nil) -> some View {
+        AskChartHeading(title: title ?? source.title, source: source.source, attachments: [], sources: [source])
     }
 
     private func section(_ panel: AskExploration.Panel, primary: Bool) -> some View {
@@ -97,7 +98,9 @@ struct AskExplorationView: View {
                                 source: step.source, attachments: attachments, sources: [step, companion].compactMap { $0 },
                                 selection: display)
             } else if let detailSource, detailSource.id != step.id {
-                sourceHeader(detailSource)
+                sourceHeader(detailSource, title: panel.title)
+            } else if let title = panel.title {
+                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             }
             switch panel.style {
             case .days:
@@ -312,11 +315,11 @@ private struct AskChangePanel: View {
     }
 
     private var grid: some View {
-        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 9) {
+        Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 9) {
             GridRow {
                 Color.clear.frame(width: 1, height: 1).gridColumnAlignment(.leading)
-                heading(panel.labels.first ?? "")
-                heading(panel.labels[safe: 1] ?? "")
+                periodHeading(panel.labels.first ?? "")
+                periodHeading(panel.labels[safe: 1] ?? "")
                 heading(String(localized: "变化"))
             }
             ForEach(panel.rows.indices, id: \.self) { i in
@@ -339,6 +342,14 @@ private struct AskChangePanel: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Keep the exact two dates in each header. A single-line date range would turn
+    /// the whole table into one repeated pair of labels for every row.
+    private func periodHeading(_ name: String) -> some View {
+        let dates = name.components(separatedBy: "–")
+        let range = dates.count == 2 && dates.allSatisfy { $0.contains(where: \.isNumber) }
+        return heading(range ? dates.joined(separator: "–\n") : name)
     }
 
     private func heading(_ name: String) -> some View {
@@ -498,20 +509,20 @@ private struct AskStagesPanel: View {
                 Text(verbatim: panel.text(value))
                     .font(Typeface.number(vertical ? 24 : 29))
                     .foregroundStyle(Palette.ink).fixedSize()
-                if let before = panel.rows[safe: i - 1]?.values.first, before > 0 {
+                if let prior = panel.rows[safe: i - 1], let before = prior.values.first, before > 0 {
+                    let spoken = [String(localized: "较上一步"), prior.label, panel.text(before), Format.percent(value / before)]
                     Text(verbatim: Format.percent(value / before))
-                        .accessibilityLabel(Text(verbatim: String(localized: "较上一步") + " " + Format.percent(value / before)))
+                        .accessibilityLabel(Text(verbatim: spoken.joined(separator: ", ")))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(highlighted ? Palette.onAccent : Palette.ink2)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(highlighted ? accent : Palette.pill, in: Capsule())
                         .fixedSize()
                 } else if i == 0 {
-                    Text("较上一步")
-                        .font(.caption2).foregroundStyle(Palette.ink2)
-                        .multilineTextAlignment(vertical ? .trailing : .center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
+                    // Reserve the same space without implying the first step has a predecessor.
+                    Text(verbatim: Format.percent(1)).font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .hidden().accessibilityHidden(true)
                 } else if !vertical {
                     Text(verbatim: "–").font(.footnote).foregroundStyle(Palette.mute)
                 }
