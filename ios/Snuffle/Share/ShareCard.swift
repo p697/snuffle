@@ -16,7 +16,7 @@ enum ShareMoment: Hashable {
     case order(Order)
     case review(Review)
     /// A question to 问问 and its whole answer, figures included.
-    case answer(AskTurn)
+    case answer(AskTurn, selections: [String: AskChartSelection] = [:])
 
     /// The moment's name for analytics.
     var name: String {
@@ -200,7 +200,7 @@ struct ShareContent: Equatable {
         case order(Project, title: String, tag: String?, amount: String?)
         case review(Project, rating: Int, title: String?, body: String, place: String?)
         /// The whole answer, as long as it is: the card grows to fit it (`grows`).
-        case answer(AskTurn)
+        case answer(AskTurn, selections: [String: AskChartSelection] = [:])
     }
 
     var body: Body

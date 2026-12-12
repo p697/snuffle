@@ -38,10 +38,10 @@ struct AskEvidenceTests {
         let project = UUID()
         var thread = Self.thread([
             .init(callId: "first", name: "metric_window", arguments: [:],
-                  output: #"{"metric":"revenue","currency":"USD","total":{"current":1364,"previous":2973.6}}"#,
+                  output: #"{"metric":"revenue","currency":"USD","current":{"from":"2026-12-01","to":"2026-12-01"},"total":{"current":1364,"previous":2973.6}}"#,
                   source: .posthog, projectId: project),
             .init(callId: "second", name: "metric_window", arguments: [:],
-                  output: #"{"metric":"revenue","currency":"USD","total":{"current":3593.6,"previous":3178.22}}"#,
+                  output: #"{"metric":"revenue","currency":"USD","current":{"from":"2026-11-24","to":"2026-11-24"},"total":{"current":3593.6,"previous":3178.22}}"#,
                   source: .posthog, projectId: project)
         ])
         let raw = #"{"answer":"$1,364[1]","cards":[{"label":"Revenue","value":1364,"previous":3593.6,"previousLabel":"Last Tuesday","format":"money","source":"posthog","callId":"r1.total.current","previousCallId":"second.total.current"}]}"#
@@ -50,6 +50,7 @@ struct AskEvidenceTests {
         #expect(card.callId == "first" && card.field == "total.current")
         #expect(card.previousCallId == "second" && card.previousField == "total.current")
         #expect(card.currency == "USD")
+        #expect(card.period?.from == "2026-12-01" && card.previousPeriod?.to == "2026-11-24")
         answer.cards[0].previousCallId = "r1.total.previous"
         let stripped = try #require(answer.verified(in: thread).cards.first)
         #expect(stripped.previous == nil && stripped.previousCallId == nil && stripped.previousLabel == nil)
@@ -183,6 +184,100 @@ struct AskEvidenceTests {
             #expect(card["properties"]?[key]?["type"] == ["string", "null"])
             #expect(AskPrompt.answerShape.contains(key))
         }
+    }
+
+    @Test func minutesKeepOneDecimalAcrossDataChartCardAndFollowUp() throws {
+        let project = AskToolsTests.project()
+        let span = try AskToolsTests.span("2026-11-14", "2026-11-20")
+        let output = AskOutput.engagement([
+            .init(platform: "ios", personDays: 40, people: 11, sessions: 76, mean: 11.82, median: 4, p90: 18, short: 4),
+            .init(platform: "android", personDays: 60, people: 16, sessions: 86, mean: 6.36, median: 3, p90: 11, short: 8)
+        ], project: project, span: span, platform: nil, query: nil)
+        let visual = try #require(output.visual)
+        #expect(visual.unit == .minutes)
+        #expect(visual.points.map(\.value) == [11.8, 6.4])
+        let thread = Self.thread([.init(callId: "a", name: "engagement", arguments: [:], output: output.json.text,
+                                        visual: visual, source: .posthog, projectId: project.id)])
+        let answer = AskAnswer(answer: "11.8[1]", cards: [.init(label: "iOS", value: 11.8, format: "number", source: "posthog", callId: "r1.rows.0.6")])
+        let card = try #require(answer.verified(in: thread).cards.first)
+        #expect(card.unit == .minutes && card.text(11.8) == visual.text(11.8))
+        #expect(visual.text(11.8).contains(Format.decimal(11.8, digits: 1)))
+        let origin = UUID()
+        let item = AskAttachment.answerChart(step: "a", title: "Minutes", visual: visual, query: nil, project: project.id, at: .now, originTurn: origin)
+        let body = try #require(AskAttachment.context([item], projects: [project]))
+        #expect(body.contains(#""unit":"minutes""#) && body.contains("11.8"))
+        #expect(!body.lowercased().contains(origin.uuidString.lowercased()))
+        var attached = Self.thread([])
+        attached.attached = body
+        let followUp = AskAnswer(answer: "11.8[1]", cards: [.init(label: "iOS", value: 11.8, format: "number", source: "context")])
+        #expect(followUp.verified(in: attached).cards.first?.unit == .minutes)
+    }
+
+    @Test func attachedPercentBarsCannotBecomeCounts() throws {
+        let project = AskToolsTests.project()
+        let visual = AskVisual(kind: .bars, points: [.init(label: "A", value: 5.2), .init(label: "B", value: 0)], unit: .percent)
+        let item = AskAttachment.answerChart(step: "b", title: "Share", visual: visual, query: nil, project: project.id, at: .now)
+        var thread = Self.thread([])
+        thread.attached = try #require(AskAttachment.context([item], projects: [project]))
+        let share = AskCard(label: "A", value: 5.2, format: "percent", source: "context")
+        let count = AskCard(label: "A", value: 5.2, format: "number", source: "context")
+        #expect(AskAnswer(answer: "5.2%[1]", cards: [share]).verified(in: thread).cards.first?.format == "percent")
+        #expect(AskAnswer(answer: "5.2[1]", cards: [count]).verified(in: thread).cards.isEmpty)
+    }
+
+    @Test func dayThirtyUsesOnlyEligiblePeopleAndDoesNotInventInterveningDays() throws {
+        let span = try AskToolsTests.span("2026-10-12", "2026-11-22")
+        let first = AskDay("2026-10-12")!, second = AskDay("2026-10-19")!
+        var read = AskOutput.Retention(days: [
+            first: [0: (120, 120), 1: (120, 65), 14: (120, 19), 30: (120, 10)],
+            second: [0: (80, 80), 1: (80, 27), 14: (80, 8), 30: (20, 4)]
+        ])
+        func draw(_ read: AskOutput.Retention) -> AskOutcome {
+            AskOutput.retention(read, .init(weeks: 6, byDay: true), project: AskToolsTests.project(), span: span,
+                                clock: AskToolsTests.clock, mondays: true, query: nil)
+        }
+        let result = draw(read)
+        let visual = try #require(result.visual)
+        let retention = try #require(visual.retention)
+        #expect(visual.retentionDays?.last == .init(day: 30, returned: 14, eligible: 140))
+        #expect(retention.mean.count == 31 && retention.mean.last == 0.1)
+        #expect(retention.mean[15..<30].allSatisfy { $0 == nil })
+        #expect(retention.rows.map { $0.rates[30] } == [10.0 / 120, 0.2])
+        #expect(AskAttachment.shown(visual).text.contains(#""day":30,"returned":14,"eligible":140,"percent":10"#))
+        read.days[first]?[30] = nil
+        read.days[second]?[30] = (0, 0)
+        let younger = try #require(draw(read).visual)
+        #expect(younger.retentionDays?.map(\.day) == [1, 14])
+        #expect(younger.retention?.mean[30] == nil)
+        let rounded = AskVisual.RetentionDay(day: 30, returned: 1, eligible: 16)
+        #expect(rounded.text == Format.percent(0.063), "a 6.25% cell rounds the same as the tool's 6.3%")
+    }
+
+    @Test func aSingleCheckedNumberIsEnoughWhenItsSentenceAlreadyShowsTheComparison() {
+        let thread = Self.thread([
+            .init(callId: "a", name: "metric_window", arguments: [:], output: #"{"total":{"current":58,"previous":94}}"#, source: .posthog)
+        ])
+        var answer = AskAnswer(answer: "58[1]", cards: [.init(label: "Users", value: 58, source: "posthog")])
+        #expect(!answer.verified(in: thread).needsNumberTiles)
+        answer.cards[0].previous = 94
+        #expect(answer.verified(in: thread).needsNumberTiles)
+        answer.answer = "58[1] out of 194."
+        #expect(answer.verified(in: thread).needsNumberTiles)
+        answer.answer = "58[1], down from 94."
+        #expect(!answer.verified(in: thread).needsNumberTiles)
+        #expect(answer.needsNumberTiles, "old unverified snapshots keep their existing layout")
+    }
+
+    @Test func aSplitSharingANumberWithTheTotalDoesNotAcquireTheTotalsSparkline() {
+        let trend = AskVisual(kind: .trend, points: [12, 18, 11, 7].map { .init(label: "", value: $0) }, partialLast: true)
+        var card = AskCard(label: "Users", value: 11, source: "posthog")
+        card.field = "rows.2.2"
+        #expect(trend.days(behind: card) == nil)
+        card.field = "rows.2.1"
+        #expect(trend.days(behind: card) == [12, 18, 11, 7])
+        card.field = "summary.averageWholeDay"
+        card.value = 13.7
+        #expect(trend.days(behind: card) == [12, 18, 11])
     }
 
 }
