@@ -14,18 +14,18 @@ final class MemoryStore {
     @ObservationIgnored private var demo: Bool
     @ObservationIgnored private var store: FileStore<[MemoryNote]>
 
-    @ObservationIgnored private var labels: (revision: UInt64, pro: Bool, scopes: MemoryScopes)?
+    @ObservationIgnored private var labels: (revision: UInt64, pro: Bool, demo: Bool, scopes: MemoryScopes)?
 
-    /// Reuse one name index across up to 40 notes. A workspace or plan edit invalidates it. Demo has its own
-    /// short list that can change independently of the stored workspace.
+    /// Reuse the name index and definition stamps across all notes and unscoped questions.
     var scopes: MemoryScopes {
         let projects = model.projects
         let pro = model.pro.isPro
-        if !model.settings.demoMode, let labels, labels.revision == model.workspaceRevision, labels.pro == pro {
+        let demo = model.settings.demoMode
+        if let labels, labels.revision == model.workspaceRevision, labels.pro == pro, labels.demo == demo {
             return labels.scopes
         }
         let scopes = MemoryScopes(projects: projects) { !model.isLocked($0) }
-        if !model.settings.demoMode { labels = (model.workspaceRevision, pro, scopes) }
+        labels = (model.workspaceRevision, pro, demo, scopes)
         return scopes
     }
 
@@ -60,17 +60,17 @@ final class MemoryStore {
 
     /// The notes a question about `projects` reads, as the model gets them: those for every project and those about
     /// one of these. A note about a project the question cannot read stays out.
-    func context(for projects: [Project]) -> String? {
+    func context(for projects: [Project], counting: AskCounting? = nil) -> String? {
         guard !notes.isEmpty else { return nil }
-        return MemoryBook.context(notes, projects: projects, full: isFull)
+        return MemoryBook.context(notes, projects: projects, full: isFull, counting: counting)
     }
 
     // MARK: Changing
 
     /// What an answer asked to keep and drop.
-    func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?) -> [MemoryBook.Change] {
+    func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?, question: String, counting: AskCounting? = nil) -> [MemoryBook.Change]? {
         var book = MemoryBook(notes: notes)
-        let changes = book.apply(answer, projects: projects, scope: scope)
+        guard let changes = book.apply(answer, projects: projects, scope: scope, question: question, counting: counting) else { return nil }
         if book.notes != notes {
             notes = book.notes
             store.saveInBackground(notes)
@@ -93,15 +93,22 @@ final class MemoryStore {
 
     /// An edit may move a note across projects, but a stale form can never overwrite a concurrent correction.
     @discardableResult
-    func save(_ text: String, projectId: UUID?, replacing previous: MemoryNote? = nil) -> Bool {
+    func save(_ text: String, projectId: UUID?, replacing previous: MemoryNote? = nil, confirmedSource: Data? = nil) -> Bool {
         let text = MemoryNote.clean(text)
         guard !text.isEmpty, !duplicates(text, projectId: projectId, excluding: previous?.id) else { return false }
         if let projectId {
             guard let project = model.projects.first(where: { $0.id == projectId }), !model.isLocked(project) else { return false }
         }
         if let previous {
-            guard let index = notes.firstIndex(of: previous), text != previous.text || projectId != previous.projectId else { return false }
-            notes[index] = MemoryNote(id: previous.id, text: text, projectId: projectId, created: previous.created, fromChat: false)
+            guard let index = notes.firstIndex(of: previous) else { return false }
+            var updated = MemoryNote(id: previous.id, text: text, projectId: projectId, created: previous.created, fromChat: false)
+            if let kind = previous.basis?.kind {
+                guard let projectId, let stamp = scopes.counting.basis(for: kind, in: projectId),
+                      confirmedSource == stamp else { return false }
+                updated.basis = .init(kind: kind, stamp: stamp)
+            }
+            guard text != previous.text || projectId != previous.projectId || updated.basis != previous.basis else { return false }
+            notes[index] = updated
             changed(.edited)
         } else {
             guard !isFull else { return false }
@@ -165,10 +172,12 @@ nonisolated struct MemoryChange: Codable, Hashable {
 /// Names for the list and the picker derive from the same workspace order. Even identical projects remain distinct.
 struct MemoryScopes {
     let choices: [UUID]
+    let counting: AskCounting
     private let names: [UUID: String]
     private let readable: Set<UUID>
 
     init(projects: [Project], canRead: (Project) -> Bool) {
+        var readableProjects: [Project] = []
         let reserved: Set<String> = [String(localized: "全部项目"), String(localized: "项目已移除")]
         let counts = projects.reduce(into: [String: Int]()) { $0[$1.name, default: 0] += 1 }
         var names: [UUID: String] = [:]
@@ -182,14 +191,26 @@ struct MemoryScopes {
                 }
             }
             names[project.id] = name
-            if canRead(project) { choices.append(project.id) }
+            if canRead(project) {
+                choices.append(project.id)
+                readableProjects.append(project)
+            }
         }
+        counting = AskCounting(projects: readableProjects)
         self.choices = choices
         self.names = names
         readable = Set(choices)
     }
 
     func allows(_ project: UUID) -> Bool { readable.contains(project) }
+
+    func warning(for note: MemoryNote) -> String? {
+        guard let basis = note.basis, !note.applies(to: counting) else { return nil }
+        guard let project = note.projectId, allows(project) else { return String(localized: "所选项目不可用") }
+        return counting.basis(for: basis.kind, in: project) == nil
+            ? String(localized: "请先连接这个项目的数据来源")
+            : String(localized: "来源已变，确认后继续使用")
+    }
 
     func label(for project: UUID?) -> String {
         guard let project else { return String(localized: "全部项目") }
