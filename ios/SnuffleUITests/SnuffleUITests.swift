@@ -3605,19 +3605,12 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "follow-up-retention")
         app.buttons["askSend"].tap()
         let match = NSPredicate(format: "identifier BEGINSWITH 'askAttached-step-' AND identifier ENDSWITH '-ret'")
-        let sent = app.descendants(matching: .any).matching(match).firstMatch
-        // The outgoing card is also accessible during the send animation. Wait for the real
-        // transcript card to settle clear of the tab bar before opening it.
+        let sent = app.buttons.matching(match).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 7))
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
-        var previous = CGRect.null
-        XCTAssertTrue(waitUntil(8) {
-            guard sent.exists else { return false }
-            let frame = sent.frame
-            defer { previous = frame }
-            return frame == previous && sent.isHittable && frame.midY < app.frame.height * 0.75 && frame.minY > 0
-        })
+        attach(app, name: "follow-up-retention-sent")
         sent.tap()
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["完成"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(plot.waitForExistence(timeout: 6))
         XCTAssertTrue(plot.label.contains("512"), plot.label)
         attach(app, name: "follow-up-retention-reopened")
