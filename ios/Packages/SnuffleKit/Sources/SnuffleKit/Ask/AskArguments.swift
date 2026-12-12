@@ -42,7 +42,19 @@ struct AskMeasure: Equatable, Sendable {
     /// For `event` split by breakdown `property`: the property.
     var property: String?
     var groups: [AskGroup] = []
+    var groupsOnly = false
     var order: AskWindowOrder = .current
+
+    var groupLabels: Set<String> {
+        Set(groups.map(\.label) + (groupsOnly ? [] : [AskQueries.other, AskQueries.missing]))
+    }
+
+    /// A named-group union can be smaller than the sum when people used both versions, but cannot
+    /// exceed it or be smaller than a single group. The count itself always comes from the rollup.
+    func covers(_ parts: [Double], total: Double) -> Bool {
+        guard groupsOnly, !isAdditive else { return true }
+        return total >= 0 && parts.allSatisfy { $0 >= 0 && $0 <= total } && total <= parts.reduce(0, +)
+    }
 
     init(_ metric: AskMetric, event: String? = nil, people: Bool = true, filters: [AskFilter] = [], property: String? = nil) {
         self.metric = metric

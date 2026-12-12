@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+private let versionGroups = #""breakdown":"app_version","groups":[{"label":"old","values":["1.*","2.*"],"sdk":"posthog-react-native"},{"label":"new","values":["3.*"],"sdk":"posthog-ios"}]"#
+
+struct AskGroupUnionTests {
+    @Test func onlyOverlappingEventPredicatesConflict() throws {
+        func input(_ sdk: JSONValue) -> String {
+            let call: JSONValue = [
+                "metric": "active_users", "breakdown": "app_version",
+                "groups": [["label": "a", "values": ["2.*"], "sdk": "posthog-ios"],
+                           ["label": "b", "values": ["2.1"], "sdk": sdk]]
+            ]
+            return call.json
+        }
+        for sdk: JSONValue in [.null, false, 42, "", " ", "*", "lib*", "posthog-ios", .string(String(repeating: "x", count: 65))] {
+            #expect(AskToolsTests.refusal("metric_daily", input(sdk)) != nil)
+        }
+        let accepted = try AskToolsTests.read(MetricDailyTool(), input("posthog-android")).measure.groups
+        #expect(AskGroup.name("2.1", groups: accepted, sdk: "posthog-ios") == "a")
+        #expect(AskGroup.name("2.1", groups: accepted, sdk: "posthog-android") == "b")
+        #expect(AskGroup.name("2.1", groups: accepted) == AskQueries.other)
+        #expect(AskToolsTests.refusal("metric_window", #"{"metric":"active_users","groups_only":true}"#) != nil)
+        #expect(AskToolsTests.refusal("metric_window", #"{"metric":"active_users","groups_only":"true",\#(versionGroups)}"#) != nil)
+        #expect(AskToolsTests.refusal("metric_window", #"{"metric":"event","event":"x","property":"origin","groups":[{"label":"a","values":["2.*"],"sdk":"sdk"}]}"#) != nil)
+        let property = try AskToolsTests.read(MetricWindowTool(), #"{"metric":"event","event":"x","property":"origin","groups":[{"label":"a","values":["web"],"sdk":null}],"groups_only":true}"#)
+        #expect(property.measure.groupsOnly && property.measure.groups.first?.sdk == nil)
+    }
+
+    @Test func firstSeenSelectsOnTheOriginalFirstEventAfterTheLookback() throws {
+        let settings = MetricSettings(newUsers: .firstSeen, revenue: .none)
+        let args = try AskToolsTests.read(MetricDailyTool(), #"{"metric":"new_users","platform":"app:ios","groups_only":true,\#(versionGroups)}"#)
+        let scan = try #require(AskQueries.scan(args.measure, settings: settings))
+        let span = try AskToolsTests.span("2026-11-10", "2026-11-16")
+        let sql = AskQueries.daily(scan, settings: settings, span: span, breakdown: args.breakdown, platform: args.platform, clock: AskToolsTests.clock)
+        let parts = sql.components(separatedBy: "GROUP BY \(PeopleScope(settings).unit))")
+        #expect(parts.count == 2)
+        #expect(parts.first?.contains("argMin(multiIf(") == true)
+        #expect(parts.first?.contains(" IN ('old', 'new')") == false)
+        #expect(parts.last?.contains("p = 'app:ios' AND dim IN ('old', 'new')") == true)
+    }
+
+    @Test func demoIntersectsSDKAndPlatformEvenForTheSameVersion() async throws {
+        let ferry = try #require(DemoWorld.projects.first { $0.id == DemoWorld.ferryId })
+        let scoped = #""metric":"active_users","platform":"app:ios","breakdown":"app_version","groups":[{"label":"A","values":["2.4.1"],"sdk":"posthog-ios"},{"label":"B","values":["2.4.1"],"sdk":"posthog-android"}],"groups_only":true"#
+        let day = await AskToolsTests.demo("metric_daily", #"{"whole_days":1,\#(scoped)}"#, project: ferry)
+        let line = try #require(JSONValue.parse(day.output)?["rows"]?.items?.first?.items)
+        try #require(line.count == 4)
+        #expect(line[1] == line[2] && line[3] == 0)
+        let window = await AskToolsTests.demo("metric_window", #"{"window":"yesterday",\#(scoped)}"#, project: ferry)
+        #expect(JSONValue.parse(window.output)?["total"]?["current"] == line[1])
+    }
+}
+
+extension LiveProviderTests {
+    @Test func selectedGroupsUseAnIndependentUnionInBothTools() async throws {
+        let metric = #""metric":"event","event":"opened","platform":"app:ios","groups_only":true,\#(versionGroups)"#
+        StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","",8],["2026-11-19","old",4],["2026-11-19","new",5]]}"#)])
+        let daily = await ask("metric_daily", #"{"whole_days":1,\#(metric)}"#)
+        let output = try #require(JSONValue.parse(daily.output))
+        #expect(output["totalScope"] == "selected")
+        #expect(output["groups"]?.items?.first?["sdk"] == "posthog-react-native")
+        #expect(output["rows"]?.items?.first == ["2026-11-19", 8, 4, 5])
+        let sql = try #require(daily.query)
+        #expect(sql.contains("AND \(PostHogQueries.lib) = 'posthog-react-native'"))
+        #expect(sql.contains(" IN ('old', 'new') GROUP BY ROLLUP(day, b)") && sql.contains("uniqExact(person_id)"))
+        #expect(StubProtocol.seen.count == 1)
+        StubProtocol.reset([Self.query: (200, #"{"results":[["",8,5,20,10],["old",4,4,8,7],["new",5,1,12,3]]}"#)])
+        let window = await ask("metric_window", #"{"window":"yesterday","order_by":"share",\#(metric)}"#)
+        let json = try #require(JSONValue.parse(window.output))
+        #expect(json["rows"]?.items?.first == ["new", 5, 1, 400, 12, 3, 62.5, 20])
+        #expect(json["rows"]?.items?.last == ["old", 4, 4, 0, 8, 7, 50, 80])
+        #expect(window.query?.contains(" IN ('old', 'new') GROUP BY ROLLUP(b)") == true)
+        #expect(StubProtocol.seen.count == 1)
+    }
+
+    @Test func defaultScopeKeepsUnmatchedEventsAndSelectedScopeRejectsThem() async throws {
+        let broad = #"{"results":[["",11,0],["old",4,0],["new",5,0],["(other)",3,0]]}"#
+        StubProtocol.reset([Self.query: (200, broad)])
+        let result = await ask("metric_window", #"{"metric":"active_users",\#(versionGroups)}"#)
+        let json = try #require(JSONValue.parse(result.output))
+        #expect(json["totalScope"] == "all" && json["total"]?["current"] == 11)
+        #expect(json["definition"]?.string?.contains("missing and unmatched") == true)
+        #expect(result.query?.contains(" IN ('old', 'new')") == false)
+        for invalid in [broad, #"{"results":[["",11,0],["old",4,0],["new",5,0]]}"#] {
+            StubProtocol.reset([Self.query: (200, invalid)])
+            let bad = await ask("metric_window", #"{"metric":"active_users","groups_only":true,\#(versionGroups)}"#)
+            #expect(bad.failure != nil)
+        }
+    }
+}

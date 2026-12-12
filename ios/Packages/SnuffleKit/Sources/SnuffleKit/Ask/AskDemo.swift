@@ -35,6 +35,8 @@ struct AskDemo: Sendable {
 
     // MARK: Shares
 
+    static let sdk = ["server": "posthog-node", "ios": "posthog-ios", "android": "posthog-android"]
+
     /// App versions per platform (web and extensions carry none).
     static let versions: [UUID: [String: [(String, Double)]]] = [
         DemoWorld.lumenId: ["ios": [("3.2.0", 0.58), ("3.1.4", 0.27), ("3.1.0", 0.15)], "android": [("3.4.1", 0.49), ("3.4.0", 0.33), ("3.3.2", 0.18)]],
@@ -111,8 +113,9 @@ struct AskDemo: Sendable {
         var values: [String: [AskDay: Double]] = [:]
         for day in days {
             let parts = parts(measure, day: board[day], project: project, platform: platform)
-            read.total[day] = parts.values.reduce(0, +)
-            for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: [:]][day] = value }
+            let bucket = partition(parts, breakdown, measure: measure, project: project, day: day)
+            read.total[day] = bucket.total
+            for (name, value) in bucket.values { values[name, default: [:]][day] = value }
         }
         if measure.isAdditive && values.count > AskQueries.dailyTop {
             let totals = values.mapValues { $0.values.reduce(0, +) }
@@ -144,8 +147,9 @@ struct AskDemo: Sendable {
             var total: [Double] = [], values: [String: [Double]] = [:]
             for day in span.dayList(in: zone) {
                 let parts = parts(counting, day: board[day], project: project, platform: platform).mapValues { $0 * share }
-                total.append(parts.values.reduce(0, +))
-                for (name, value) in split(parts, breakdown, measure: counting, project: project, day: day) { values[name, default: []].append(value) }
+                let bucket = partition(parts, breakdown, measure: counting, project: project, day: day)
+                total.append(bucket.total)
+                for (name, value) in bucket.values { values[name, default: []].append(value) }
             }
             func combine(_ days: [Double]) -> Double {
                 counting.isAdditive || additive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
@@ -186,7 +190,7 @@ struct AskDemo: Sendable {
 
     /// The card's own numbers where the window is one the card shows, so the answer matches the card.
     private func card(_ measure: AskMeasure, window: AskWindow, project: Project) -> (Double, Double)? {
-        guard measure.filters.isEmpty else { return nil }
+        guard measure.filters.isEmpty, !measure.groupsOnly else { return nil }
         let metric: Metric? = switch (measure.metric, window) {
         case (.activeUsers, .today): .activeToday
         case (.activeUsers, .last7): .activeWeek
@@ -412,6 +416,16 @@ struct AskDemo: Sendable {
         return values
     }
 
+    /// Only in the synthetic world are the assigned shares mutually exclusive. Real totals come from ROLLUP.
+    private func partition(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay)
+        -> (total: Double, values: [String: Double]) {
+        var values = split(parts, breakdown, measure: measure, project: project, day: day)
+        guard measure.groupsOnly else { return (parts.values.reduce(0, +), values) }
+        values.removeValue(forKey: AskQueries.missing)
+        values.removeValue(forKey: AskQueries.other)
+        return (values.values.reduce(0, +), values)
+    }
+
     private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay) -> [String: Double] {
         let total = parts.values.reduce(0, +)
         func by(_ shares: [(String, Double)]) -> [String: Double] {
@@ -446,7 +460,7 @@ struct AskDemo: Sendable {
                     for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
                 } else {
                     // Demo versions partition a platform, unlike real users who can update within a day.
-                    let shares = versions.map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
+                    let shares = versions.map { (AskGroup.name($0.0, groups: measure.groups, sdk: Self.sdk[platform]), $0.1) }
                     if measure.metric == .revenue {
                         for (name, share) in shares { values[name, default: 0] += value * share }
                     } else {
