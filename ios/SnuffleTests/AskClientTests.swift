@@ -698,13 +698,19 @@ final class AskClientTests: XCTestCase {
         let id = code.id
         let first = AskInputs(ask, scope: id)
         XCTAssertNil(first.counting)
+        let offer = AppOffer(id: "link", kind: .connect, projectId: id, connector: .posthog,
+                             why: "Read analytics", status: .waiting)
+        let waiting = AskOfferSession(offer, turn: AskTurn(question: "Count new users"), inputs: first)
+        XCTAssertTrue(waiting.open())
         var connected = code
         connected.posthog = demo.posthog
         connected.metrics.newUsers = .event("joined")
         model.saveEdits(connected, from: code, source: .manual)
         XCTAssertThrowsError(try first.validate(in: ask))
         XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
-        XCTAssertTrue(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
+        XCTAssertFalse(waiting.accept(in: ask))
+        waiting.saved(id, .posthog)
+        XCTAssertTrue(waiting.accept(in: ask))
         XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
         XCTAssertNoThrow(try first.validate(in: ask))
         XCTAssertEqual(first.counting, Data())
@@ -875,9 +881,10 @@ final class AskClientTests: XCTestCase {
         let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
         let shown = model.moneyProjects.filter { $0.metrics.revenue != .none }
         XCTAssertGreaterThan(shown.count, 1)
-        var item = AskAttachment.screenChart(id: "revenue-all", title: "Revenue", about: "By product",
-                                             values: ["A": 10, "B": 20], visual: nil, project: nil, readAt: .now)
-        item.authorization = .init(projects: shown)
+        let page = MoneyPage(model: model, period: .month, day: nil, picked: nil)
+        let item = page.attachment(by: .country, parts: [], period: .month, picked: nil)
+        XCTAssertNil(item.projectId)
+        XCTAssertEqual(item.authorization, AskAttachment.Authorization(projects: shown))
         let turn = AskTurn(question: "Why?", attachments: [item], access: AskAccess(projects: model.projects).stamp,
                            counting: AskCounting(projects: model.projects).stamp, status: .failed, failure: .interrupted)
         let chat = AskConversation(demo: true, turns: [turn])
