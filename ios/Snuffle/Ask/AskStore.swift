@@ -255,6 +255,9 @@ final class AskStore {
     })
 
     let model: AppModel
+    // Conversation positions can change on deletion. Only cache the position inside a conversation,
+    // and always verify the UUID there. Built in the existing pass that restores references.
+    @ObservationIgnored private var turnOffsets: [UUID: Int] = [:]
     private(set) var all: [AskConversation] {
         didSet { syncBadges() }
     }
@@ -285,7 +288,11 @@ final class AskStore {
     }
     private var revokedAt: Date { UserDefaults.standard.object(forKey: Self.revokedKey) as? Date ?? .distantPast }
     /// The conversation on screen, or nil for 问问's home.
-    var openId: UUID?
+    var openId: UUID? {
+        didSet {
+            if oldValue != openId, !attached.isEmpty { clearAttached() }
+        }
+    }
     /// The answer whose optional feedback sheet is open.
     var feedbackTurn: AskTurn?
     /// The project a new question on 问问's home is about; nil for every project.
@@ -360,8 +367,10 @@ final class AskStore {
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
         lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
+        var offsets: [UUID: Int] = [:]
         for c in loaded.indices {
             for t in loaded[c].turns.indices {
+                offsets[loaded[c].turns[t].id] = t
                 loaded[c].restoreReferences(at: t)
                 // A question that was running when the app was closed did not finish.
                 if loaded[c].turns[t].isRunning {
@@ -386,6 +395,7 @@ final class AskStore {
             }
         }
         all = loaded
+        turnOffsets = offsets
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-resetState") {
@@ -506,6 +516,11 @@ final class AskStore {
             attached = [Self.chartFixture(project: model.projects.first?.id ?? UUID())]
             attachedSuggestions = ["最近为什么在涨？", "这张图是怎么算的？", "去掉模拟器和测试账号"] // l10n-ignore
         }
+        // Debug fixtures may replace a whole conversation after loading.
+        if arguments.contains("-resetState") || arguments.contains(where: { $0.hasPrefix("-ask") }) {
+            turnOffsets.removeAll(keepingCapacity: true)
+            for chat in all { indexTurns(chat) }
+        }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
             guard let self, consented else { return }
@@ -599,7 +614,7 @@ final class AskStore {
     func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit,
-              canAttach(attachments) else { return nil }
+              canAttach(attachments, in: conversationId) else { return nil }
         if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
         // Photos alone go as they are: the person is showing something, not asking for it to be read.
         guard !text.isEmpty || !photos.isEmpty else { return nil }
@@ -635,6 +650,7 @@ final class AskStore {
             }
         }
         let id: UUID
+        turnOffsets[turn.id] = existing.map { all[$0].turns.count } ?? 0
         if let index = existing {
             all[index].turns.append(turn)
             all[index].updatedAt = .now
@@ -706,13 +722,13 @@ final class AskStore {
 
     /// The same project can point to a different account or source since an answer was read. Only check
     /// on an explicit action, never while drawing the picker or scrolling the conversation.
-    func canReadAttachment(_ item: AskAttachment) -> Bool {
-        if let origin = item.originTurn { return canReadTurn(origin) }
+    func canReadAttachment(_ item: AskAttachment, in conversation: UUID? = nil) -> Bool {
+        if let origin = item.originTurn { return canReadTurn(origin, in: conversation) }
         return item.kind != .answerChart
     }
 
-    private func canAttach(_ items: [AskAttachment]) -> Bool {
-        guard items.allSatisfy({ canReadAttachment($0) }) else {
+    private func canAttach(_ items: [AskAttachment], in conversation: UUID?) -> Bool {
+        guard items.allSatisfy({ ($0.originTurn == nil || conversation != nil) && canReadAttachment($0, in: conversation) }) else {
             projectIssue = AskFailure(code: "invalid")
             return false
         }
@@ -722,7 +738,7 @@ final class AskStore {
     /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
     /// `suggestions` to start with.
     func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
-        guard canAttach([item]) else { return }
+        guard canAttach([item], in: nil) else { return }
         goHome()
         attached = [item]
         attachedSuggestions = suggestions
@@ -733,7 +749,7 @@ final class AskStore {
     /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
     /// twice is once, and past `AskAttachment.limit` nothing more is added.
     func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
-        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit, canAttach([item]) else { return }
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit, canAttach([item], in: openId) else { return }
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
@@ -742,26 +758,42 @@ final class AskStore {
     /// The two sides of a comparison belong together. Check both original grants and reserve room
     /// for every missing chart before changing the composer. The order is always main, then companion.
     @discardableResult
-    func attachCharts(_ items: [AskAttachment], selection: AskChartSelection) -> Bool {
+    func attachCharts(_ items: [AskAttachment], selection: AskChartSelection, panel: AskExploration.Panel? = nil) -> Bool {
+        let ids = Set(items.map(\.id))
         guard items.count == (selection.companionCallId == nil ? 1 : 2), items.allSatisfy({ $0.kind == .answerChart }),
-              Set(items.map(\.id)).count == items.count, canAttach(items) else { return false }
-        let known = Set(attached.map(\.id))
-        let pending = items.filter { !known.contains($0.id) }
-        guard attached.count + pending.count <= AskAttachment.limit else { return false }
-        attached += pending
+              ids.count == items.count, canAttach(items, in: openId) else { return false }
+        var next = attached.filter { !ids.contains($0.id) }
+        guard next.count + items.count <= AskAttachment.limit else { return false }
+        let picked = selection.applying(to: items, panel: panel)
+        let previous = attached.filter { ids.contains($0.id) }
+        let index = attached.firstIndex { ids.contains($0.id) } ?? next.count
+        next.insert(contentsOf: picked, at: index)
+        attached = next
         attachedSuggestions = []
-        for item in pending { Analytics.askAttached(item.kind, from: .answer) }
+        for item in picked where !previous.contains(where: { $0.id == item.id }) { Analytics.askAttached(item.kind, from: .answer) }
+        if picked.contains(where: { $0.selection != nil }) {
+            Analytics.askEvidence(.attachSelection)
+        } else if previous.contains(where: { $0.selection != nil }) {
+            Analytics.askEvidence(.removeSelection)
+        }
         return true
     }
 
     /// What the picker settled on, in the order picked: it replaces what goes with the next question.
     func setAttached(_ items: [AskAttachment], from entry: Analytics.AttachEntry) {
         let picked = Array(items.prefix(AskAttachment.limit))
-        guard canAttach(picked) else { return }
+        guard canAttach(picked, in: openId) else { return }
         let known = Set(attached.map(\.id))
         attached = picked
         attachedSuggestions = []
         for item in attached where !known.contains(item.id) { Analytics.askAttached(item.kind, from: entry) }
+    }
+
+    /// The same visible condition can apply to two source charts. Both original snapshots stay in the input.
+    func clearSelection(for id: String) {
+        guard let selected = attached.first(where: { $0.id == id })?.selectionCondition else { return }
+        attached = attached.map { $0.selectionCondition == selected ? $0.withoutSelection() : $0 }
+        Analytics.askEvidence(.removeSelection)
     }
 
     func detach(_ id: String) {
@@ -877,7 +909,8 @@ final class AskStore {
         let projectId = all[c].projectId
         let attachments = turn.attachments ?? []
         let inputs = AskInputs(self, scope: projectId)
-        guard attachments.isEmpty || (inputs.permits(attachments, in: self) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
+        guard attachments.isEmpty || (inputs.permits(attachments, in: self, conversation: all[c].id)
+                                      && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
                 $0.failure = AskFailure(code: "invalid")
@@ -962,8 +995,6 @@ final class AskStore {
         openId = conversationId
         if let conversationId {
             markRead(conversationId)
-            // What was attached elsewhere was for a question there, not in this conversation.
-            clearAttached()
         }
     }
 
@@ -1049,7 +1080,7 @@ final class AskStore {
         }
         do {
             if let scopeFailure { throw scopeFailure }
-            guard inputs.permits(turn.attachments ?? [], in: self) else { throw AskFailure(code: "invalid") }
+            guard inputs.permits(turn.attachments ?? [], in: self, conversation: conversationId) else { throw AskFailure(code: "invalid") }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -1646,11 +1677,13 @@ final class AskStore {
             all.append(AskConversation(projectId: task.projects.count == 1 ? task.projects[0] : nil, demo: model.settings.demoMode, taskId: task.id))
             index = all.count - 1
         }
+        turnOffsets[turn.id] = all[index].turns.count
         all[index].turns.append(turn)
         // A daily task would grow its conversation forever: the oldest runs go.
         if all[index].turns.count > ScheduledTask.maxRuns {
             let expired = all[index].trimTaskRuns(to: ScheduledTask.maxRuns)
             for id in expired { forget(id) }
+            if !expired.isEmpty { indexTurns(all[index]) }
         }
         all[index].updatedAt = .now
         let id = all[index].id
@@ -1726,8 +1759,8 @@ final class AskStore {
     // MARK: Feedback
 
     /// Check on a tap, never during rendering. Adding a project need not block access to an earlier answer.
-    func canReadTurn(_ turnId: UUID) -> Bool {
-        guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode else { return false }
+    func canReadTurn(_ turnId: UUID, in conversation: UUID? = nil) -> Bool {
+        guard let (c, t) = locate(turnId, in: conversation), all[c].demo == model.settings.demoMode else { return false }
         if all[c].demo { return true }
         guard let stamp = all[c].turns[t].access else { return false }
         let current = AskAccess(projects: projects(for: all[c].projectId))
@@ -1817,9 +1850,14 @@ final class AskStore {
 
     // MARK: Storage
 
-    private func locate(_ turnId: UUID) -> (Int, Int)? {
-        for c in all.indices {
-            if let t = all[c].turns.firstIndex(where: { $0.id == turnId }) { return (c, t) }
+    private func indexTurns(_ chat: AskConversation) {
+        for t in chat.turns.indices { turnOffsets[chat.turns[t].id] = t }
+    }
+
+    private func locate(_ turnId: UUID, in conversation: UUID? = nil) -> (Int, Int)? {
+        guard let t = turnOffsets[turnId] else { return nil }
+        for c in all.indices where conversation == nil || all[c].id == conversation {
+            if all[c].turns.indices.contains(t), all[c].turns[t].id == turnId { return (c, t) }
         }
         return nil
     }
@@ -1848,6 +1886,7 @@ final class AskStore {
 
     /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
     private func forget(_ turnId: UUID) {
+        turnOffsets[turnId] = nil
         runs.removeValue(forKey: turnId)?.close(cancel: true)
         thread(turnId).remove()
         let directory = imagesDirectory(turnId)

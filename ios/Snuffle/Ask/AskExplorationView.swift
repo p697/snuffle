@@ -96,7 +96,7 @@ struct AskExplorationView: View {
             if primary {
                 AskChartHeading(title: title,
                                 source: step.source, attachments: attachments, sources: [step, companion].compactMap { $0 },
-                                selection: display)
+                                selection: display, panel: panel)
             } else if let detailSource, detailSource.id != step.id {
                 sourceHeader(detailSource, title: panel.title)
             } else if let title = panel.title {

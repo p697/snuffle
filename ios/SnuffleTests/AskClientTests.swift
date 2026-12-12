@@ -7,6 +7,67 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
+    func testPickedDatesAreVisibleRemovableAndSpecificToOneConversation() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let project = try XCTUnwrap(model.projects.first)
+        let first = try XCTUnwrap(ask.ask("First chart", about: project.id, from: .typed))
+        let chat = try XCTUnwrap(ask.openId)
+        defer { ask.delete(chat) }
+        let second = try XCTUnwrap(ask.ask("Second chart", about: project.id, in: chat, from: .followUp))
+        let different = try XCTUnwrap(ask.ask("Other chat", about: project.id, from: .typed))
+        let otherChat = try XCTUnwrap(ask.openId)
+        defer { ask.delete(otherChat) }
+        ask.open(chat)
+        let visual = AskVisual(kind: .trend, points: [.init(label: "2026-12-01", value: 44), .init(label: "2026-12-02", value: 57)])
+        func item(_ origin: UUID) -> AskAttachment {
+            .answerChart(step: "reused_call", title: "Trend", visual: visual, query: "SELECT 1",
+                         project: project.id, at: Date(timeIntervalSinceReferenceDate: 810_000_000), originTurn: origin)
+        }
+        let pair = [item(first), item(second)]
+        var selection = AskChartSelection()
+        selection.companionCallId = "paired"
+        selection.date = "2026-12-01"
+        XCTAssertFalse(ask.attachCharts([item(first), item(different)], selection: selection))
+        XCTAssertTrue(ask.attached.isEmpty)
+        let permits = AskInputs(ask, scope: project.id)
+        XCTAssertFalse(permits.permits([item(first), item(different)], in: ask, conversation: chat))
+        XCTAssertTrue(permits.permits(pair, in: ask, conversation: chat))
+        ask.attachHere(item(second), from: .answer)
+        XCTAssertEqual(ask.attached, [item(second)])
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached.map(\.id), pair.map(\.id))
+        XCTAssertTrue(ask.attached.allSatisfy { $0.selection?["date"]?.text == selection.date && $0.selectionLabel != nil })
+        selection.date = "2026-12-02"
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached.count, 2)
+        XCTAssertTrue(ask.attached.allSatisfy { $0.thumb(zone: .gmt)?.value == "57" })
+        XCTAssertTrue(ask.attached.allSatisfy { $0.selection?["date"]?.text == selection.date })
+        ask.clearSelection(for: pair[0].id)
+        XCTAssertEqual(ask.attached, pair)
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        ask.open(otherChat)
+        XCTAssertTrue(ask.attached.isEmpty)
+        XCTAssertFalse(ask.attachCharts(pair, selection: selection))
+        ask.open(chat)
+        XCTAssertTrue(ask.attachCharts(pair, selection: selection))
+        ask.goHome()
+        XCTAssertTrue(ask.attached.isEmpty)
+        ask.open(chat)
+        let cards = (0..<3).map { index in
+            AskAttachment.screenChart(id: "test-\(index)", title: "Sales", about: "", values: [:],
+                                      visual: nil, project: project.id, readAt: .now)
+        }
+        ask.setAttached(cards, from: .picker)
+        XCTAssertFalse(ask.attachCharts(pair, selection: selection))
+        XCTAssertEqual(ask.attached, cards)
+        XCTAssertFalse(ask.attachCharts([item(first), item(first)], selection: selection))
+        XCTAssertEqual(ask.attached, cards)
+    }
+
     func testEarlierReferencesSurviveStorageWithoutDuplicatingAQueryOrInventingARead() throws {
         let project = UUID()
         let visual = AskVisual(kind: .trend, points: [.init(label: "Day", value: 31)])
