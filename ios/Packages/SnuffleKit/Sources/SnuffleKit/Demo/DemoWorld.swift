@@ -783,7 +783,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     static func history(_ projectId: UUID, day: Date, today: Date, pace: Pace, calendar: Calendar = .current) -> [Order] {
         guard pace.salesPerMinute > 0 else { return [] }
         let number = Int((day.timeIntervalSince1970 / 86_400).rounded())
-        var random = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(number))
+        var random = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(truncatingIfNeeded: number))
         let weekday = calendar.component(.weekday, from: day)
         let perDay = pace.salesPerMinute * 1440 * pace.averageOrder / (projectId == ferryId ? 7.04 : 114.4) * (weekday == 1 || weekday == 7 ? 0.8 : 1)
         var orders = (0..<poisson(perDay, random: &random)).map { index in

@@ -536,6 +536,14 @@ extension AskOutput {
                 [.string($0.value), .int($0.sends)]
             })))
         }
+        // Reuse payment discovery's vocabulary only to scope the caveat. No event name proves payment.
+        let configured: Bool
+        if case .posthogEvent(let event, _) = project.metrics.revenue { configured = event == catalog.event } else { configured = false }
+        let priced = catalog.properties.contains { $0.name == "currency" } &&
+            catalog.properties.contains { RevenueEvent.amountProperties.contains($0.name) && $0.kind == .number }
+        if configured || priced || catalog.event.range(of: PaymentEvent.payment, options: [.regularExpression, .caseInsensitive]) != nil {
+            fields.append(.init(key: "paymentScope", value: .string("This sample shows reported fields only. \(AskSales.eventBasis) The sender SDK does not establish the payment processor.")))
+        }
         if catalog.properties.count >= EventCatalog.limit { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
         let detail = String(localized: "\(catalog.properties.count) 个属性", bundle: .module)
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)

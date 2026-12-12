@@ -10,7 +10,7 @@ struct StripeRevenueTool: SourceTool {
     let parameters = [MetricArguments.day("from", "First UTC day"), MetricArguments.day("to", "Last UTC day")]
     let shapes: [ToolResultShape] = [.numbers, .trend]
     let doc = ToolDoc(arguments: "`project`, `from`, `to` (default last 28 UTC days)",
-                      result: "Daily revenue after refunds, gross payments, paid orders, refund counts and amounts, and proceeds when known, in the Stripe account currency.")
+                      result: "UTC days and period sums in the Stripe account currency. Captured payments, paid orders, successful refunds, revenue after refunds and proceeds after fees when known. Bank payouts are outside this read.")
 
     func offered(to project: Project) -> Bool { project.stripe != nil }
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> AskRange { try read.range() }
@@ -34,19 +34,26 @@ struct StripeRevenueTool: SourceTool {
     func demo(_ arguments: AskRange, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
         guard project.stripe != nil else { return AskRun.notAvailable(.stripe, "Connect Stripe to this project.") }
         let span = try AskSpan.resolve(arguments, defaultDays: 28, now: world.now, zone: .gmt)
-        let today = AskDay(world.now, in: .gmt)
-        let detail = world.world.revenueDetail(for: project)
-        let days = span.dayList(in: .gmt).reversed().map { day in
-            detail?.days[safe: day.days(through: today) - 1] ?? RevenueDetail.Day()
-        }
+        // A complete month through yesterday can start before the revenue tab's cached dates.
+        let days = span.dayList(in: .gmt).reversed().map { world.salesDay($0, project: project, zone: .gmt) }
         return output(days, span: span, project: project)
     }
 
     private func output(_ days: [RevenueDetail.Day], span: AskSpan, project: Project) -> AskOutcome {
         func money(_ value: Double) -> AskJSON { .number(value, digits: Format.moneyDigits(project.revenueCurrency)) }
         let rows = Array(zip(span.dayList(in: .gmt), days.reversed()))
+        // Stripe rows contain daily aggregates only. Keep proceeds unknown if any day's fees are missing.
+        let total = days.reduce(into: RevenueDetail.Day(proceeds: 0)) { $0.add($1) }
+        let refunds = total.refunded
         let json: AskJSON = .object(AskOutput.spanFields(span) + [
+            .init(key: "days", value: .int(rows.count)),
             .init(key: "currency", value: .string(project.revenueCurrency)),
+            .init(key: "definition", value: .string("\(AskSales.stripeBasis) grossPayments is before refunds. proceeds also deducts Stripe fees when known.")),
+            .init(key: "sums", value: .obj([
+                "grossPayments": money(total.revenue + refunds.revenue), "orders": .int(total.orders),
+                "refunds": .int(refunds.orders), "refundedAmount": money(refunds.revenue),
+                "revenue": money(total.revenue), "proceeds": total.proceeds.map(money) ?? .null
+            ])),
             .init(key: "columns", value: .array(["day", "revenue", "grossPayments", "orders", "refunds", "refundedAmount", "proceeds"].map { .string($0) })),
             .init(key: "rows", value: .array(rows.map { day, value in
                 let refunded = value.refunded
