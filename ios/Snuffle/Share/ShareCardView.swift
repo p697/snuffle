@@ -69,7 +69,7 @@ struct ShareCardView: View {
                     .font(Typeface.title(25))
                     .lineLimit(1)
                     .minimumScaleFactor(0.62)
-                Text(verbatim: (featuredProject == nil ? "" : title + " · ") + Format.date(content.date) + " · " + Format.clock(content.date))
+                Text(verbatim: subtitle)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(onPaper.opacity(0.72))
                     .lineLimit(2)
@@ -78,6 +78,12 @@ struct ShareCardView: View {
         }
         .foregroundStyle(onPaper)
         .padding(.trailing, 85)
+    }
+
+    private var subtitle: String {
+        let date = Format.date(content.date)
+        if featuredProject != nil { return title + " · " + date }
+        return date + " · " + Format.clock(content.date)
     }
 
     private var title: String {
@@ -493,11 +499,13 @@ private struct ReviewQuote: View {
     var place: String?
 
     var body: some View {
+        let brief = text.prefix(61).count <= 60 && (title ?? "").prefix(29).count <= 28
         VStack(alignment: .leading, spacing: 10) {
+            if brief { Spacer(minLength: 0) }
             HStack(spacing: 2) {
                 ForEach(0..<5, id: \.self) { index in
                     Image(systemName: index < rating ? "star.fill" : "star")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: brief ? 24 : 18, weight: .bold))
                         .foregroundStyle(index < rating ? Palette.ink : Palette.faint)
                 }
             }
@@ -505,12 +513,12 @@ private struct ReviewQuote: View {
             .accessibilityLabel(Text(String(localized: "\(rating) 星")))
             if let title, !title.isEmpty {
                 Text(verbatim: title)
-                    .font(.system(size: 20, weight: .heavy))
+                    .font(.system(size: brief ? 26 : 20, weight: .heavy))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
             }
             Text(verbatim: text)
-                .font(.system(size: 15))
+                .font(.system(size: brief ? 20 : 15))
                 .foregroundStyle(Palette.ink2)
                 .lineSpacing(2)
                 .lineLimit(title?.isEmpty == false ? 6 : 8)

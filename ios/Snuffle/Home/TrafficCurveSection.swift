@@ -79,7 +79,18 @@ struct TrafficCurveSection: View {
         let series = activeSeries
         let isStale = stale != nil
         VStack(alignment: .leading, spacing: 8) {
-            topBar(series: series)
+            rangeBar
+                .overlay {
+                    // Borrow the range strip while scrubbing. Inserting a row would shift the plot under the finger.
+                    if let index = scrubIndex, series.points.indices.contains(index) {
+                        scrubReadout(index: index, series: series)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Palette.track, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .allowsHitTesting(false)
+                    }
+                }
+            status
             metricSlots(isStale: isStale)
             if !isEditing, !isMonthLoading, !isMonthFailed, range == .today, series.points.count <= 1, !series.previousPoints.isEmpty {
                 midnightPrompt
@@ -99,15 +110,8 @@ struct TrafficCurveSection: View {
 
     // MARK: Top bar
 
-    private func topBar(series: TrafficSeries) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            rangeBar
-            leftMeta(series: series)
-        }
-    }
-
     @ViewBuilder
-    private func leftMeta(series: TrafficSeries) -> some View {
+    private var status: some View {
         if isEditing {
             Text("流量曲线")
                 .font(.system(size: 11, weight: .bold))
@@ -125,8 +129,6 @@ struct TrafficCurveSection: View {
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
             }
-        } else if let index = scrubIndex, index < series.points.count {
-            scrubReadout(index: index, series: series)
         } else if let surface = selectedSurface {
             Button {
                 model?.feedback.select()
