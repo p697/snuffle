@@ -79,17 +79,20 @@ struct AskAttachPicker: View {
     private var picking: AskPicking {
         let selection = selection
         let feedback = model.feedback
+        let store = ask
+        let chat = conversation?.id
+        let close = dismiss
         return AskPicking(
             order: { id in selection.order(of: id) },
             toggle: { item in
                 // Removal stays available after a grant is lost, including while this sheet is open.
                 if selection.order(of: item.id) != nil {
                     selection.toggle(item)
-                } else if let selected = ask.selectedAttachment(item, in: conversation?.id) {
+                } else if let selected = store.selectedAttachment(item, in: chat) {
                     guard selection.toggle(selected) else { return }
                 } else {
                     // Reveal the reason on the composer instead of silently ignoring a stale tile.
-                    dismiss()
+                    close()
                     return
                 }
                 feedback.select()
