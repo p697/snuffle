@@ -172,6 +172,33 @@ struct AskProjectionTests {
         let result = try answer.verified(in: AskEvidenceTests.thread([step(body)]))
         #expect(result.exploration?.panel.labels == ["classic", "next"])
         #expect(result.exploration?.panel.rows.last?.values == [7, 16])
+        for picks: JSONValue in [[1], [1, 2], [8, 99]] {
+            var plan = Self.selection
+            plan.set("columns", picks)
+            let raw: JSONValue = ["answer": "[[r1]]", "panels": .array([plan])]
+            let read = try #require(AskAnswer.read(AskContext.encode(raw), pages: [:]))
+            let trusted = try read.verified(in: AskEvidenceTests.thread([step(body)]))
+            #expect(trusted.exploration?.panel.rows.last?.values == [7, 16])
+        }
+    }
+
+    @Test func requestedPlatformsComeFromTheRowsEvenWhenTheModelSelectsTheTotal() throws {
+        let result: JSONValue = [
+            "breakdown": "platform", "columns": ["day", "total", "web", "ios", "android", "desktop"],
+            "labels": ["web": "Web", "ios": "iOS", "android": "Android", "desktop": "Desktop"],
+            "rows": [["2026-02-27", 37, 7, 10, 3, 20], ["2026-02-28", 26, 5, 9, 5, 13], ["2026-03-01", 32, 8, 10, 6, 12]]
+        ]
+        var thread = try AskEvidenceTests.thread([step(result)])
+        thread.question = "Compare Android and iOS each day."
+        let raw = #"{"answer":"[[r1]]","panels":[{"ref":"r1","view":"days","columns":[],"labels":[]}]}"#
+        let answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let display = try #require(answer.verified(in: thread).exploration)
+        #expect(display.panel.labels == ["Android", "iOS"])
+        #expect(display.panel.rows.first?.values == [3, 10])
+        thread.question = "The androids and a biosphere"
+        #expect(AskAnswer(answer: "[[r1]]").verified(in: thread).exploration == nil)
+        thread.question = "Web vs Desktop vs Android"
+        #expect(AskAnswer(answer: "[[r1]]").verified(in: thread).exploration == nil)
     }
 
     @Test func invalidInstructionsKeepTheOriginalChart() throws {
