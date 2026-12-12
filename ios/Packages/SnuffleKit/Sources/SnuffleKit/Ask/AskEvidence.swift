@@ -314,11 +314,12 @@ struct AskEvidence {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" { continue }
                     if value.fields != nil || value.items != nil {
-                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "activeLast14Days"].contains(key),
+                        if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive", "activeLast14Days"].contains(key),
                            let list = value.items, !multiple || store == source {
                             for (index, item) in list.enumerated() {
                                 let unit = key == "stepPercent" ? "percent" : "count"
-                                append(item, "\(next).\(index)", key, unit, group: group)
+                                let bin = key == "starsOneToFive" || key == "byStars" ? "\(group).\(index)" : group
+                                append(item, "\(next).\(index)", key, unit, group: bin)
                             }
                         } else {
                             visit(value, path: next, group: next, store: store, money: money, display: display, depth: depth + 1)
@@ -367,7 +368,7 @@ struct AskEvidence {
         case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "sends", "true", "visitors", "sessions", "returned", "eligible",
              "value", "total", "orders", "ordersDelta", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
-             "reviewsLast7Days", "lowReviewsLast7Days": "count"
+             "reviewsLast7Days", "lowReviewsLast7Days", "ratingsOneOrTwoStars": "count"
         case let name where name.hasSuffix("Percent"): "percent"
         default: nil
         }

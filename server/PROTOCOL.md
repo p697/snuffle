@@ -324,11 +324,18 @@ tool call. It holds only the projects in scope (one, or all when the person asks
       { "metric": "new_users_7d", "label": "7 日新增", "value": 58, "previous": 94, "against": "previous 7 days" },
       { "metric": "surface:week:site", "label": "官网 7 日活跃", "surface": "site", "value": 310, "previous": 280, "against": "the window just before" }
     ],
-    "stores": [{ "store": "googlePlay", "rating": 4.6, "ratings": 120, "toAnswer": 2 }],
+    "stores": [{ "store": "googlePlay", "ratings": 120, "ratingsReadAt": "2026-12-02T07:30:00Z", "toAnswer": 2 }],
     "failing": [{ "source": "googlePlay", "signIn": true }]
   }]
 }
 ```
+
+A store's `ratings` includes ratings without text. App Store `rating` weights the published storefront averages.
+When all cached storefronts have matching splits, `starsOneToFive` lists counts in ascending star order and
+`ratingsOneOrTwoStars` sums its first two entries. `ratingsReadAt` and `ratingsStale` describe the total.
+`starsStatus` marks the split as cached, stale or unavailable. Google Play gives a global count and country
+averages, with no global split. `toAnswer` is the local reply queue. `reviewsLast7Days` and
+`lowReviewsLast7Days` count written reviews saved on this device.
 
 Project ids are the last 8 hex characters of the project's UUID, lowercase. A number's `label` is what the card
 calls it (the person may have renamed it); a surface's own number names its `surface`. `counting.platforms` are the
@@ -425,7 +432,7 @@ them elsewhere.
 | `subscription_health` | `project`, optional `days` (1–30 for movement) | `numbers` | Current RevenueCat status counts, auto-renew off as a percentage of active subscriptions when known, plus actual starts and churn in the optional UTC window. Settings can change. Null means unavailable. |
 | `stripe_revenue` | `project`, `from`, `to` (default last 28 UTC days) | `numbers`, `trend` | Daily revenue after refunds, gross payments, paid orders, refund counts and amounts, and proceeds when known, in the Stripe account currency. |
 | `stripe_subscriptions` | `project`, optional `status` | `numbers` | Count for the requested Stripe status, or active and trialing. Search can lag; counts cap at 10,000. |
-| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
+| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20) | `ratings`, `list` | Cached listing totals include ratings without text, even at `limit=0`. App Store: `starsOneToFive` and `ratingsOneOrTwoStars` for the combined cached storefronts when the split matches the total. Check lookup and page freshness separately. Google Play country shares are not counts. Filters other than store apply only to on-device written reviews (`held.matching`). Listed reviews include store, stars, date, version, territory, language, title, text (≤ 600 characters), reply status (null without a key) and `n`. Never the author. |
 | `app_store_release` | `project` | — | Latest authenticated iOS version, App Store Connect state and read time when available. The public storefront observation has a separate version, territory, release date, read time and freshness. A null state is unknown. |
 | `changes` | `project`, `from`, `to` (default the last 14 days), `search` (words, any of which a change has) | `events` | Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past 40 changes, of which 150 are listed), counts by kind and status (found, empty or partial). Partial reads list missing sources or coverage limits. Never an author. |
 | `issues` | `project`, `source` (github or linear), optional `repository`, `scope` (project, mine, mine_in_project or review_requested), `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `label`, `linearProject` (Linear only), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
