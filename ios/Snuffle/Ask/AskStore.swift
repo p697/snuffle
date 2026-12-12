@@ -93,6 +93,13 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     /// An answer prepared on the phone, such as a brief or the demo reply.
     var byRules: Bool?
 
+    /// Older ordinary attachments could have been captured before the turn got its grants.
+    /// Their source cannot be established after the fact, even if the workspace still looks alike.
+    var hasAttachmentOrigins: Bool {
+        guard let attachments else { return true }
+        return attachments.count <= AskAttachment.limit && attachments.allSatisfy(\.hasOrigin)
+    }
+
     var isRunning: Bool { status == .running }
     /// What names the turn in titles and banners: its words, or "图片" for photos sent without any.
     var heading: String { question.isEmpty ? String(localized: "图片") : question }
@@ -350,6 +357,7 @@ final class AskStore {
     var wantsTyping = false
     var photoWriteFailed = false
     var projectIssue: AskFailure?
+    @ObservationIgnored private var moneyAuthorization: (revision: UInt64, pro: Bool, demo: Bool, proof: AskAttachment.Authorization?)?
     /// A question asked before the person agreed to send questions out: asked once they do.
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
@@ -381,6 +389,7 @@ final class AskStore {
         }
         let destination: Data
         let request: Request
+        var topic: String?
     }
 
     /// The own-key setup (Pro).
@@ -539,11 +548,17 @@ final class AskStore {
             all.append(conversation)
         }
         if arguments.contains("-askAttachedFixture") {
-            let conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            var conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            if arguments.contains("-askFailedAttachment") {
+                // An old chart without source proof, refused by the server before the app was updated.
+                conversation.turns[0].status = .failed
+                conversation.turns[0].answer = nil
+                conversation.turns[0].failure = AskFailure(code: "invalid")
+            }
             all.append(conversation)
             openId = conversation.id
         }
-        if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        if arguments.contains("-askImageFixture") { all.append(imageFixture(demo: model.settings.demoMode)) }
         // As a question that rearranged a card and put a button under its answer leaves it, made the same way.
         if arguments.contains("-askAppFixture") {
             var turn = AskTurn(question: "Make the card cleaner")
@@ -593,7 +608,11 @@ final class AskStore {
         // As `attach(_:)` from another tab leaves it: no conversation open, a chart waiting in the input.
         if arguments.contains("-askAttachFixture") {
             openId = nil
-            attached = [Self.chartFixture(project: model.projects.first?.id ?? UUID())]
+            if let project = model.projects.first ?? DemoWorld.projects.first {
+                var item = Self.chartFixture(project: project.id)
+                item.authorization = .init(projects: [project])
+                attached = [item]
+            }
             attachedSuggestions = ["最近为什么在涨？", "这张图是怎么算的？", "去掉模拟器和测试账号"] // l10n-ignore
         }
         // Debug fixtures may replace a whole conversation after loading.
@@ -698,7 +717,7 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn if the question was accepted.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry, topic: String? = nil) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit,
               canAttach(attachments, in: conversationId) else { return nil }
@@ -709,6 +728,10 @@ final class AskStore {
         let existing = conversationId.flatMap { id in all.firstIndex { $0.id == id } }
         if let existing, all[existing].demo != demo { return nil }
         let target = existing.map { all[$0].projectId } ?? projectId
+        guard conversationId == nil || existing != nil, target == nil || attachments.allSatisfy({ $0.projectId == target }) else {
+            projectIssue = AskFailure(code: "invalid")
+            return nil
+        }
         if let failure = accessFailure(for: target) {
             projectIssue = failure
             showToken += 1
@@ -716,11 +739,12 @@ final class AskStore {
         }
         guard canSend(withPhoto: !photos.isEmpty) else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(destination: destination, request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry))
+            waiting = Waiting(destination: destination, request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry), topic: topic)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
+        turn.topic = topic
         turn.attachments = attachments.isEmpty ? nil : attachments
         if !photos.isEmpty {
             let directory = imagesDirectory(turn.id)
@@ -766,10 +790,9 @@ final class AskStore {
             show(found)
             return
         }
+        guard let selected = selectedAttachment(item, in: nil) else { return }
         Analytics.askAttached(item.kind, from: .metricSheet)
-        guard let turnId = ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [item], from: .attached) else { return }
-        update(turnId) { $0.topic = topic }
-        save()
+        ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [selected], from: .attached, topic: topic)
     }
 
     /// The same metric settings can now point at another source. Check the current bindings once
@@ -784,7 +807,7 @@ final class AskStore {
             guard conversation.demo == demo, let turn = conversation.turns.first,
                   turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
             return demo ? turn.byRules == true
-                : turn.askedAt > revocation && turn.access == access && turn.counting == counting
+                : turn.askedAt > revocation && turn.access == access && turn.counting == counting && turn.hasAttachmentOrigins
         }?.id
     }
 
@@ -828,16 +851,61 @@ final class AskStore {
         return pending
     }
 
-    /// The same project can point to a different account or source since an answer was read. Only check
-    /// on an explicit action, never while drawing the picker or scrolling the conversation.
-    func canReadAttachment(_ item: AskAttachment, in conversation: UUID? = nil) -> Bool {
-        if let origin = item.originTurn { return canReadTurn(origin, in: conversation) }
-        return item.kind != .answerChart
+    /// Stamp an ordinary snapshot at the first deliberate selection, before the picker closes or a
+    /// consent sheet appears. A previous selection must pass the same checks, never acquire new grants.
+    func selectedAttachment(_ item: AskAttachment, in conversation: UUID?) -> AskAttachment? {
+        if !item.hasOrigin, item.kind != .answerChart, let id = item.projectId,
+           let project = project(id), !model.isLocked(project) {
+            var selected = item
+            selected.authorization = .init(projects: [project])
+            return selected
+        }
+        return canAttach([item], in: conversation) ? item : nil
+    }
+
+    /// The only ordinary aggregate attachments are the two charts from the Revenue page. Use
+    /// Ask's readable projects as well as the page's own inclusion rules, including on a downgrade.
+    private func combinedRevenueAccess() -> AskAttachment.Authorization? {
+        let revision = model.workspaceRevision
+        let pro = model.pro.isPro
+        let demo = model.settings.demoMode
+        if let cached = moneyAuthorization, cached.revision == revision, cached.pro == pro, cached.demo == demo {
+            return cached.proof
+        }
+        let shown = projects(for: nil).filter { $0.includeInRefresh && $0.metrics.revenue != .none }
+        let proof = shown.count > 1 ? AskAttachment.Authorization(projects: shown) : nil
+        moneyAuthorization = (revision, pro, demo, proof)
+        return proof
+    }
+
+    /// At most four snapshots, one digest per distinct project and one combined receipt for the
+    /// Revenue page. Do this at selection and send boundaries, never while drawing the picker.
+    func canReadAttachments(_ items: [AskAttachment], in conversation: UUID?) -> Bool {
+        guard items.count <= AskAttachment.limit else { return false }
+        var checked: [UUID: AskAttachment.Authorization] = [:]
+        for item in items {
+            if let origin = item.originTurn {
+                guard let conversation, canReadTurn(origin, in: conversation) else { return false }
+                continue
+            }
+            guard item.kind != .answerChart, let required = item.authorization else { return false }
+            guard let id = item.projectId else {
+                guard item.kind == .screenChart, combinedRevenueAccess() == required else { return false }
+                continue
+            }
+            if checked[id] == nil {
+                guard let project = project(id), !model.isLocked(project) else { return false }
+                checked[id] = .init(projects: [project])
+            }
+            guard checked[id] == required else { return false }
+        }
+        return true
     }
 
     private func canAttach(_ items: [AskAttachment], in conversation: UUID?) -> Bool {
-        guard items.allSatisfy({ ($0.originTurn == nil || conversation != nil) && canReadAttachment($0, in: conversation) }) else {
+        guard canReadAttachments(items, in: conversation) else {
             projectIssue = AskFailure(code: "invalid")
+            if !isVisible { showToken += 1 }
             return false
         }
         return true
@@ -846,7 +914,7 @@ final class AskStore {
     /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
     /// `suggestions` to start with.
     func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
-        guard canAttach([item], in: nil) else { return }
+        guard let item = selectedAttachment(item, in: nil) else { return }
         goHome()
         attached = [item]
         attachedSuggestions = suggestions
@@ -857,7 +925,8 @@ final class AskStore {
     /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
     /// twice is once, and past `AskAttachment.limit` nothing more is added.
     func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
-        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit, canAttach([item], in: openId) else { return }
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit,
+              let item = selectedAttachment(item, in: openId) else { return }
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
@@ -1024,7 +1093,7 @@ final class AskStore {
                                       && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
-                $0.failure = AskFailure(code: "invalid")
+                $0.failure = .attachment
             }
             return
         }
@@ -1217,7 +1286,7 @@ final class AskStore {
         }
         do {
             if let scopeFailure { throw scopeFailure }
-            guard inputs.permits(turn.attachments ?? [], in: self, conversation: conversationId) else { throw AskFailure(code: "invalid") }
+            guard inputs.permits(turn.attachments ?? [], in: self, conversation: conversationId) else { throw AskFailure.attachment }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -1308,7 +1377,9 @@ final class AskStore {
             }
             if ["quota", "plan", "blocked"].contains(failure.code) { await refreshAccount(force: true) }
             if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
+                // Keep the local cause of an invalid attachment out of analytics.
+                let code = failure == .attachment ? "invalid" : failure.code
+                Analytics.askResolved(.failed(code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
                 if turn.fromTask != true { model.reviews.setback() }
             }
         }
@@ -1442,7 +1513,7 @@ final class AskStore {
         let earlier = conversation.turns[..<index].suffix(AskThread.maxHistory * 2)
         return earlier.reversed().lazy.prefix { turn in
             guard turn.status == .done else { return true }
-            guard turn.access == access, turn.destination == destination, turn.askedAt > revocation else { return false }
+            guard turn.access == access, turn.destination == destination, turn.askedAt > revocation, turn.hasAttachmentOrigins else { return false }
             if turn.counting == counting { return true }
             return turn.counting?.isEmpty != true && turn.steps.isEmpty && turn.references?.isEmpty != false
                 && turn.changes?.isEmpty != false && turn.memory?.contains(where: { $0.note.basis != nil }) != true
@@ -1927,15 +1998,22 @@ final class AskStore {
 
     // MARK: Feedback
 
-    /// Check on a tap, never during rendering. Adding a project need not block access to an earlier answer.
+    /// A tap or a cache miss may need an earlier grant after the person adds a project.
+    /// Skip the checkpoint's model items and outputs. The local question and exact stamp must still agree.
+    private nonisolated struct ThreadGrant: Codable, Sendable {
+        let question: String
+        let access: AskAccess
+    }
+
     func canReadTurn(_ turnId: UUID, in conversation: UUID? = nil) -> Bool {
         guard let (c, t) = locate(turnId, in: conversation), all[c].demo == model.settings.demoMode else { return false }
         if all[c].demo { return true }
-        guard let stamp = all[c].turns[t].access else { return false }
+        guard all[c].turns[t].hasAttachmentOrigins, let stamp = all[c].turns[t].access else { return false }
         let current = AskAccess(projects: projects(for: all[c].projectId))
         if current.stamp == stamp { return true }
-        guard let required = thread(turnId).load()?.access else { return false }
-        return current.includes(required)
+        guard let grant = checkpoint(turnId, as: ThreadGrant.self).load(),
+              grant.question == all[c].turns[t].question, grant.access.stamp == stamp else { return false }
+        return current.includes(grant.access)
     }
 
     func canReport(_ turnId: UUID) -> Bool {
@@ -1958,6 +2036,7 @@ final class AskStore {
     /// the model and the answer, with their note. False when it did not go out.
     func report(_ turnId: UUID, note: String) async -> Bool {
         guard consented, !model.settings.demoMode, let (c, t) = locate(turnId), !all[c].demo,
+              all[c].turns[t].hasAttachmentOrigins,
               let thread = thread(turnId).load(), let required = thread.access,
               all[c].turns[t].access == required.stamp,
               AskAccess(projects: projects(for: all[c].projectId)).includes(required) else { return false }
@@ -2048,6 +2127,10 @@ final class AskStore {
     /// Where a turn's thread is kept: the model's conversation, the context and every step's output. It stays on
     /// the phone, for going on after an interruption and for feedback, and goes with its conversation.
     private func thread(_ turnId: UUID) -> FileStore<AskThread> {
+        checkpoint(turnId, as: AskThread.self)
+    }
+
+    private func checkpoint<T: Codable & Sendable>(_ turnId: UUID, as _: T.Type) -> FileStore<T> {
         FileStore(directory: directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
@@ -2118,7 +2201,6 @@ final class AskStore {
         return conversation
     }
 
-    /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
     /// An answer long enough to scroll, with questions to go on with at its foot.
     private static func followUpFixture(demo: Bool) -> AskConversation {
         var turn = AskTurn(question: "用户主要来自哪里？") // l10n-ignore
@@ -2309,12 +2391,25 @@ final class AskStore {
         }
     }
 
-    private static func imageFixture(demo: Bool) -> AskConversation {
-        let urls = ["https://snuffle.ai/media/og/en.jpg", "https://snuffle.ai/media/en/overview.webp", "https://snuffle.ai/media/missing.png"]
+    /// Offline UI fixture: one wide image, one tall image and one unavailable image.
+    private func imageFixture(demo: Bool) -> AskConversation {
+        let urls = ["https://example.invalid/wide", "https://example.invalid/tall", "https://example.invalid/missing"]
         let images = urls.map { AskImage(source: .github, connectionId: nil, url: URL(string: $0)!).id }
         var turn = AskTurn(question: "圣诞装扮长什么样？") // l10n-ignore
         turn.status = .done
         turn.answer = AskAnswer(answer: "评论里有三张图，第一张是分享卡，第二张是总览。", images: images) // l10n-ignore
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sizes = [CGSize(width: 640, height: 360), CGSize(width: 360, height: 640)]
+        for (id, size) in zip(images, sizes) {
+            let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+                UIColor.systemYellow.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let mark = UIImage(systemName: "chart.bar.fill")?.withTintColor(.black, renderingMode: .alwaysOriginal)
+                mark?.draw(in: CGRect(x: size.width / 2 - 88, y: size.height / 2 - 80, width: 176, height: 160))
+            }
+            keepImage(data, at: imageFile(id, of: turn.id))
+        }
         return AskConversation(demo: demo, turns: [turn])
     }
     #endif
@@ -2327,21 +2422,54 @@ final class AskStore {
         directory.appending(path: "images").appending(path: turnId.uuidString)
     }
 
-    /// A picture an answer shows (`AskImage.id`): kept on the phone with its turn, fetched the first time with the
-    /// person's own sign-in. Nil when it cannot be read (gone, signed out, or a GitHub link that has run out).
-    func image(_ id: String, of turnId: UUID) async -> Data? {
+    private func imageFile(_ id: String, of turnId: UUID) -> URL {
         let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-        let file = imagesDirectory(turnId).appending(path: name)
+        return imagesDirectory(turnId).appending(path: name)
+    }
+
+    private func keepImage(_ data: Data, at file: URL) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// A stream can show an image before its final answer lands. Require the completed read that
+    /// supplied that image, its current project grant and the same question on both sides of the fetch.
+    private func imageOwner(_ image: AskImage, id: String, turnId: UUID) -> UUID? {
+        guard consented, !model.settings.demoMode, image.source == .github || image.source == .linear,
+              let connection = image.connectionId, let (c, t) = locate(turnId), !all[c].demo else { return nil }
+        let turn = all[c].turns[t]
+        guard turn.askedAt > revokedAt,
+              turn.isRunning || turn.answer?.images.prefix(AskFigure.Kind.image.limit).contains(id) == true,
+              let step = turn.steps.first(where: {
+                  $0.done && $0.failure == nil && $0.source == image.source && $0.items?.kind == .image
+                      && $0.items?.ids.contains(id) == true
+              }),
+              let projectId = step.projectId, all[c].projectId == nil || all[c].projectId == projectId,
+              let project = project(projectId), !model.isLocked(project),
+              project.links(image.source).contains(where: { $0.connectionId == connection }),
+              model.workspace.connections.contains(where: { $0.id == connection && $0.connector == image.source }),
+              canReadTurn(turnId, in: all[c].id) else { return nil }
+        return turn.questionId
+    }
+
+    /// Reading an existing local picture needs no connection. Only a miss can start a new request.
+    func image(_ id: String, of turnId: UUID) async -> Data? {
+        await image(id, of: turnId, fetch: model.askImage)
+    }
+
+    func image(_ id: String, of turnId: UUID, fetch: @escaping @MainActor (AskImage) async throws -> Data) async -> Data? {
+        let file = imageFile(id, of: turnId)
         if let running = imageLoads[file] { return await running.value }
         let demo = model.settings.demoMode
-        let model = model
         let load = Task { () -> Data? in
             let kept = await Task.detached { try? Data(contentsOf: file) }.value
+            guard !Task.isCancelled else { return nil }
             if let kept { return kept }
-            guard !demo, !model.settings.demoMode, !Task.isCancelled, let image = AskImage(id: id),
-                  let data = try? await model.askImage(image), !Task.isCancelled else { return nil }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            guard !demo, let image = AskImage(id: id),
+                  let question = imageOwner(image, id: id, turnId: turnId),
+                  let data = try? await fetch(image), !Task.isCancelled,
+                  imageOwner(image, id: id, turnId: turnId) == question else { return nil }
+            keepImage(data, at: file)
             return data
         }
         imageLoads[file] = load

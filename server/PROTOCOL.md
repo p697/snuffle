@@ -408,6 +408,10 @@ An explicit follow-up can include `selected` on a chart. It holds a calendar `da
 row's verified `series` as names and values. Two independent charts each keep their query and the same selected
 date. The question takes precedence over this temporary selection. Removing it leaves the original snapshot.
 Earlier attachment mentions retain the choice without the series values. Local turn identifiers stay on the phone.
+The phone also binds ordinary attachments to the project grants and counting at selection time. A combined
+revenue snapshot covers every project it showed. It checks the binding again before sending, after consent
+and on retry. Missing or mismatched proof prevents retransmission, including of older unverified attachments.
+Neither local picker ids nor these fingerprints are part of the request or feedback.
 
 A long `shown` is cut first, so the ids and the query always go. `</` inside is written `<\/`, so nothing in a name
 closes the block. A card whose number comes from an attachment has source `context` and is checked against the

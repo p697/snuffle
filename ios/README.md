@@ -206,8 +206,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
   The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
-  The rest of the page (`RevenueDetail`) is read only while the tab is in front, again when the totals change and
-  hourly for subscriptions: each day's money split by country, plan, kind of sale and store, its orders, and
+  The 收入 tab requests details (`RevenueDetail`) for its eligible projects. The Snuffle chart picker in 问问
+  requests only the selected project. Both share one serial queue and reuse fresh data. Reads follow changes
+  to totals, day boundaries and the connected source, with an hourly refresh for subscriptions. The details
+  include each day's money split by country, plan, kind of sale and store, its orders, and
   RevenueCat's subscriptions (MRR, set to renew or not, new and churned). RevenueCat gives a secret key no list of
   transactions, so `OrderMatching` works out a day's orders from its splits and keeps them only when exactly one set
   fits; otherwise the day stays one row. PostHog's orders are its payment events, 20 a day at most.
@@ -260,7 +262,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   stays there when the answer is done: up to four charts (`AskChartView`: days as bars, a split ranked against the
   window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab
   draws it), drawn straight from what the phone read, so no number in a chart passes through the model (`AskVisual`,
-  `server/PROTOCOL.md` "Answer"), plus reviews and pictures. Running and finished answers share one
+  `server/PROTOCOL.md` "Answer"), plus reviews and pictures. Pictures already on the phone remain available
+  with their answers. On a cache miss, the original GitHub or Linear read, question, consent and project
+  access are checked before fetching and again before saving. Running and finished answers share one
   `AskAnswerView`. One verified chart can use `AskExplorationView` for one or two daily series, signed
   changes between periods, categories or ordered funnel steps. A related question may open a second
   local view. The phone reads up to 14 dates, 8 categories or 6 stages per view from the original results.
@@ -284,7 +288,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
   dashboards do. Choosing a day stays local until the person attaches the chart. The input lets them
   remove the selection independently, preserving the original charts. Tapping the same chart after choosing a
-  new day updates its selection. Leaving a conversation clears these draft attachments. A change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
+  new day updates its selection. Leaving a conversation clears these draft attachments.
+  Ordinary attachments retain a local digest of their original project grants and counting. A combined revenue chart
+  covers the projects it showed. Adding the same metric or dashboard chart for another project keeps both.
+  On send, consent dismissal and retry the app rechecks these grants and asks for a new selection on mismatch.
+  An older attachment without source proof remains readable on this phone. A change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
   conversation is one of a few surfaces (`Design/AskSurfaces.swift`): a card, the same card raised while it waits on
   the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt

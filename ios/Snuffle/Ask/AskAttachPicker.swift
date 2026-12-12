@@ -79,12 +79,23 @@ struct AskAttachPicker: View {
     private var picking: AskPicking {
         let selection = selection
         let feedback = model.feedback
+        let store = ask
+        let chat = conversation?.id
+        let close = dismiss
         return AskPicking(
             order: { id in selection.order(of: id) },
             toggle: { item in
-                if selection.toggle(item) {
-                    feedback.select()
+                // Removal stays available after a grant is lost, including while this sheet is open.
+                if selection.order(of: item.id) != nil {
+                    selection.toggle(item)
+                } else if let selected = store.selectedAttachment(item, in: chat) {
+                    guard selection.toggle(selected) else { return }
+                } else {
+                    // Reveal the reason on the composer instead of silently ignoring a stale tile.
+                    close()
+                    return
                 }
+                feedback.select()
             }
         )
     }
@@ -279,6 +290,8 @@ private struct AskAttachTray: View {
             if showsTray {
                 HStack(spacing: 6) {
                     ForEach(selection.picked) { item in
+                        let project = item.projectLabel(among: selection.picked, in: ask)
+                        let spoken = project.map { $0 + " · " + item.title } ?? item.title
                         Button {
                             if selection.toggle(item) { model.feedback.select() }
                         } label: {
@@ -295,7 +308,7 @@ private struct AskAttachTray: View {
                         }
                         .buttonStyle(TactilePressStyle(scale: 0.92))
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
-                        .accessibilityLabel(Text("移除 \(item.title)"))
+                        .accessibilityLabel(Text("移除 \(spoken)"))
                     }
                     if !selection.picked.isEmpty {
                         Text(verbatim: "\(Format.number(selection.picked.count)) / \(Format.number(AskAttachment.limit))")
@@ -664,9 +677,9 @@ private struct AskPickPages: View {
             ForEach(items) { item in AskPickItem(item: item, picking: picking) }
         }
         .padding(.top, 6)
-        .task {
+        .task(id: RevenueDetailSource(project)) {
             // 收入's days are read while that tab is in front; read them here too when they are missing or stale.
-            if project.metrics.revenue != .none || project.revenueCat != nil || project.stripe != nil { await model.readRevenueDetails() }
+            await model.readRevenueDetails(for: project.id)
         }
     }
 }

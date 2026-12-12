@@ -1,8 +1,8 @@
 import Foundation
 
 /// What the 收入 tab shows of a project beyond the totals a refresh reads: each of the last `span` days with its
-/// orders and how its money splits, and for a RevenueCat project its subscriptions now. Read only while the tab is in
-/// front (`DataProvider.revenueDetail`).
+/// orders and how its money splits, plus current subscriptions. The 收入 tab and the Snuffle chart picker in
+/// 问问 share this read (`DataProvider.revenueDetail`).
 public struct RevenueDetail: Hashable, Sendable {
     /// Days covered, counting today.
     public static let span = 30

@@ -48,6 +48,14 @@ extension AskAttachment {
     /// silently remain on the latest day after they pick a different one.
     var selectionLabel: String? { selectionText(separator: " · ") }
 
+    /// Only distinguish equal titles from different projects. Reuse the workspace's cached labels,
+    /// including the disambiguation for projects that share a name. A draft contains at most four items.
+    @MainActor
+    func projectLabel(among items: [Self], in ask: AskStore) -> String? {
+        guard let projectId, items.contains(where: { $0.title == title && $0.projectId != projectId }) else { return nil }
+        return ask.memory.scopes.label(for: projectId)
+    }
+
     fileprivate func selectionText(separator: String) -> String? {
         guard let selection else { return nil }
         if let day = selection["retentionDay"]?.int { return AxisText.period(day, "Day") }
@@ -94,6 +102,13 @@ struct AskAttachmentChips: View {
         }
     }
 
+    /// A direct comparison already names both projects. Spend the space of the two icons on
+    /// keeping both values visible, and let unusually large numbers scroll at their natural size.
+    private var comparing: Bool {
+        attachments.count == 2 && attachments.allSatisfy { $0.kind == .cardNumber }
+            && attachments[0].title == attachments[1].title && attachments[0].projectId != attachments[1].projectId
+    }
+
     private func filter(_ item: AskAttachment, label: String) -> some View {
         Button { ask.clearSelection(for: item.id) } label: {
             HStack(spacing: 6) {
@@ -116,6 +131,7 @@ struct AskAttachmentChips: View {
     }
 
     var body: some View {
+        let pair = comparing
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(selections) { item in
@@ -123,18 +139,33 @@ struct AskAttachmentChips: View {
                 }
                 ForEach(attachments) { item in
                     let thumb = item.thumb(in: model)
-                    HStack(spacing: 7) {
-                        if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
-                            ProjectBadge(project: project, size: 16)
-                        } else {
-                            AskThumbMark(attachment: item, thumb: thumb)
+                    let projectLabel = item.projectLabel(among: attachments, in: ask)
+                    let spoken = projectLabel.map { $0 + " · " + item.title } ?? item.title
+                    HStack(spacing: pair ? 4 : 7) {
+                        if !pair {
+                            if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
+                                ProjectBadge(project: project, size: 16)
+                            } else {
+                                AskThumbMark(attachment: item, thumb: thumb)
+                            }
                         }
-                        Text(verbatim: item.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let projectLabel {
+                                Text(verbatim: projectLabel)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Palette.ink2)
+                                    .truncationMode(.middle)
+                                    .accessibilityIdentifier("askAttachmentProject-\(item.id)")
+                            }
+                            Text(verbatim: item.title)
+                                .font(.system(size: pair ? 12 : 13, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(pair ? 0.85 : 1)
+                        .frame(maxWidth: pair ? 80 : nil, alignment: .leading)
                         if let value = thumb?.value {
-                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1)
+                            Text(verbatim: value).font(Typeface.number(pair ? 18 : 20)).foregroundStyle(Palette.ink).lineLimit(1)
                                 .minimumScaleFactor(0.75).layoutPriority(1).accessibilityIdentifier("askAttachmentValue")
                         }
                         Button { remove(item.id) } label: {
@@ -143,9 +174,9 @@ struct AskAttachmentChips: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text("移除"))
+                        .accessibilityLabel(projectLabel == nil ? Text("移除") : Text("移除 \(spoken)"))
                     }
-                    .frame(maxWidth: 230, alignment: .leading)
+                    .frame(maxWidth: pair ? nil : 230, alignment: .leading)
                     .padding(.leading, 9)
                     .frame(minHeight: 40)
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: Corner.inset, style: .continuous))
