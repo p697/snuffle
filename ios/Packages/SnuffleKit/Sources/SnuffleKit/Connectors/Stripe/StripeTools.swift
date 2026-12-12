@@ -34,18 +34,12 @@ struct StripeRevenueTool: SourceTool {
     func demo(_ arguments: AskRange, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
         guard project.stripe != nil else { return AskRun.notAvailable(.stripe, "Connect Stripe to this project.") }
         let span = try AskSpan.resolve(arguments, defaultDays: 28, now: world.now, zone: .gmt)
-        let today = AskDay(world.now, in: .gmt)
-        let detail = world.world.revenueDetail(for: project)
-        let days = span.dayList(in: .gmt).reversed().compactMap { day in
-            detail?.days[safe: day.days(through: today) - 1]
-        }
+        // A complete month through yesterday can start before the revenue tab's cached dates.
+        let days = span.dayList(in: .gmt).reversed().map { world.salesDay($0, project: project, zone: .gmt) }
         return output(days, span: span, project: project)
     }
 
     private func output(_ days: [RevenueDetail.Day], span: AskSpan, project: Project) -> AskOutcome {
-        guard days.count == span.days else {
-            return AskRun.notAvailable(.stripe, "The Stripe history does not cover the entire requested period.")
-        }
         func money(_ value: Double) -> AskJSON { .number(value, digits: Format.moneyDigits(project.revenueCurrency)) }
         let rows = Array(zip(span.dayList(in: .gmt), days.reversed()))
         // Stripe rows contain daily aggregates only. Keep proceeds unknown if any day's fees are missing.

@@ -112,8 +112,9 @@ struct AskSalesTests {
         #expect(status["definition"]?.string?.contains("churn") == true)
         let today = AskDay(AskToolsTests.world.simulatedNow, in: .gmt)
         let first = today.adding(days: -RevenueDetail.span, in: .gmt)
-        let tooLong = await AskToolsTests.demo("stripe_revenue", #"{"from":"\#(first)"}"#, project: shop)
-        #expect(JSONValue.parse(tooLong.output)?["error"] == "not_available")
+        let end = today.adding(days: -1, in: .gmt)
+        let month = await AskToolsTests.demo("stripe_revenue", #"{"from":"\#(first)","to":"\#(end)"}"#, project: shop)
+        #expect(JSONValue.parse(month.output)?["days"] == 30)
     }
 
     @Test func saysWhenThereIsNoRevenue() throws {
