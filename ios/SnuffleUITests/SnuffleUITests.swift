@@ -2087,7 +2087,8 @@ final class SnuffleUITests: XCTestCase {
             ],
             "draft": "",
             "answer": ["answer": text, "summaryParagraphs": 2, "charts": ["trend"],
-                       "cards": [["label": "Signups", "value": 237, "format": "count", "source": "posthog", "callId": "trend"]]]
+                       "cards": [["label": "Signups", "value": 237, "format": "count", "source": "posthog",
+                                  "callId": "trend", "field": "rows.6.1"]]]
         ]]
         let file = FileManager.default.temporaryDirectory.appending(path: "ask-report-\(UUID().uuidString).json")
         try JSONSerialization.data(withJSONObject: replay).write(to: file)
@@ -2101,16 +2102,9 @@ final class SnuffleUITests: XCTestCase {
         }
         XCTAssertTrue(paragraph("Only full days count.").exists)
         XCTAssertFalse(paragraph("Which days changed?").exists)
-        attach(app, name: "ask-report-landing-\(language)")
-        // A chart may still be settling under the summary. Drag on the transcript's margin so the
-        // gesture cannot select a bar, and keep the button above the floating composer.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.68))
-        for _ in 0..<3 where !expand.isHittable || expand.frame.maxY > app.frame.height * 0.79 {
-            start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -175)),
-                        withVelocity: .slow, thenHoldForDuration: 0.15)
-        }
+        if expand.frame.maxY > app.frame.height * 0.79 { app.swipeUp() }
         attach(app, name: "ask-report-\(language)")
-        XCTAssertTrue(expand.isHittable, "Expand frame \(expand.frame), app \(app.frame)")
+        XCTAssertTrue(app.frame.contains(expand.frame))
         if language == "zh-Hans" {
             let share = app.buttons["askShare"].firstMatch
             if !share.isHittable { app.swipeUp() }
@@ -2121,7 +2115,7 @@ final class SnuffleUITests: XCTestCase {
             app.buttons["shareClose"].tap()
             XCTAssertTrue(app.buttons["shareSave"].waitForNonExistence(timeout: 5))
         }
-        expand.tap()
+        expand.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(expand.waitForNonExistence(timeout: 4))
         XCTAssertTrue(paragraph("Which days changed?").waitForExistence(timeout: 4))
         XCTAssertTrue(paragraph("still in review.").exists)

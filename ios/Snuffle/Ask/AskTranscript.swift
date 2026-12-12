@@ -1446,6 +1446,7 @@ private struct AskAnswerView: View {
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
             .background(Palette.track, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(TactilePressStyle())
         .accessibilityIdentifier("askExpandReport")
