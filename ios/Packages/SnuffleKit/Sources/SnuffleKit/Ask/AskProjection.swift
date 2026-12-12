@@ -44,10 +44,10 @@ enum AskProjection {
     static func resolve(_ plans: [JSONValue], charts: [String: String], visible: [String],
                         in thread: AskThread) -> AskExploration? {
         guard !visible.isEmpty, plans.count <= 2 else { return nil }
+        let requested = plans.first?["ref"]?.text.flatMap { charts[$0] }
         let main: String
-        if let first = plans.first {
-            guard let ref = first["ref"]?.text, let id = charts[ref], visible.contains(id) else { return nil }
-            main = id
+        if let requested, visible.contains(requested) {
+            main = requested
         } else {
             guard visible.count == 1 else { return nil }
             main = visible[0]
@@ -69,8 +69,14 @@ enum AskProjection {
         }
         guard let (tool, result) = data(main) else { return nil }
         let first: JSONValue
-        if let plan = plans.first {
+        // A grouped read already names the two selected cohorts. In particular, a
+        // model's [1, 2] would pair the independent total with just the first cohort.
+        if tool == "metric_daily", let pair = selectedPair(result, question: thread.question) {
+            first = ["view": "days", "columns": .array(pair.map { .number(Double($0)) }), "labels": []]
+        } else if requested == main, let plan = plans.first {
             first = plan
+        } else if !plans.isEmpty {
+            return nil
         } else if tool == "revenue_breakdown", result["chartGroup"] != nil, result["partialDay"] == nil {
             first = ["view": "change", "columns": [], "labels": []]
         } else if tool == "funnel" {
@@ -85,7 +91,7 @@ enum AskProjection {
         guard let primary = panel(first, tool: tool, body: result) else { return nil }
 
         func more() -> AskExploration.Detail? {
-            guard plans.count == 2, let second = plans.last, let name = second["ref"]?.text,
+            guard plans.count == 2, requested == main, let second = plans.last, let name = second["ref"]?.text,
                   let id = charts[name], let question = copy(second["question"], limit: 80),
                   let answer = copy(second["text"], limit: 260) else { return nil }
             guard id == main || !visible.contains(id),
@@ -99,6 +105,31 @@ enum AskProjection {
             return .init(question: question, answer: answer, panel: extra, callId: id)
         }
         return AskExploration(callId: main, panel: primary, detail: more())
+    }
+
+    /// The tool's explicit groups take priority. For a broad platform breakdown,
+    /// align two platform names in the question with the real headers. Do not infer
+    /// filters from substrings, translate names or invent an "other" series.
+    private static func selectedPair(_ body: JSONValue, question: String) -> [Int]? {
+        if body["groups"]?.items?.count == 2, pairedGroups(body) { return [2, 3] }
+        guard body["breakdown"] == "platform", let cells = body["columns"]?.items,
+              (4...11).contains(cells.count), cells[0] == "day", cells[1] == "total" else { return nil }
+        func word(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber || c == "_") }
+        func mention(_ text: String?) -> String.Index? {
+            guard let text, (3...56).contains(text.count),
+                  let match = question.range(of: text, options: .caseInsensitive),
+                  question[..<match.lowerBound].last.map(word) != true,
+                  question[match.upperBound...].first.map(word) != true else { return nil }
+            return match.lowerBound
+        }
+        var matches: [(Int, String.Index)] = []
+        for index in cells.indices.dropFirst(2) {
+            guard let key = cells[index].text, key != AskQueries.other, key != AskQueries.missing,
+                  let position = mention(body["labels"]?[key]?.text) ?? mention(key) else { continue }
+            matches.append((index, position))
+        }
+        guard matches.count == 2, matches[0].1 != matches[1].1 else { return nil }
+        return matches.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     /// A PostHog TrendsQuery can already hold both series. Preserve the original chart
