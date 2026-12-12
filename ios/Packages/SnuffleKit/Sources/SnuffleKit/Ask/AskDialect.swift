@@ -88,6 +88,13 @@ public enum AskDialect {
     /// An earlier answer as the conversation keeps it.
     static func answered(_ answer: String) -> JSONValue { ["role": "assistant", "content": .string(answer)] }
 
+    /// A completed turn without a memory proposal. Keep the API's completion marker so a crash
+    /// between saving the checkpoint and the conversation cannot cause an automatic replay.
+    static func visibleAnswer(_ answer: String, for api: AskAPI) -> JSONValue {
+        guard api == .responses else { return answered(answer) }
+        return ["type": "message", "role": "assistant", "content": [["type": "output_text", "text": .string(answer)]]]
+    }
+
     /// Whether `item`, the last of a question's conversation, is its answer: Anthropic's assistant turn (the answer
     /// tool's call, or text from a call that could not call it), OpenAI's message.
     static func answers(_ api: AskAPI, _ item: JSONValue?) -> Bool {

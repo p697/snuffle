@@ -58,6 +58,9 @@ public struct AskThread: Codable, Sendable {
     public var memory: String?
     /// Local proof that earlier turns and their tools are still readable. Never sent to a model or the relay.
     public var access: AskAccess?
+    /// Separate from source permissions. A change of counting invalidates old reads without making
+    /// the old answer inaccessible to its author.
+    public var counting: Data?
     /// The phone's start time of this attempt. A retry of the same turn must not reuse a file from before it.
     public var attemptedAt: Date?
 
@@ -103,7 +106,7 @@ public struct AskThread: Codable, Sendable {
     public init(
         api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
         attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], previous: AskThread? = nil, tools: [ToolSpec],
-        locale: String?, timeZone: String?, access: AskAccess? = nil
+        locale: String?, timeZone: String?, access: AskAccess? = nil, counting: Data? = nil
     ) {
         self.api = api
         self.model = model
@@ -112,6 +115,7 @@ public struct AskThread: Codable, Sendable {
         self.memory = memory
         let access = access ?? AskAccess.inferred(from: context)
         self.access = access
+        self.counting = counting
         self.attached = attached
         self.attachedReviews = attachedReviews?.isEmpty == false ? attachedReviews : nil
         self.tools = tools.map(\.name)
@@ -121,7 +125,8 @@ public struct AskThread: Codable, Sendable {
         // opening (including older injected notes), result and thinking block, but keeps the visible exchange.
         let history = previous.map { $0.access == access ? history : [] } ?? history
         let kept = previous.flatMap {
-            $0.access == access && $0.memory == memory ? Self.continuing($0, history: history, api: api, model: model) : nil
+            $0.access == access && $0.memory == memory && $0.counting == counting
+                ? Self.continuing($0, history: history, api: api, model: model) : nil
         }
         self.history = kept?.history ?? Array(history.suffix(Self.keptHistory))
         // What the kept conversation already says is not said again; after a cut it may no longer be there.
@@ -250,7 +255,7 @@ public struct AskThread: Codable, Sendable {
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone, access: access)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone, access: access, counting: counting)
         thread.calls = calls
         thread.attemptedAt = attemptedAt
         return thread
@@ -367,9 +372,18 @@ public struct AskEngine {
             let reply = try reader.reply()
             try Task.checkCancellation()
             thread.calls += 1
-            thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 let raw = AskAnswer.read(reply.message, pages: thread.pages)
+                // A note's supporting quote is transient. Save only the visible answer for these
+                // turns so no later request or on-device checkpoint carries the model's proposal.
+                let items: [JSONValue]
+                if let raw, raw.memoryRejected || !raw.remember.isEmpty || !raw.forget.isEmpty {
+                    items = [AskDialect.visibleAnswer(raw.answer, for: api)]
+                    thread.bound = nil
+                } else {
+                    items = reply.items
+                }
+                thread.items += items
                 var answer = raw?.verified(in: thread)
                 if let raw, answer?.hasContent == false,
                    raw.reviews.count == 1, let draft = thread.draftFromHistory(raw.reviews[0]) {
@@ -379,12 +393,13 @@ public struct AskEngine {
                 // alone must never resolve successfully to an empty bubble.
                 if thread.retold == nil, thread.calls < Self.maxCalls, Self.unshown(answer, aside: reply.aside) {
                     thread.retold = true
-                    thread.items += AskDialect.retelling(api, reply.items, note: Self.retell)
+                    thread.items += AskDialect.retelling(api, items, note: Self.retell)
                     continue
                 }
                 guard let answer, !Self.unshown(answer, aside: "") else { throw AskModelError("no answer") }
                 return answer
             }
+            thread.items += reply.items
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
             let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
             let shown = reply.calls.enumerated().compactMap { index, call -> AskToolCall? in
