@@ -399,6 +399,8 @@ final class AskStore {
             let title = String(localized: "新增")
             var card = AskCard(label: title, value: 1_248, source: "posthog", callId: "inline")
             card.field = "total.current"
+            let period = #"{"from":"2026-03-04","to":"2026-03-06"}"#
+            card.period = try? JSONDecoder().decode(AskCard.Period.self, from: Data(period.utf8))
             let answer = AskAnswer(answer: "\(card.text(card.value))[1] · \(title)", cards: [card])
             var turn = AskTurn(question: title, status: .done, answer: answer)
             turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true, readAt: .now)]

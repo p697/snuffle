@@ -3193,7 +3193,7 @@ final class SnuffleUITests: XCTestCase {
         case ("days", "ar"), ("fortnight", "ar"):
             question = "من أين أتى المستخدمون الجدد في 6 مارس؟"
             answer = "كان عدد المستخدمين الجدد على iOS أكبر من عددهم على Android في كل يوم مكتمل."
-        case ("days", _):
+        case ("days", _), ("history", _):
             question = "3 月 6 日的新增用户从哪来？"
             answer = "前六个完整日里，iOS 的新增都高于 Android。"
         case ("scroll", _):
@@ -3263,10 +3263,38 @@ final class SnuffleUITests: XCTestCase {
         let app = panel("scroll")
         let column = app.buttons["askDayColumn-3"].firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 7))
+        XCTAssertTrue(column.isHittable)
         let y = column.frame.midY
         let start = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.09, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -145)))
-        XCTAssertTrue(!column.exists || column.frame.midY < y - 60, "a vertical gesture inside the chart scrolls the transcript")
+        // A saved answer opens at its end. Scroll back toward the preceding paragraphs.
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
+        XCTAssertTrue(!column.exists || column.frame.midY > y + 60, "a vertical gesture inside the chart scrolls the transcript")
+    }
+
+    func testAskExplorationPickerKeepsSelectionsAcrossPages() {
+        let app = panel("history")
+        let add = app.buttons["askAddAttachment"]
+        XCTAssertTrue(add.waitForExistence(timeout: 7))
+        add.tap()
+        app.buttons["askAttach"].tap()
+        let earlier = app.buttons["askEarlierCharts"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 7))
+        let charts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-step-'"))
+        let first = charts.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 4))
+        let id = first.identifier
+        first.tap()
+        earlier.tap()
+        let newer = app.buttons["askNewerCharts"]
+        XCTAssertTrue(newer.waitForExistence(timeout: 4))
+        XCTAssertNotEqual(charts.firstMatch.identifier, id)
+        charts.firstMatch.tap()
+        newer.tap()
+        XCTAssertTrue(app.buttons[id].isSelected)
+        attach(app, name: "ask-picker-history")
+        app.buttons["askAttachDone"].tap()
+        let chips = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-'"))
+        XCTAssertTrue(chips.element(boundBy: 1).waitForExistence(timeout: 4))
     }
 
     func testAskExplorationPairAttachment() {
@@ -3329,6 +3357,7 @@ final class SnuffleUITests: XCTestCase {
         answer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).tap()
         XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["PostHog"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '新增' AND label CONTAINS '3月4日' AND label CONTAINS '3月6日'")).firstMatch.exists)
         attach(app, name: "ask-inline-evidence")
     }
 

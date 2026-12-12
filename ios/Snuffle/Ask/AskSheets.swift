@@ -70,7 +70,9 @@ struct AskCardSheet: View {
     private func evidence(_ step: AskStep?, value: Double?, period: AskCard.Period?) -> some View {
         let title = step.map { read in
             if value != nil { return period?.label ?? read.title }
-            return [read.title, read.detail].compactMap { $0 }.joined(separator: " · ")
+            let base = [read.title, read.detail].compactMap { $0 }.joined(separator: " · ")
+            guard let dates = period?.label, !dates.isEmpty, !base.contains(dates) else { return base }
+            return [base, dates].joined(separator: " · ")
         }
         return AskSourceDisclosure(
             source: [card.sourceTitle, value.map(card.text)].compactMap { $0 }.joined(separator: " · "),

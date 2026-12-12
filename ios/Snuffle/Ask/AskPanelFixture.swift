@@ -48,7 +48,7 @@ enum AskPanelFixture {
             question: UserDefaults.standard.string(forKey: "askPanelQuestion") ?? String(localized: "更多"),
             answer: [String(localized: "全部"), Format.number(665)].joined(separator: " · "), panel: split, callId: "sources") : nil
         let text = UserDefaults.standard.string(forKey: "askPanelAnswer") ?? title
-        let body = style == "scroll" ? "[[chart1]]\n" + text : text + "\n[[chart1]]"
+        let body = text + "\n[[chart1]]"
         var answer = AskAnswer(answer: body, charts: ["a"])
         answer.exploration = AskExploration(callId: "a", panel: panel, detail: detail,
                                             companionCallId: panel.style == .days ? "b" : nil)
@@ -66,6 +66,15 @@ enum AskPanelFixture {
             turn.steps.append(read("sources", String(localized: "搜索"), split))
         }
         turn.seconds = 1.4
+        if style == "history" {
+            var earlier = turn
+            earlier.id = UUID()
+            earlier.questionId = UUID()
+            let between = (1..<AskThread.maxHistory).map { _ in
+                AskTurn(question: title, status: .done, answer: .init(answer: title))
+            }
+            return AskConversation(projectId: project, demo: demo, turns: [earlier] + between + [turn])
+        }
         return AskConversation(projectId: project, demo: demo, turns: [turn])
     }
 }

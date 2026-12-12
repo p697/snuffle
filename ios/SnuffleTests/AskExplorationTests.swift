@@ -43,6 +43,29 @@ final class AskExplorationTests: XCTestCase {
         XCTAssertTrue(turn.chartAttachments(view).isEmpty)
     }
 
+    func testPagingThroughOldAnswersKeepsPairedChartsAndTheirOriginalIdentity() throws {
+        let turn = try XCTUnwrap(AskPanelFixture.conversation("days", demo: true, project: UUID()).turns.first)
+        let turns = (0..<(2 * AskThread.maxHistory + 2)).map { _ in
+            var copy = turn
+            copy.id = UUID()
+            return copy
+        }
+        let recent = AskChartPage(turns)
+        XCTAssertTrue(recent.hasEarlier)
+        XCTAssertEqual(recent.items.count, AskThread.maxHistory * 2)
+        XCTAssertEqual(recent.items.first?.originTurn, turns.last?.id)
+        XCTAssertEqual(recent.items[1].query, turn.steps[1].query)
+        let middle = AskChartPage(turns, offset: recent.offset + 1)
+        XCTAssertTrue(middle.hasEarlier)
+        XCTAssertEqual(middle.items.count, recent.items.count)
+        let oldest = AskChartPage(turns, offset: middle.offset + 1)
+        XCTAssertFalse(oldest.hasEarlier)
+        XCTAssertEqual(oldest.items.count, 4)
+        XCTAssertEqual(oldest.items.last?.originTurn, turns.first?.id)
+        XCTAssertEqual(AskChartPage(turns, offset: oldest.offset - 1).items, middle.items)
+        XCTAssertEqual(Set((recent.items + middle.items + oldest.items).map(\.id)).count, turns.count * 2)
+    }
+
     func testOnlyTheCurrentAnswerProjectsTheOriginalStep() throws {
         let turn = try XCTUnwrap(AskPanelFixture.conversation("change", demo: true, project: UUID()).turns.first)
         let view = try XCTUnwrap(turn.exploration(for: "a"))
