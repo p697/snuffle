@@ -230,7 +230,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   mode's in-flight questions and returns to Ask's home. 问问 (`Ask/`) opens on a home with a neutral prompt over the input, which sits a little above the middle
   (`AskHome`, the same input as every conversation's, springing to the foot as one opens), a compact row of quick-action
   pills (@ charts/dashboards, project scope, and the morning brief until a task exists) right below it, and up to three
-  suggested questions under a contextual header. All project names appear in the same menu. Tapping one that requires Pro opens the
+  suggested questions under a contextual header. The headline can suggest a refresh while available questions retain
+  full contrast. The native project menu pairs each name with its saved icon or colored initial and checks the selection.
+  Tapping a project that requires Pro opens the
   projects paywall and keeps the current scope and draft. After upgrading, tap the project again to select it. If a chosen project is locked or removed
   before sending, the composer keeps the draft. A capsule above the header leads back to a conversation still going or not read. The top-left button, or
   a swipe to the right, pulls out the drawer of every conversation kept on the phone (`AskDrawer`), today's first,
