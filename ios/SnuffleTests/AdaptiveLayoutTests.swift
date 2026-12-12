@@ -5,6 +5,45 @@ import XCTest
 
 @MainActor
 final class AdaptiveLayoutTests: XCTestCase {
+    func testMemoryFitsBothInnerDisplayWidths() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let project = try XCTUnwrap(model.projects.first)
+        let text = "Activation means completing a first project, even if the person started it the previous day."
+        let changes = ask.memory.apply(AskAnswer(answer: "OK", remember: [AskNote(text: text)]), projects: [project], scope: project.id)
+        let note = try XCTUnwrap(changes.first?.note)
+        defer { ask.memory.delete(note.id) }
+        var portraitHeight: CGFloat?
+        for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let wide = size.width > size.height
+            let metrics = AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular, windowSize: size,
+                safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: wide ? 84 : 0),
+                verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: wide
+            )
+            let width = metrics.overlayWidth ?? metrics.contentWidth
+            let editor = ScrollViewReader { reader in
+                MemoryEditor(reader: reader)
+                    .padding(16)
+                    .readableWidth(active: true)
+            }
+            .environment(ask)
+            .environment(\.adaptive, metrics)
+            let host = UIHostingController(rootView: editor)
+            let fitted = host.sizeThatFits(in: CGSize(width: width, height: size.height))
+            XCTAssertLessThanOrEqual(fitted.width, width.rounded(.up))
+            XCTAssertGreaterThan(fitted.height, 200)
+            if let portraitHeight {
+                XCTAssertGreaterThanOrEqual(fitted.height, portraitHeight, "The narrower editor must allow the note to wrap")
+            } else {
+                portraitHeight = fitted.height
+            }
+        }
+    }
+
     func testOverviewFitsBothInnerDisplayWidths() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         var random = SplitMix64(seed: 7)
