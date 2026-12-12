@@ -15,6 +15,7 @@ struct AskExplorationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trackedExpansion = false
     @State private var trackedDay = false
+    @State private var trackedComparison = false
 
     private var display: AskChartSelection {
         var state = snapshot ?? AskChartSelection()
@@ -24,9 +25,16 @@ struct AskExplorationView: View {
         return state
     }
 
+    private var alternative: AskRevenueComparison? {
+        guard exploration.detail == nil, companion == nil else { return nil }
+        return step.visual?.comparison(for: exploration.panel)
+    }
+
     var body: some View {
+        let comparison = alternative
+        let switched = display.otherBaseline ? comparison?.panel : nil
         VStack(alignment: .leading, spacing: 12) {
-            section(exploration.panel, primary: true)
+            section(switched ?? exploration.panel, primary: true, comparison: comparison)
             if let detail = exploration.detail {
                 if !still {
                     Button {
@@ -91,12 +99,43 @@ struct AskExplorationView: View {
         AskChartHeading(title: title ?? source.title, source: source.source, attachments: [], sources: [source])
     }
 
-    private func section(_ panel: AskExploration.Panel, primary: Bool) -> some View {
+    /// The answer above always describes the original read. Change the table and the
+    /// attachment together, with a single local way back. A shared snapshot has no buttons.
+    private func changeBaseline(_ comparison: AskRevenueComparison) -> some View {
+        let button = display.otherBaseline ? String(localized: "恢复原比较")
+            : comparison.sameWeekday ? String(localized: "和上周同一天比") : String(localized: "和前一天比")
+        return Button {
+            var next = display
+            next.otherBaseline.toggle()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                onSelection?(next)
+            }
+            if next.otherBaseline && !trackedComparison {
+                trackedComparison = true
+                Analytics.askEvidence(.changeBaseline)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: display.otherBaseline ? "arrow.uturn.backward" : "arrow.left.arrow.right")
+                    .font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                Text(verbatim: button)
+                    .font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(display.otherBaseline ? "askRestoreBaseline" : "askOtherBaseline")
+    }
+
+    private func section(_ panel: AskExploration.Panel, primary: Bool, comparison: AskRevenueComparison? = nil) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if primary {
-                AskChartHeading(title: title,
+                AskChartHeading(title: display.otherBaseline && comparison != nil ? String(localized: "收入") : title,
                                 source: step.source, attachments: attachments, sources: [step, companion].compactMap { $0 },
-                                selection: display, panel: panel)
+                                selection: display, panel: exploration.panel)
             } else if let detailSource, detailSource.id != step.id {
                 sourceHeader(detailSource, title: panel.title)
             } else if let title = panel.title {
@@ -119,7 +158,14 @@ struct AskExplorationView: View {
                         Analytics.askEvidence(.selectDay)
                     }
                 }
-            case .change: AskChangePanel(panel: panel)
+            case .change:
+                if let comparison, display.otherBaseline {
+                    let total = AskExploration.Row(label: String(localized: "合计"), values: [comparison.baseline, comparison.amount])
+                    AskChangePanel(panel: .init(style: .change, labels: panel.labels, rows: [total] + panel.rows,
+                                                money: true, currency: comparison.currency))
+                } else {
+                    AskChangePanel(panel: panel)
+                }
             case .split:
                 AskPartsPanel(panel: panel)
                 if panel.partialLast {
@@ -128,7 +174,10 @@ struct AskExplorationView: View {
                 }
             case .stages: AskStagesPanel(panel: panel)
             }
-            if let caption = panel.caption, !caption.isEmpty {
+            if let comparison, !still {
+                Divider()
+                changeBaseline(comparison)
+            } else if let caption = panel.caption, !caption.isEmpty {
                 Text(verbatim: caption)
                     .font(.footnote).foregroundStyle(Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -323,17 +372,19 @@ private struct AskChangePanel: View {
                 periodHeading(panel.labels[safe: 1] ?? "")
                 heading(String(localized: "变化"))
             }
+            .accessibilityHidden(true)
             ForEach(panel.rows.indices, id: \.self) { i in
                 if i > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                 let item = panel.rows[i]
+                // GridRow forwards label modifiers to each cell. Give one cell the complete
+                // description, including the periods, so a row is read only once.
                 GridRow {
                     label(item.label).frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
-                    if let before = item.values.first { value(before, bold: false) }
-                    if let now = item.values[safe: 1] { value(now, bold: true) }
-                    delta(item)
+                        .accessibilityLabel(Text(verbatim: spoken(item)))
+                    if let before = item.values.first { value(before, bold: false).accessibilityHidden(true) }
+                    if let now = item.values[safe: 1] { value(now, bold: true).accessibilityHidden(true) }
+                    delta(item).accessibilityHidden(true)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Text(verbatim: spoken(item)))
             }
         }
     }

@@ -505,6 +505,7 @@ enum Analytics {
 
     enum EvidenceAction: String {
         case openSource = "open_source", selectDay = "select_day", expandCohorts = "expand_cohorts", expandDetail = "expand_detail"
+        case changeBaseline = "change_baseline"
         case attachSelection = "attach_selection", removeSelection = "remove_selection"
         case expandReport = "expand_report"
     }

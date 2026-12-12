@@ -7,6 +7,17 @@ import XCTest
 final class ShareCardTests: XCTestCase {
     private let project = Project(name: "App", tint: .ink)
 
+    func testPreviewSizesStayValidWhileASheetAppears() {
+        for scrolling in [true, false] {
+            XCTAssertEqual(ShareSheet.previewScale(.zero, scrolling: scrolling), 0)
+            XCTAssertEqual(ShareSheet.previewScale(CGSize(width: 44, height: 360), scrolling: scrolling), 0)
+        }
+        let size = ShareCardView.size
+        let short = CGSize(width: size.width + 48, height: size.height / 2)
+        XCTAssertEqual(ShareSheet.previewScale(short, scrolling: true), 1)
+        XCTAssertEqual(ShareSheet.previewScale(short, scrolling: false), 0.5)
+    }
+
     private func snapshot(_ values: [Metric: Double], previous: [Metric: Double] = [:]) -> ProjectSnapshot {
         ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now, values: values, previous: previous)
     }

@@ -98,6 +98,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var funnel: InsightResult.Funnel?
     public var retention: InsightResult.Retention?
     public var retentionDays: [RetentionDay]?
+    /// An extra same-source day kept only when it was already part of this read.
+    public internal(set) var alternateRevenue: AskRevenueComparison?
     public var ratings: [Rating]?
     /// A PostHog chart's tile (its kind, display and query) and the result read for it.
     public var insight: InsightTile?

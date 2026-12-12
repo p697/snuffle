@@ -3460,6 +3460,68 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskRevenueBaseline() throws { try checkRevenueBaseline(language: "zh-Hans") }
+    func testAskRevenueBaselineGerman() throws { try checkRevenueBaseline(language: "de") }
+    func testAskRevenueBaselineArabic() throws { try checkRevenueBaseline(language: "ar") }
+
+    /// One offline snapshot of the demo project. Changing the comparison must update
+    /// both the displayed values and the removable condition for the next message.
+    private func checkRevenueBaseline(language: String) throws {
+        let replay = #"""
+        [{"question":"Dec 1","draft":"$144","steps":[{
+          "id":"sales","title":"USD","source":"posthog","searching":false,"done":true,
+          "projectId":"6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A01","name":"r1",
+          "visual":{"kind":"bars","money":true,"currency":"USD","partialLast":false,"split":"plan",
+            "points":[{"label":"Pro","previous":210,"value":124},{"label":"Plus","previous":13,"value":20}],
+            "alternateRevenue":{"current":"2026-12-01","compared":"2026-11-24","sameWeekday":true,
+              "currency":"USD","source":"posthog","amount":144,"baseline":110,
+              "points":[{"label":"Pro","previous":80,"value":124},{"label":"Plus","previous":30,"value":20}]}
+          }
+        }],"answer":{"answer":"$144\n[[chart1]]","charts":["sales"],
+          "exploration":{"callId":"sales","panel":{"style":"change","labels":["11/30","12/1"],"money":true,
+            "currency":"USD","partialLast":false,"rows":[{"label":"Pro","values":[210,124],"delta":-86},
+            {"label":"Plus","values":[13,20],"delta":7}]}}}}]
+        """#
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-revenue-\(UUID().uuidString).json")
+        try Data(replay.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path,
+                           "-askServer", "http://127.0.0.1:1"], language: language)
+        app.launch()
+        let choose = app.buttons["askOtherBaseline"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 22))
+        if !choose.isHittable { app.swipeUp() }
+        choose.tap()
+        let restore = app.buttons["askRestoreBaseline"].firstMatch
+        XCTAssertTrue(restore.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["askRemoveSelection"].exists)
+        attach(app, name: "ask-alternative-\(language)")
+        if language == "zh-Hans" {
+            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Pro,", "44"))
+            XCTAssertEqual(row.count, 1, "Each comparison row is one accessibility element")
+            let share = app.buttons["askShare"].firstMatch
+            if !share.isHittable { app.swipeUp() }
+            share.tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 8))
+            attach(app, name: "ask-alternative-share")
+            app.buttons["shareClose"].tap()
+            XCTAssertTrue(restore.waitForExistence(timeout: 6))
+            let add = app.buttons["askAttachChart"].firstMatch
+            if !add.isHittable { app.swipeDown() }
+            add.tap()
+            let filter = app.buttons["askRemoveSelection"].firstMatch
+            XCTAssertTrue(filter.waitForExistence(timeout: 4))
+            XCTAssertTrue(filter.label.contains("24"), filter.label)
+            attach(app, name: "ask-selected-baseline")
+            filter.tap()
+            XCTAssertFalse(filter.exists)
+        }
+        if !restore.isHittable { app.swipeUp() }
+        restore.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 4))
+        XCTAssertFalse(restore.exists)
+    }
+
     func testAskExplorationDays() { checkAskPanelDays(language: "zh-Hans") }
     func testAskExplorationGermanLayout() { checkAskPanelDays(language: "de") }
     func testAskExplorationArabicLayout() { checkAskPanelDays(language: "ar") }
