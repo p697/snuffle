@@ -37,7 +37,7 @@ public struct AskExploration: Codable, Hashable, Sendable {
 
         public let style: Style
         /// A short, inert description of what the chart measures. The step keeps the technical title.
-        public let title: String?
+        public internal(set) var title: String?
         /// For comparisons these are ordered previous, current. Days may have one or two series.
         public let labels: [String]
         public let rows: [Row]

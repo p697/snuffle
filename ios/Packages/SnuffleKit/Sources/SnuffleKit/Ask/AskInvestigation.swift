@@ -26,7 +26,7 @@ struct AskInvestigation {
         if let presentation {
             hints.append(presentation)
         } else if let daySeries, !timeline {
-            hints.append("One number or daily average? Give just one short sentence. Cite the exact number (e.g. \(daySeries).summary.averageWholeDay), round only in prose. No chart, highs or lows unless requested. For a trend, show [[\(daySeries)]].")
+            hints.append("One number or daily average? Give just one short sentence. Cite the exact number (e.g. \(daySeries).summary.averageWholeDay), round only in prose. No chart, highs or lows unless requested. For a trend, show [[\(daySeries)]] with a short plain-language panel title.")
         }
         guard !hints.isEmpty else { return nil }
         let resume = !question.isEmpty && question.utf8.count <= 720 ? "\nOriginal question: \(question)" : ""
@@ -61,8 +61,12 @@ struct AskInvestigation {
             switch tool {
             case "metric_daily":
                 daySeries = name
-            case "funnel", "retention":
-                presentation = "For a \(tool) analysis show [[\(name)]] and one finding. Use only observed steps and eligible people. Skip the chart for a single value or text-only request."
+            case "funnel":
+                presentation = "For a funnel show [[\(name)]] with a stages panel. Translate each step into a short action. Give the loss and where it happened."
+            case "retention":
+                presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. No unrequested benchmarks."
+            case "metric_window", "sql":
+                presentation = "For a visual comparison, show [[\(name)]] with a titled panel and plain labels. Skip figures for a simple fact."
             case "revenue_breakdown":
                 presentation = "If explaining revenue, give the measured driver, then one qualified reason. Show the key split in [[\(name)]] only if relevant. No timeline recap."
             default: break

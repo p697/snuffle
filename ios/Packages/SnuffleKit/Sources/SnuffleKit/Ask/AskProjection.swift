@@ -88,7 +88,10 @@ enum AskProjection {
         } else {
             return nil
         }
-        guard let primary = panel(first, tool: tool, body: result) else { return nil }
+        guard var primary = panel(first, tool: tool, body: result) else { return nil }
+        if requested == main, primary.title == nil {
+            primary.title = title(plans.first?["title"])
+        }
 
         func more() -> AskExploration.Detail? {
             guard plans.count == 2, requested == main, let second = plans.last, let name = second["ref"]?.text,
@@ -172,7 +175,7 @@ enum AskProjection {
         return cells.count == 4
     }
 
-    private static let fields: Set<String> = ["ref", "view", "columns", "labels", "question", "text"]
+    private static let fields: Set<String> = ["ref", "view", "columns", "labels", "title", "question", "text"]
 
     /// A disclosure can quote one aggregate cell. The model supplies only its coordinates.
     /// Plain notes stay with the first read. Do not expand identifiers or partial, truncated lists.
@@ -209,6 +212,19 @@ enum AskProjection {
         return clean(text, limit: limit)
     }
 
+    private static func title(_ value: JSONValue?) -> String? {
+        guard let name = copy(value, limit: 44), !name.contains("_") else { return nil }
+        return name
+    }
+
+    /// A caption may translate a key but cannot swap existing labels between rows.
+    private static func aligned(_ labels: [String], with keys: [String]) -> Bool {
+        guard labels.count == keys.count else { return false }
+        return labels.enumerated().allSatisfy { index, label in
+            keys.firstIndex(where: { $0.caseInsensitiveCompare(label) == .orderedSame }).map { $0 == index } ?? true
+        }
+    }
+
     private static func number(_ cell: JSONValue) -> Double? {
         guard case .number(let value) = cell, value.isFinite, (0...1e13).contains(value) else { return nil }
         return value == 0 ? 0 : value
@@ -226,19 +242,27 @@ enum AskProjection {
               let fields = plan.fields,
               Set(fields.keys).isSubset(of: Self.fields),
               let raw = plan["columns"]?.items, raw.count <= 2,
-              let requested = plan["labels"]?.items, requested.count <= 6 else { return nil }
+              let requested = plan["labels"]?.items, requested.count <= 8 else { return nil }
         let columns = raw.compactMap { number($0).flatMap { Int(exactly: $0) } }
         let labels = requested.compactMap(\.text)
         guard columns.count == raw.count, Set(columns).count == columns.count,
               labels.count == requested.count, names(labels) != nil else { return nil }
         let note = caption ? copy(plan["text"], limit: 100) : nil
+        var panel = makePanel(view, columns: columns, labels: labels, note: note, tool: tool, body: body)
+        panel?.title = title(plan["title"])
+        return panel
+    }
+
+    private static func makePanel(_ view: Panel.Style, columns: [Int], labels: [String], note: String?,
+                                  tool: String, body: JSONValue) -> Panel? {
         switch (tool, view) {
         case ("funnel", .stages):
             guard columns.isEmpty, let steps = body["steps"]?.items, (2...6).contains(steps.count),
                   let cells = body["total"]?["people"]?.items, cells.count == steps.count else { return nil }
             let values = cells.compactMap(number)
-            let titles = labels.isEmpty ? steps.compactMap(\.text) : labels
-            guard titles.count == steps.count, names(titles) != nil, values.count == titles.count,
+            let keys = steps.compactMap(\.text)
+            let titles = labels.isEmpty ? keys : labels
+            guard keys.count == steps.count, aligned(titles, with: keys), names(titles) != nil, values.count == titles.count,
                   values.first.map({ $0 > 0 }) == true, values.allSatisfy({ $0.rounded() == $0 }),
                   zip(values, values.dropFirst()).allSatisfy({ $0 >= $1 }) else { return nil }
             let rows = zip(titles, values).map { Row(label: $0, values: [$1]) }
@@ -286,14 +310,9 @@ enum AskProjection {
         guard picks.allSatisfy({ $0 > 0 && keys.indices.contains($0) }) else { return nil }
         let originals = picks.map { key in body["labels"]?[keys[key]]?.text ?? keys[key] }
         let periods = view == .change ? periodLabels(body) : nil
-        guard let headings = names(periods ?? (labels.isEmpty ? originals : labels)), headings.count == picks.count else { return nil }
-        // Preserve the named group-to-column mapping. A reversed legend would invert the story.
-        if view == .days, !labels.isEmpty {
-            for (index, label) in labels.enumerated() {
-                if let original = originals.firstIndex(where: { $0.caseInsensitiveCompare(label) == .orderedSame }),
-                   original != index { return nil }
-            }
-        }
+        let renameRows = view == .split && labels.count == rows.count && ["sql", "events"].contains(tool)
+        let provided = labels.isEmpty || renameRows ? originals : labels
+        guard let headings = names(periods ?? provided), aligned(headings, with: originals) else { return nil }
         var items: [Row] = []
         var last: AskDay?
         var unique = Set<String>()
@@ -307,6 +326,11 @@ enum AskProjection {
             let values = picks.compactMap { number(cells[$0]) }
             guard values.count == picks.count else { return nil }
             items.append(Row(label: label, values: values))
+        }
+        if renameRows {
+            let keys = items.map(\.label)
+            guard aligned(labels, with: keys) else { return nil }
+            items = zip(items, labels).map { Row(label: $1, values: $0.values) }
         }
         let partial = body["partialDay"]?.text ?? body["current"]?["partialDay"]?.text
         guard view != .days || partial == nil || items.last?.label == partial else { return nil }
