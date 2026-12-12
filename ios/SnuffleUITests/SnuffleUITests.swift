@@ -2069,13 +2069,15 @@ final class SnuffleUITests: XCTestCase {
     func testAskResearchReportOpensInline() throws { try checkAskReport("zh-Hans") }
     func testAskResearchReportGermanLayout() throws { try checkAskReport("de") }
     func testAskResearchReportArabicLayout() throws { try checkAskReport("ar") }
+    func testAskLongReportCanJumpToItsEnd() throws { try checkAskReport("en", long: true) }
 
-    private func checkAskReport(_ language: String) throws {
+    private func checkAskReport(_ language: String, long: Bool = false) throws {
         let points = [112, 147, 128, 174, 162, 211, 237].enumerated().map {
             ["label": "2026-11-0\($0 + 1)", "value": $1] as [String: Any]
         }
         let project = UUID().uuidString
-        let text = "237[1] signups on the last day.\nOnly full days count.\n[[chart1]]\n\nWhich days changed?\nThe last two days both exceeded 200 signups.\n\nThe next release was still in review."
+        var text = "237[1] signups on the last day.\nOnly full days count.\n[[chart1]]\n\nWhich days changed?\nThe last two days both exceeded 200 signups.\n\nThe next release was still in review."
+        if long { text += String(repeating: "\n\nThe change started before the new release was available to everyone.", count: 20) }
         let replay: [[String: Any]] = [[
             "question": "How did signups change?",
             "steps": [
@@ -2122,6 +2124,18 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(paragraph("Which days changed?").waitForExistence(timeout: 4))
         XCTAssertTrue(paragraph("still in review.").exists)
         attach(app, name: "ask-report-open-\(language)")
+        if long {
+            XCTAssertTrue(jump.waitForExistence(timeout: 4))
+            jump.tap()
+            XCTAssertTrue(jump.waitForNonExistence(timeout: 4))
+            let share = app.buttons["askShare"].firstMatch
+            let input = askField(in: app)
+            XCTAssertTrue(waitUntil(3) { share.exists && share.frame.maxY <= input.frame.minY })
+            app.swipeDown()
+            XCTAssertTrue(jump.waitForExistence(timeout: 4))
+        } else {
+            XCTAssertFalse(jump.exists)
+        }
     }
 
     func testAskStopKeepsTheVisibleDraftAndRetryStartsClean() throws {
