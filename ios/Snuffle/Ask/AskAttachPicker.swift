@@ -15,6 +15,7 @@ struct AskAttachPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var selection = PickSelection()
+    @State private var chartPage = AskChartPage()
     @State private var projectId: UUID?
     @State private var searching = false
     @State private var query = ""
@@ -29,14 +30,15 @@ struct AskAttachPicker: View {
             header
             if !searching, projects.count > 1 { projectChips }
             ScrollView {
-                Group {
+                VStack(alignment: .leading, spacing: 8) {
+                    if chartPage.hasEarlier || chartPage.offset > 0 { chartControls }
                     if searching {
-                        AskAttachSearch(projects: projects, answerCharts: answerCharts, opened: opened, query: query, picking: picking) { ref, project in
+                        AskAttachSearch(projects: projects, answerCharts: chartPage.items, opened: opened, query: query, picking: picking) { ref, project in
                             open(ref, in: project)
                         }
                     } else if let project {
                         AskAttachProject(
-                            project: project, answerCharts: answerCharts, opened: opened[project.id] ?? [], picking: picking,
+                            project: project, answerCharts: chartPage.items, opened: opened[project.id] ?? [], picking: picking,
                             tab: Binding { tabs[project.id] } set: { tabs[project.id] = $0 },
                             open: { open($0, in: project) }
                         )
@@ -62,6 +64,7 @@ struct AskAttachPicker: View {
         .sensoryFeedback(.warning, trigger: selection.refused)
         .onAppear {
             selection.picked = ask.attached
+            chartPage = AskChartPage(conversation?.turns ?? [])
             projectId = projectId ?? conversation?.projectId.flatMap { id in projects.first { $0.id == id }?.id } ?? projects.first?.id
         }
     }
@@ -168,17 +171,66 @@ struct AskAttachPicker: View {
         .padding(.top, 12)
     }
 
-    /// The charts drawn under this conversation's answers, newest first.
-    private var answerCharts: [AskAttachment] {
-        var seen = Set<String>()
-        return (conversation?.turns ?? []).reversed().flatMap { turn -> [AskAttachment] in
-            let ids = turn.answer?.charts ?? []
-            let originals = ids.flatMap { id in [id, turn.exploration(for: id)?.companionCallId].compactMap { $0 } }
-            return originals.compactMap { id in
-                guard let item = turn.chartAttachment(id), seen.insert(item.id).inserted else { return nil }
-                return item
+    /// Back and forth replaces a single page. Search and project tabs keep using that page.
+    private var chartControls: some View {
+        HStack(spacing: 12) {
+            if chartPage.hasEarlier {
+                Button {
+                    chartPage = AskChartPage(conversation?.turns ?? [], offset: chartPage.offset + 1)
+                } label: {
+                    Label("更早的图", systemImage: "chevron.backward")
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("askEarlierCharts")
+            }
+            Spacer(minLength: 0)
+            if chartPage.offset > 0 {
+                Button {
+                    chartPage = AskChartPage(conversation?.turns ?? [], offset: chartPage.offset - 1)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("较新的图")
+                        Image(systemName: "chevron.forward").accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("askNewerCharts")
             }
         }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Palette.ink2)
+        .buttonStyle(.plain)
+    }
+}
+
+/// Build thumbnails only for the current page, once per page change, independent of transcript length.
+/// Twelve turns with up to four charts and one companion each also fit the picker's 60 search results.
+struct AskChartPage {
+    let offset: Int
+    let hasEarlier: Bool
+    let items: [AskAttachment]
+
+    init(_ turns: [AskTurn] = [], offset: Int = 0) {
+        let count = AskThread.maxHistory
+        let page = max(0, min(offset, (turns.count - 1) / count))
+        let end = turns.count - page * count
+        let start = max(0, end - count)
+        self.offset = page
+        hasEarlier = start > 0
+        var seen = Set<String>()
+        var items: [AskAttachment] = []
+        for turn in turns[start..<end].reversed() {
+            for id in (turn.answer?.charts ?? []).prefix(AskFigure.Kind.chart.limit) {
+                if let item = turn.chartAttachment(id), seen.insert(item.id).inserted {
+                    items.append(item)
+                }
+                if let companion = turn.exploration(for: id)?.companionCallId,
+                   let item = turn.chartAttachment(companion), seen.insert(item.id).inserted {
+                    items.append(item)
+                }
+            }
+        }
+        self.items = items
     }
 }
 
