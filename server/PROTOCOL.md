@@ -293,13 +293,19 @@ The unannotated steps remain the source for numeric verification.
   between, a last turn longer than 100,000 characters), it begins afresh with the newest 6 as plain words; an earlier
   question then names what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on
   dashboard 77`), without the snapshot.
-  The phone binds each checkpoint to its readable projects, resources and connections. On a scope change it
+  The phone binds each checkpoint to the recipient as well as readable projects, resources and connections.
+  An own-key recipient is bound to the provider, model, endpoint and a random local revision rotated on key
+  changes. No key material enters the stamp. Both official APIs share the consented relay identity. A recipient
+  change stops automatic retries, pending consent sends and implicit history, even on the same API. The current
+  message can still be sent explicitly as a fresh attempt. On a scope change the phone
   omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
   Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
   earlier injected notes, tool results and thinking. An automatic resume needs a matching, unfinished checkpoint
   from that exact attempt with only known reads. Writes, unknown steps or a missing checkpoint require a manual
   retry. An automatic API switch also stops after a write. Withdrawing consent prevents earlier turns from
   entering follow-ups or resuming automatically after consent is granted again.
+  On foregrounding, the phone considers at most the 60 most recent interrupted attempts from the last
+  ten minutes using a local index. Anything older stays available for explicit retry.
   A separate, local digest covers the sources and rules for people and revenue metrics. It excludes
   changing totals, refresh dates and display names. When it changes, the app starts with fresh context
   and skips old data-bearing turns. Ordinary conversation can still carry over. A turn that edited its

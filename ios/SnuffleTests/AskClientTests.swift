@@ -527,6 +527,74 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(history().map(\.photoCount), [1, 1])
     }
 
+    func testRecipientProofSeparatesRelayModelEndpointAndAccount() {
+        let provider = AskOwnModel(provider: .custom, model: "same", base: "https://first.example/v1")
+        let stamp = provider.destination(revision: "a")
+        XCTAssertEqual(stamp.count, 32)
+        XCTAssertEqual(stamp, provider.destination(revision: "a"))
+        XCTAssertNotEqual(stamp, AskOwnModels.official)
+        XCTAssertNotEqual(stamp, provider.destination(revision: "b"))
+        var changed = provider
+        changed.base = "https://second.example/v1"
+        XCTAssertNotEqual(stamp, changed.destination(revision: "a"))
+        changed = provider
+        changed.model = "new"
+        XCTAssertNotEqual(stamp, changed.destination(revision: "a"))
+        let direct = AskOwnModel(provider: .openai, model: "same")
+        let custom = AskOwnModel(provider: .custom, model: "same", base: direct.baseURL?.absoluteString)
+        XCTAssertNotEqual(direct.destination(revision: "a"), custom.destination(revision: "a"))
+    }
+
+    func testCheckpointAndVisibleHistoryMustBothMatchTheRecipient() throws {
+        let projects = [DemoWorld.projects[0]]
+        let grants = AskAccess(projects: projects)
+        let first = Data([1]), second = Data([2])
+        var turn = AskTurn(question: "Note", photoCount: 1, access: grants.stamp, destination: first, status: .failed, failure: .interrupted)
+        var saved = AskThread(api: .chat, model: "same", question: turn.question, context: "{}",
+                              history: [], tools: [], locale: nil, timeZone: nil, access: grants, destination: first)
+        saved.attemptedAt = turn.askedAt
+        func canResume(_ destination: Data) -> Bool {
+            let fresh = AskStore.startsFreshOnRetry(turn, kept: saved, currentModel: "same", access: grants,
+                                                    memory: nil, destination: destination)
+            return AskStore.mayResumeAutomatically(turn, kept: saved, fresh: fresh, access: grants.stamp)
+        }
+        XCTAssertTrue(canResume(first))
+        XCTAssertFalse(canResume(second))
+        saved.destination = nil
+        XCTAssertFalse(canResume(first))
+        saved.destination = first
+        turn.destination = nil
+        XCTAssertFalse(canResume(first))
+        turn.status = .done
+        turn.answer = AskAnswer(answer: "Answer")
+        func history(_ stamp: Data) -> [AskHistoryTurn] {
+            AskStore.history(before: 1, in: AskConversation(demo: false, turns: [turn]), projects: projects,
+                             access: grants.stamp, destination: stamp)
+        }
+        XCTAssertTrue(history(first).isEmpty)
+        turn.destination = first
+        XCTAssertEqual(history(first).first?.photoCount, 1)
+        XCTAssertTrue(history(second).isEmpty)
+    }
+
+    func testResumeCandidatesAreBoundedAndExpireIndependentlyOfHistory() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var index = AskStore.Interruptions()
+        let turns = (0...AskStore.keep).map { offset in
+            AskTurn(question: "Interrupted", askedAt: now.addingTimeInterval(-Double(offset)), status: .failed, failure: .interrupted)
+        }
+        for turn in turns.reversed() { index.track(turn, now: now) }
+        let recent = index.candidates(now: now)
+        XCTAssertEqual(recent.count, AskStore.keep)
+        XCTAssertFalse(recent.contains(turns.last!.id))
+        index.remove(turns[0].id)
+        var completed = turns[1]
+        completed.status = .done
+        index.track(completed, now: now)
+        XCTAssertEqual(index.candidates(now: now).count, AskStore.keep - 2)
+        XCTAssertTrue(index.candidates(now: now.addingTimeInterval(600)).isEmpty)
+    }
+
     func testCachedMetricExplanationsUseTheSameSourceCountingAndConsent() throws {
         var project = DemoWorld.projects[0]
         let access = AskAccess(projects: [project]).stamp

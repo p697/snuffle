@@ -8,6 +8,7 @@ final class AskInputs {
     let scope: UUID?
     let projects: [Project]
     let memory: String?
+    let destination: Data
     private(set) var counting: Data?
     private(set) var definitions: AskCounting
     private let demo: Bool
@@ -21,6 +22,7 @@ final class AskInputs {
     init(_ store: AskStore, scope: UUID?) {
         self.scope = scope
         demo = store.model.settings.demoMode
+        destination = store.destination
         let projects = store.projects(for: scope)
         self.projects = projects
         projectIds = Set(projects.map(\.id))
@@ -39,7 +41,7 @@ final class AskInputs {
     /// Called after entitlement checks and before model calls, web searches, tools and the final write. The common
     /// path compares two counters and the same copy-on-write buffer. Memory checks never exceed 40 notes.
     func validate(in store: AskStore) throws {
-        guard store.model.settings.demoMode == demo else { throw AskFailure(code: "state") }
+        guard store.model.settings.demoMode == demo, store.destination == destination else { throw AskFailure(code: "state") }
         let current = store.memory.notes
         if current != notes,
            MemoryBook(notes: current).visible(in: projectIds, counting: definitions) != MemoryBook(notes: notes).visible(in: projectIds, counting: definitions) {
