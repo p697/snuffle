@@ -43,7 +43,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
   service limits. Identical reads share an in-flight request and small successful responses can be reused during
   the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
-  refresh. The overview releases the pull indicator immediately and keeps progress on the cards and refresh button.
+  refresh. The overview reads the scroll view's natural overscroll on release. An arrow appears only during
+  the drag, with no refresh control holding the list down. The cards and refresh button show progress.
   Pulling on a project page lets go once its project lands. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
@@ -163,6 +164,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives
   ratings; Play Console's Cloud Storage reports would need a sensitive OAuth scope and the developer account id. A
   store a project lacks is a slot to connect it, which a long press hides for a product not on that platform.
+  Ask reads these cached listings without a network call, including for `reviews(limit: 0)`. A rating can
+  have no text. The App Store split is available only when all cached storefronts (up to 50) have matching
+  totals and five bins. The average weights published storefront averages, which may already be rounded.
+  Ask labels the lookup and star-page freshness separately. Play only has regional shares. Review filters
+  select written reviews on this phone and leave the cumulative store ratings unchanged.
   Reviews in another language than the app's read translated as they come on screen (`ReviewTranslator`).
   `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what Google Play says when they are too
   few. iOS translates on the phone when both languages are already downloaded (iOS 26+); everything else goes to

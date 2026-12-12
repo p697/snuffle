@@ -1,4 +1,5 @@
 import SnuffleKit
+import SwiftUI
 import XCTest
 @testable import Snuffle
 
@@ -34,6 +35,43 @@ final class RefreshStopTests: XCTestCase {
         input.finish()
         let order = await consumer.value
         XCTAssertEqual(order, [1, 0])
+    }
+
+    private func sample(_ distance: CGFloat, width: CGFloat = 400, inset: CGFloat = 60) -> OverviewPull.Sample {
+        .init(ScrollGeometry(contentOffset: CGPoint(x: 0, y: -inset - distance),
+                             contentSize: CGSize(width: width, height: 1200),
+                             contentInsets: EdgeInsets(top: inset, leading: 0, bottom: 0, trailing: 0),
+                             containerSize: CGSize(width: width, height: 700)))
+    }
+
+    func testOverviewPullRequiresReleaseBeyondTheInsetAndResetsBeforeBounce() {
+        var pull = OverviewPull()
+        XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
+        pull.move(to: sample(48))
+        XCTAssertEqual(pull.hint, .pulling)
+        pull.move(to: sample(90))
+        XCTAssertEqual(pull.hint, .armed)
+        XCTAssertFalse(pull.transition(to: .decelerating, at: sample(20)))
+        XCTAssertEqual(pull.hint, .hidden)
+
+        XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
+        XCTAssertTrue(pull.transition(to: .decelerating, at: sample(80)))
+        pull.move(to: sample(75))
+        XCTAssertEqual(pull.hint, .hidden)
+        XCTAssertFalse(pull.transition(to: .idle, at: sample(75)))
+    }
+
+    func testOverviewPullIgnoresLayoutChangesAndNonUserScroll() {
+        var pull = OverviewPull()
+        XCTAssertFalse(pull.transition(to: .animating, at: sample(100)))
+        XCTAssertFalse(pull.transition(to: .idle, at: sample(100)))
+        XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
+        pull.move(to: sample(90))
+        pull.move(to: sample(90, width: 670))
+        XCTAssertEqual(pull.hint, .hidden)
+        XCTAssertFalse(pull.transition(to: .idle, at: sample(90)))
+        XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
+        XCTAssertFalse(pull.transition(to: .decelerating, at: sample(90, inset: 0)))
     }
 
     func testOverviewPullHandsOffOneRoundAndDoesNotQueueDuringFinale() async {

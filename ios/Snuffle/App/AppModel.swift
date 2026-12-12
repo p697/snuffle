@@ -510,8 +510,7 @@ final class AppModel {
         }
     }
 
-    /// Release the native pull control as soon as the model owns the work. The cards and the
-    /// yellow button already show progress and allow stopping, including after a posture change.
+    /// A pull joins an ongoing round. Only the yellow button can stop it or skip the finale.
     func pullOverview() {
         if let activeRefresh, case .all = activeRefresh.selection { return }
         _ = requestFullRefresh(first: nil, trigger: .manual)
