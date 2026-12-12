@@ -21,7 +21,7 @@ struct RevenueTool: SourceTool {
     let shapes: [ToolResultShape] = [.numbers, .trend]
     let doc = ToolDoc(
         arguments: "`project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`)",
-        result: "RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `\"unavailable\"`. Draws `chart`'s line a day."
+        result: "RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `\"unavailable\"`. Sums and the daily trend require reported values on every date. `incompleteSums` names measures with missing days."
     )
 
     func offered(to project: Project) -> Bool { project.revenueCat != nil }

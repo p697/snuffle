@@ -889,21 +889,29 @@ enum AskOutput {
                 measures[column.measure].map { column.money ? .amount($0) : .number($0, digits: 0) } ?? .null
             })
         })))
+        var incomplete: [AskJSON] = []
         let sums = columns.filter(\.additive).compactMap { column -> AskJSON.Field? in
             let amounts = days.compactMap { read.days[$0.description]?[column.measure] }
-            // An absent measure is not evidence of zero refunds.
-            guard !amounts.isEmpty else { return nil }
+            // A missing cell is unknown. A reported zero, including today so far, is still a reading.
+            guard amounts.count == days.count else {
+                incomplete.append(.string(column.key))
+                return nil
+            }
             let total = amounts.reduce(0, +)
             return AskJSON.Field(key: column.key, value: column.money ? .amount(total) : .number(total, digits: 0))
         }
         fields.append(AskJSON.Field(key: "sums", value: .object(sums)))
+        if !incomplete.isEmpty { fields.append(.init(key: "incompleteSums", value: .array(incomplete))) }
         if !read.missing.isEmpty { fields.append(AskJSON.Field(key: "unavailable", value: .array(read.missing.map { .string($0) }))) }
         let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
         // The line asked for, a value a day; money in USD like the rest of RevenueCat's numbers. Only a sum (revenue, new
         // customers) has a day not over yet; MRR and subscriptions are as they stand.
         let trend = columns.firstIndex { $0.key == chart.column }.flatMap { index -> AskVisual? in
             let line = columns[index]
-            let points = days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) }
+            let points = days.compactMap { day in
+                read.days[day.description]?[line.measure].map { AskVisual.Point(label: day.description, value: $0) }
+            }
+            guard points.count == days.count else { return nil }
             var visual = AskVisual.trend(points, money: line.money, partialLast: line.additive && span.partialDay == days.last)
             visual?.trendColumn = index + 1
             visual?.trendTotal = line.additive ? "sums." + line.key : nil

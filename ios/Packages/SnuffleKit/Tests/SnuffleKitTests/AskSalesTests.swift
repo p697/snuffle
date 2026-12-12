@@ -104,6 +104,25 @@ struct AskSalesTests {
         #expect(response("fulfilled", project: project)["paymentScope"] != nil)
     }
 
+    @Test func onlyCompleteRevenueCatColumnsCanSupplySumsAndTrends() throws {
+        let span = try AskToolsTests.span("2026-11-15", "2026-11-17")
+        var read = AskOutput.Revenue(days: [
+            "2026-11-15": ["revenue": 8, "refunded transactions": 0],
+            "2026-11-16": ["refunded transactions": 0],
+            "2026-11-17": ["revenue": 20, "refunded transactions": 1]
+        ])
+        func result(_ data: AskOutput.Revenue) -> AskOutcome {
+            AskOutput.revenue(data, project: Self.ferry, span: span, chart: .revenue, query: nil)
+        }
+        let gap = result(read)
+        #expect(gap.json["sums"]?["refunds"]?.text == "1")
+        #expect(gap.json["sums"]?["revenue"] == nil && gap.visual == nil)
+        read.days["2026-11-16"]?["revenue"] = 0
+        let full = result(read)
+        #expect(full.json["sums"]?["revenue"]?.text == "28")
+        #expect(full.visual?.points.map(\.value) == [8, 0, 20])
+    }
+
     @Test func overdueSubscriptionCountCannotPredictChurn() async throws {
         let shop = try #require(DemoWorld.projects.first { $0.id == DemoWorld.atlasId })
         let result = await AskToolsTests.demo("stripe_subscriptions", #"{"status":"past_due"}"#, project: shop)
