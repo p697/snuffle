@@ -2105,6 +2105,8 @@ final class SnuffleUITests: XCTestCase {
         if expand.frame.maxY > app.frame.height * 0.79 { app.swipeUp() }
         attach(app, name: "ask-report-\(language)")
         XCTAssertTrue(app.frame.contains(expand.frame))
+        let jump = app.buttons["askJump"].firstMatch
+        if jump.exists { XCTAssertFalse(jump.frame.intersects(expand.frame)) }
         if language == "zh-Hans" {
             let share = app.buttons["askShare"].firstMatch
             if !share.isHittable { app.swipeUp() }

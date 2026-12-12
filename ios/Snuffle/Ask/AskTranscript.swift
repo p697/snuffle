@@ -24,8 +24,7 @@ struct AskTranscript: View {
     @Environment(AskFlight.self) private var flight
     @Environment(\.adaptive) private var adaptive
     @State private var position = ScrollPosition(idType: UUID.self)
-    /// If someone has started reading down the stream, finishing must not fold it underneath them.
-    @State private var reading: UUID?
+    @State private var reportOverlapsJump = false
     @State private var shownCard: ShownCard?
     @State private var geometry = Geometry()
     /// The conversation's bottom edge on screen.
@@ -102,7 +101,7 @@ struct AskTranscript: View {
                 ForEach(conversation.turns.suffix(shown)) { turn in
                     VStack(alignment: .leading, spacing: 18) {
                         AskTurnView(turn: turn, projectId: conversation.projectId, flying: flight.flying == turn.id,
-                                    reading: reading == turn.questionId, shownCard: $shownCard)
+                                    shownCard: $shownCard)
                             .equatable()
                         if turn.id == last?.id {
                             if !choices.isEmpty {
@@ -157,9 +156,11 @@ struct AskTranscript: View {
         .onScrollPhaseChange { _, value in
             phase = value
             if value == .interacting, let last, last.isRunning, !ask.draft(for: last).isEmpty {
-                reading = last.questionId
+                ask.reportReading.open(last.questionId)
             }
         }
+        .environment(\.askComposerInset, bottomInset)
+        .onPreferenceChange(AskReportOverlap.self) { reportOverlapsJump = $0 }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) {
             jump
@@ -239,7 +240,7 @@ struct AskTranscript: View {
     /// leave it out, as it would sit over the answer they show.
     @ViewBuilder
     private var jump: some View {
-        if geometry.far, !SharedContainer.hidesDemoMarks {
+        if geometry.far, !reportOverlapsJump, !SharedContainer.hidesDemoMarks {
             Button {
                 model.feedback.tap()
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
@@ -387,13 +388,12 @@ private struct AskTurnView: View, Equatable {
     /// Its question's copy is flying up from the input (`AskFlight`). Passed in rather than read here: an equatable
     /// view skipped as unchanged could miss the flight ending, and leave its question hidden.
     var flying: Bool
-    var reading: Bool
     @Binding var shownCard: AskTranscript.ShownCard?
     @Environment(AskFlight.self) private var flight
     @State private var stepsOpen = false
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.turn == rhs.turn && lhs.projectId == rhs.projectId && lhs.flying == rhs.flying && lhs.reading == rhs.reading
+        lhs.turn == rhs.turn && lhs.projectId == rhs.projectId && lhs.flying == rhs.flying
     }
 
     private func showCard(_ index: Int) {
@@ -409,7 +409,7 @@ private struct AskTurnView: View, Equatable {
             case .running, .done:
                 // One view from the first words to done, so what it drew stays where it is.
                 if turn.status == .running || turn.answer != nil {
-                    AskAnswerView(turn: turn, reading: reading, stepsOpen: $stepsOpen, showCard: showCard)
+                    AskAnswerView(turn: turn, stepsOpen: $stepsOpen, showCard: showCard)
                 }
             case .failed, .stopped:
                 if !turn.steps.isEmpty { AskStatusLine(turn: turn, open: $stepsOpen) }
@@ -1369,7 +1369,6 @@ struct AskTimeline: View {
 /// figures its text did not place, its cards, the pages a web search relied on, and what can be done with it.
 private struct AskAnswerView: View {
     var turn: AskTurn
-    var reading: Bool
     @Binding var stepsOpen: Bool
     var showCard: (Int) -> Void
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -1387,6 +1386,8 @@ private struct AskAnswerView: View {
     @State private var selections: [String: AskChartSelection] = [:]
     @State private var copied = false
     @State private var expanded: UUID?
+    @State private var overlapsJump = false
+    @Environment(\.askComposerInset) private var composerInset
 
     /// The answer once it is done; nil while it is written.
     private var answer: AskAnswer? { turn.status == .done ? turn.answer : nil }
@@ -1397,7 +1398,8 @@ private struct AskAnswerView: View {
 
     var body: some View {
         let draft = ask.draft(for: turn)
-        let preview = reading || expanded == turn.questionId ? nil : turn.reportSummary
+        let folded = answer?.summaryParagraphs != nil && expanded != turn.questionId && !ask.reportReading.contains(turn.questionId)
+        let preview = folded ? turn.reportSummary : nil
         let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
             // Demo replies appear immediately and have no progress to show.
@@ -1420,7 +1422,6 @@ private struct AskAnswerView: View {
             }
         }
         .onAppear { if answer == nil { update(AskParagraphs.streamed(draft)) } }
-        .onChange(of: reading) { _, reading in if reading { expanded = turn.questionId } }
         .onChange(of: draft) { _, next in if answer == nil { update(AskParagraphs.streamed(next)) } }
         // Words stop fading in shortly after the last came, even while the model goes to read more.
         .task(id: arrivals.stretches.last?.at) {
@@ -1432,8 +1433,10 @@ private struct AskAnswerView: View {
     }
 
     private var expand: some View {
-        Button {
+        let inset = composerInset
+        return Button {
             guard expanded != turn.questionId else { return }
+            ask.reportReading.open(turn.questionId)
             expanded = turn.questionId
             Analytics.askEvidence(.expandReport)
         } label: {
@@ -1450,6 +1453,10 @@ private struct AskAnswerView: View {
         }
         .buttonStyle(TactilePressStyle())
         .accessibilityIdentifier("askExpandReport")
+        .onGeometryChange(for: Bool.self) { proxy in
+            AskReportOverlap.overlaps(button: proxy.size, viewport: proxy.bounds(of: .scrollView), inset: inset)
+        } action: { overlapsJump = $0 }
+        .preference(key: AskReportOverlap.self, value: overlapsJump)
     }
 
     private func update(_ text: String) {

@@ -1,6 +1,37 @@
 import SnuffleKit
 import SwiftUI
 
+/// The most recent page of open reports, local to this app session. Reading a live answer keeps it
+/// open when the full answer lands, even if the transcript has changed panes in the meantime.
+struct AskReportReading {
+    private var opened: [UUID] = []
+
+    func contains(_ question: UUID) -> Bool { opened.contains(question) }
+
+    mutating func open(_ question: UUID) {
+        guard !contains(question) else { return }
+        if opened.count == AskTranscript.page { opened.removeFirst() }
+        opened.append(question)
+    }
+}
+
+/// On short screens a wide report button can land under the floating arrow. Hide the arrow only
+/// while the two hit areas overlap. Propagate a boolean at the crossing, never a scroll offset.
+nonisolated struct AskReportOverlap: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+
+    static func overlaps(button: CGSize, viewport: CGRect?, inset: CGFloat) -> Bool {
+        guard let viewport else { return false }
+        let center = CGPoint(x: viewport.midX, y: viewport.maxY - inset - 10 - 22)
+        return CGRect(origin: .zero, size: button).insetBy(dx: -26, dy: -26).contains(center)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var askComposerInset: CGFloat = 0
+}
+
 extension AskTurn {
     /// Summaries are an explicit promise that the conclusion and its qualifications are in the opening.
     /// Keep the whole reply visible if it includes an action or a visibly incomplete result.

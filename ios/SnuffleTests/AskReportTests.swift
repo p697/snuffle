@@ -6,6 +6,29 @@ import XCTest
 final class AskReportTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testAnOpenReportSurvivesPaneChangesWithoutGrowingWithHistory() {
+        var reading = AskReportReading()
+        let first = UUID()
+        reading.open(first)
+        reading.open(first)
+        for _ in 1..<AskTranscript.page { reading.open(UUID()) }
+        XCTAssertTrue(reading.contains(first))
+        let retry = UUID()
+        XCTAssertFalse(reading.contains(retry))
+        reading.open(retry)
+        XCTAssertTrue(reading.contains(retry))
+        XCTAssertFalse(reading.contains(first))
+    }
+
+    func testTheJumpArrowYieldsToAnOverlappingReportButtonOnly() {
+        let viewport = CGRect(x: -20, y: -490, width: 380, height: 620)
+        let large = CGSize(width: 250, height: 44)
+        XCTAssertTrue(AskReportOverlap.overlaps(button: large, viewport: viewport, inset: 70))
+        XCTAssertFalse(AskReportOverlap.overlaps(button: large, viewport: viewport, inset: 0))
+        XCTAssertFalse(AskReportOverlap.overlaps(button: CGSize(width: 120, height: 44), viewport: viewport, inset: 70))
+        XCTAssertFalse(AskReportOverlap.overlaps(button: large, viewport: nil, inset: 70))
+    }
+
     private func study() -> AskTurn {
         let points = ["2026-11-09", "2026-11-10", "2026-11-11"].map { AskVisual.Point(label: $0, value: 20) }
         let step = AskStep(id: "a", title: "Signups", source: .posthog, projectId: UUID(), query: "SELECT 20",
