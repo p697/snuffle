@@ -161,20 +161,29 @@ struct AskDemo: Sendable {
         // People stay whole; money and other numbers no card shows keep their own.
         func scaled(_ value: Double, _ by: Double) -> Double { by == 1 ? value : (value * by).rounded() }
         var read = AskOutput.Window(current: scaled(current.total, scale.current), previous: scaled(previous.total, scale.previous))
-        let ranked = Set(current.values.keys).union(previous.values.keys).sorted {
-            (current.values[$0] ?? 0, previous.values[$0] ?? 0, $1) > (current.values[$1] ?? 0, previous.values[$1] ?? 0, $0)
-        }
-        read.rows = ranked.prefix(AskQueries.windowTop).map {
-            ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
-        }
+        let names = Set(current.values.keys).union(previous.values.keys)
         if measure.includesEventCounts {
             var events = measure
             events.people = false
             let eventsNow = count(pair.current, counting: events), eventsBefore = count(pair.previous, upTo: sameTime, counting: events)
             read.eventCounts[""] = (Int(eventsNow.total), Int(eventsBefore.total))
-            for row in read.rows {
-                read.eventCounts[row.value] = (Int(eventsNow.values[row.value] ?? 0), Int(eventsBefore.values[row.value] ?? 0))
+            for name in names {
+                read.eventCounts[name] = (Int(eventsNow.values[name] ?? 0), Int(eventsBefore.values[name] ?? 0))
             }
+        }
+        func rank(_ name: String) -> (Int, Double, Double, Double) {
+            let current = scaled(current.values[name] ?? 0, scale.current)
+            let previous = scaled(previous.values[name] ?? 0, scale.previous)
+            let score = measure.order.score(current: current, previous: previous, events: read.eventCounts[name]?.current ?? 0)
+            let known = measure.order == .current || ![AskQueries.missing, AskQueries.other].contains(name)
+            return (known ? 1 : 0, score, current, previous)
+        }
+        let ranked = names.sorted { lhs, rhs in
+            let a = rank(lhs), b = rank(rhs)
+            return a == b ? lhs < rhs : a > b
+        }
+        read.rows = ranked.prefix(AskQueries.windowTop).map {
+            ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
         }
         read.more = ranked.count > AskQueries.windowTop
         let scan = AskQueries.scan(measure, settings: project.metrics)
@@ -430,7 +439,9 @@ struct AskDemo: Sendable {
         case .none, .product: return [:]
         case .platform: return parts
         case .country: return by(Self.countries[project.id] ?? [])
-        case .property: return whole(total, propertyShares(measure, project: project), day: day)
+        case .property:
+            let shares = propertyShares(measure, project: project).map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
+            return whole(total, shares, day: day)
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {
@@ -438,7 +449,17 @@ struct AskDemo: Sendable {
                     values[AskQueries.missing, default: 0] += value
                     continue
                 }
-                for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
+                if measure.groups.isEmpty {
+                    for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
+                } else {
+                    // Demo versions partition a platform, unlike real users who can update within a day.
+                    let shares = versions.map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
+                    if measure.metric == .revenue {
+                        for (name, share) in shares { values[name, default: 0] += value * share }
+                    } else {
+                        values.merge(whole(value, shares, day: day), uniquingKeysWith: +)
+                    }
+                }
             }
             return values
         }

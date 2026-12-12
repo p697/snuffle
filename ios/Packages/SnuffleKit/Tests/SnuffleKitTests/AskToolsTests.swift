@@ -350,7 +350,7 @@ struct AskToolsTests {
         #expect(funnel.contains("timestamp >= \(PostHogQueries.at(span.start)) AND timestamp < \(PostHogQueries.at(until))"), "later steps up to a week on")
         #expect(funnel.contains("countIf(level >= 2) AS step2") && funnel.hasSuffix("LIMIT 20"))
         let recent = AskQueries.funnel(steps: ["a", "b"], span: try Self.span("2026-11-14", "2026-11-20"), windowDays: 7, mode: 1, clock: Self.clock)
-        #expect(recent.contains("timestamp < \(PostHogQueries.at(ISO8601.parse("2026-11-21T00:00:00Z")!)) AND event IN"), "never past the span when it reaches today")
+        #expect(recent.contains("timestamp < \(PostHogQueries.at(Self.clock.now)) AND event IN"), "exclude future events on a partial day")
 
         for (breakdown, property) in [(AskTrafficBreakdown.referringDomain, "properties.$referring_domain"), (.utmSource, "properties.utm_source"), (.country, "properties.$geoip_country_code")] {
             let traffic = AskQueries.traffic(breakdown, span: span)

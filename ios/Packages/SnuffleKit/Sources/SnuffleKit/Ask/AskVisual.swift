@@ -46,8 +46,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
         }
     }
 
-    /// Unlabelled decimal amounts, e.g. a sum from an event with no configured currency.
-    public enum Unit: String, Codable, Sendable { case amount }
+    /// Unlabelled decimals or percentages in percentage points (5.2 means 5.2%).
+    public enum Unit: String, Codable, Sendable { case amount, percent }
 
     public var kind: Kind
     public var unit: Unit?
@@ -98,6 +98,7 @@ public struct AskVisual: Codable, Hashable, Sendable {
     /// A number as the chart's labels show it.
     public func text(_ value: Double) -> String {
         if unit == .amount { return Format.decimal(value) }
+        if unit == .percent { return Format.percent(value / 100) }
         return money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
     }
 
@@ -123,8 +124,9 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// Bars worth drawing: at least two values, not all zero.
     static func bars(_ points: [Point], money: Bool, currency: String? = nil, unit: Unit? = nil, split: String? = nil) -> AskVisual? {
-        let shown = rounded(points, money: money, currency: currency, unit: unit).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
-        guard shown.count >= 2 else { return nil }
+        let shown = rounded(points, money: money, currency: currency, unit: unit)
+            .filter { unit == .percent || $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
+        guard shown.count >= 2, shown.contains(where: { $0.value > 0 || ($0.previous ?? 0) > 0 }) else { return nil }
         return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, unit: unit, split: split)
     }
 
@@ -149,7 +151,7 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// Use the same precision as the tool result, including currencies with three decimal places.
     private static func rounded(_ points: [Point], money: Bool, currency: String?, unit: Unit?) -> [Point] {
-        let digits = money ? currency.map(Format.moneyDigits) ?? 2 : unit == .amount ? 2 : 0
+        let digits = money ? currency.map(Format.moneyDigits) ?? 2 : unit == .amount ? 2 : unit == .percent ? 1 : 0
         let factor = pow(10, Double(digits))
         let round = { (value: Double) in (value * factor).rounded() / factor }
         return points.map { Point(label: $0.label, value: round($0.value), previous: $0.previous.map(round)) }

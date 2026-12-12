@@ -37,6 +37,8 @@ public enum AskQueries {
         var firstSeen: PeopleScope?
         /// The event property breakdown `property` splits by.
         var property: String?
+        var groups: [AskGroup] = []
+        var order: AskWindowOrder = .current
     }
 
     /// The counting a question kept to `platform` reads: the project's, with that surface counted when it is watched
@@ -81,6 +83,13 @@ public enum AskQueries {
 
     /// The count `measure` makes for a project counted under `settings`; nil for revenue that no PostHog event carries.
     static func scan(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
+        var scan = aggregate(measure, settings: settings)
+        scan?.groups = measure.groups
+        scan?.order = measure.order
+        return scan
+    }
+
+    private static func aggregate(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
         let scope = PeopleScope(settings)
         switch measure.metric {
         case .activeUsers:
@@ -154,7 +163,7 @@ public enum AskQueries {
     private static func source(_ scan: Scan, settings: MetricSettings, breakdown: AskBreakdown, platform: String?, start: Date, end: Date)
         -> (table: String, time: String, filter: String?, dimension: String?) {
         let scope = PeopleScope(settings)
-        let dimension = dimension(breakdown, scope: scope, property: scan.property)
+        let dimension = dimension(breakdown, scope: scope, property: scan.property).map { AskGroup.expression($0, groups: scan.groups) }
         let expression = platform.map { platformExpression(settings, asked: $0) }
         if let people = scan.firstSeen {
             let table = firstUse(people, from: start, until: end, dimension: dimension, platform: expression)
@@ -198,6 +207,10 @@ public enum AskQueries {
             return "SELECT \(day) AS day, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY day ORDER BY day LIMIT \(AskSpan.maxDays + 1)"
         }
         let grouped = "SELECT \(day) AS day, \(dimension) AS b, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY ROLLUP(day, b)"
+        // At most five explicit groups plus missing, unmatched and the independent total. No post-count folding.
+        if !scan.groups.isEmpty {
+            return "SELECT day, b, value FROM (\(grouped)) WHERE day != '' ORDER BY day, b LIMIT \(AskSpan.maxDays * (scan.groups.count + 3))"
+        }
         // Values ranked by their sum over the span; rolled-up rows (empty value) last.
         let ranked = "SELECT day, b, value, dense_rank() OVER (ORDER BY b = '', total DESC, b) AS position FROM "
             + "(SELECT day, b, value, sum(value) OVER (PARTITION BY b) AS total FROM (\(grouped)) WHERE day != '')"
@@ -228,7 +241,7 @@ public enum AskQueries {
             return "SELECT \(columns.joined(separator: ", ")) FROM \(read.table) WHERE \(range)"
         }
         return "SELECT \(dimension) AS b, \(columns.joined(separator: ", ")) FROM \(read.table) WHERE \(range) "
-            + "GROUP BY ROLLUP(b) ORDER BY b = '' DESC, current DESC, previous DESC, b LIMIT \(windowTop + 2)"
+            + "GROUP BY ROLLUP(b) ORDER BY b = '' DESC, \(scan.order.sql) LIMIT \(windowTop + 2)"
     }
 
     /// The days after someone's first day that `retention` by day reads: each of the first two weeks, then day 30.
@@ -310,7 +323,7 @@ public enum AskQueries {
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
         let entry = "\(sends(of: steps[0].event, steps[0].filters)) AND timestamp < \(PostHogQueries.at(span.end))"
         let conditions = [entry] + steps.dropFirst().map { sends(of: $0.event, $0.filters) }
-        let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), max(clock.now, span.end))
+        let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), clock.now)
         let reached = (1...steps.count).map { "countIf(level >= \($0)) AS step\($0)" }
         let names = Array(Set(steps.map(\.event))).sorted().map(PostHogQueries.literal).joined(separator: ", ")
         return "SELECT toString(week) AS week, \(reached.joined(separator: ", ")) FROM "

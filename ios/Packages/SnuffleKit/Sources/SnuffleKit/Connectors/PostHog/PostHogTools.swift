@@ -104,6 +104,7 @@ struct PropertyStatsTool: PostHogTool {
         var filters: [AskFilter]
         var range: AskRange
         var by: String?
+        var order: PropertyStats.Order = .sends
     }
 
     let name = "property_stats"
@@ -113,11 +114,12 @@ struct PropertyStatsTool: PostHogTool {
         ToolParameter("property", ToolParameter.string("A property from event_properties: number, boolean, or text with split true."), optional: false),
         ToolParameter("where", AskFilter.parameter("Only the sends that meet these.")),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
-        ToolParameter("by", ToolParameter.string("A property with split true in event_properties, for a number or boolean property."))
+        ToolParameter("by", ToolParameter.string("A property with split true in event_properties, for a number or boolean property.")),
+        ToolParameter("order_by", ToolParameter.string("For boolean groups, rank by true_percent instead of sample size.", values: PropertyStats.Order.allCases.map(\.rawValue)))
     ]
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by`",
+        arguments: "`project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by`, `order_by` (sends or true_percent for boolean groups)",
         result: "Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets."
     )
 
@@ -126,7 +128,9 @@ struct PropertyStatsTool: PostHogTool {
         guard let property = try read.text("property") else { throw ToolInvalid(detail: "\"property\" is required: one of the event's properties.") }
         let by = try read.text("by")
         if by == property { throw ToolInvalid(detail: "\"by\" must be another property.") }
-        return Arguments(event: event, property: property, filters: try read.filters(), range: try read.range(), by: by)
+        let order = try read.choice("order_by", PropertyStats.Order.self, default: .sends)
+        if order == .rate && by == nil { throw ToolInvalid(detail: "true_percent ranks groups and needs by.") }
+        return Arguments(event: event, property: property, filters: try read.filters(), range: try read.range(), by: by, order: order)
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
@@ -146,6 +150,7 @@ struct PropertyStatsTool: PostHogTool {
     /// property only when it has few enough values to list.
     static func check(_ arguments: Arguments, in catalog: EventCatalog) throws(ToolInvalid) -> (property: EventProperty, filters: [AskFilter]) {
         let property = try catalog.property(arguments.property)
+        if arguments.order == .rate && property.kind != .boolean { throw ToolInvalid(detail: "true_percent requires a boolean property.") }
         if property.kind == .text {
             guard arguments.by == nil else { throw ToolInvalid(detail: "\"by\" splits a number or boolean; for a text property use metric_window with breakdown \"property\".") }
             _ = try catalog.split(arguments.property)
@@ -164,7 +169,7 @@ struct MetricDailyTool: PostHogTool {
     }
 
     let name = "metric_daily"
-    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Returns whole-day statistics (for the total column); filter to the requested population for its average. Default: the last 14 days. Never add up daily distinct people: use metric_window for a period."
+    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Returns whole-day statistics (for the total column); filter to the requested population for its average. Default: the last 14 days. Use groups for version families. Never sum distinct people across days or versions."
     let parameters = MetricArguments.measure + [
         ToolParameter("whole_days", ToolParameter.integer("For a typical daily level over the last N complete days (1–92), ending yesterday in the project's time zone. Use instead of from/to.")),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
@@ -172,7 +177,7 @@ struct MetricDailyTool: PostHogTool {
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`",
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication)",
         result: "One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`)."
     )
 
@@ -218,11 +223,12 @@ struct MetricWindowTool: PostHogTool {
         ToolParameter("window", ToolParameter.string("Default last_7_days, or custom when from and to are given.", values: AskWindow.allCases.map(\.rawValue))),
         MetricArguments.day("from", "For window \"custom\": first day"), MetricArguments.day("to", "For window \"custom\": last day"),
         ToolParameter("breakdown", ToolParameter.string("product: for revenue and orders only. \(MetricArguments.breakdownNote)", values: AskBreakdown.allCases.map(\.rawValue))),
+        ToolParameter("order_by", ToolParameter.string("Rank groups before limiting. share is a fraction of all, increase/decrease rank gains/losses, growth ranks relative change. events and events_per_person need event people.", values: AskWindowOrder.allCases.map(\.rawValue))),
         MetricArguments.platform
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`",
+        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication), `order_by` (current, share, increase, decrease, growth, events or events_per_person)",
         result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others)."
     )
 
@@ -434,7 +440,7 @@ struct FunnelTool: PostHogTool {
     let shapes: [ToolResultShape] = [.funnel]
     let doc = ToolDoc(
         arguments: "`project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`)",
-        result: "People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion."
+        result: "People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with step denominators, observed conversion and whether observation is complete."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
@@ -528,6 +534,16 @@ struct MetricArguments {
         }
         measure.filters = filters
         measure.property = property
+        measure.groups = try AskGroup.read(read, breakdown: breakdown)
+        if !daily {
+            measure.order = try read.choice("order_by", AskWindowOrder.self, default: .current)
+            if measure.order != .current && breakdown == .none {
+                throw ToolInvalid(detail: "order_by requires a breakdown.")
+            }
+            if (measure.order == .events || measure.order == .perPerson) && !measure.includesEventCounts {
+                throw ToolInvalid(detail: "Use metric event with count people to rank by sends or sends per person.")
+            }
+        }
         platform = try read.text("platform")
     }
 
@@ -548,6 +564,7 @@ struct MetricArguments {
     static let breakdownNote = "property: by the event property named in \"property\". A value an event does not carry is \"(none)\"."
     /// For metric `event`: which of its sends count, and the property breakdown `property` splits by.
     static let properties = [
+        AskGroup.parameter,
         ToolParameter("where", AskFilter.parameter("For event or event-defined new_users: keep records matching these properties.")),
         ToolParameter("property", ToolParameter.string("For breakdown \"property\" with event or event-defined new_users: one of its properties with split true in event_properties."))
     ]
