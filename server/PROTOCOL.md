@@ -587,6 +587,11 @@ whole object:
   when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
   For daily summaries a card carries the measured period. Days in progress are excluded from
   whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
+  A complete single-day revenue breakdown can offer a different baseline if a full local history was
+  already read. Previous day and previous week are the only supported choices. A scoped PostHog read
+  covers just its two requested windows and does not qualify. The first answer and query do not change.
+  Explicitly attaching the alternative sends its actual dates, totals and split in place of the original
+  breakdown. Removing the selection restores the original snapshot. Switching never issues a request.
   An optional `title` describes the measure in plain language, without markup, event keys or numeric
   claims. Series use `labels`. Native stages and technical property rows use `rowNames` in source order.
   `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,
