@@ -105,11 +105,12 @@ struct AskExplorationView: View {
         let button = display.otherBaseline ? String(localized: "恢复原比较")
             : comparison.sameWeekday ? String(localized: "和上周同一天比") : String(localized: "和前一天比")
         return Button {
+            var next = display
+            next.otherBaseline.toggle()
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                selected.otherBaseline.toggle()
+                onSelection?(next)
             }
-            onSelection?(display)
-            if selected.otherBaseline && !trackedComparison {
+            if next.otherBaseline && !trackedComparison {
                 trackedComparison = true
                 Analytics.askEvidence(.changeBaseline)
             }
