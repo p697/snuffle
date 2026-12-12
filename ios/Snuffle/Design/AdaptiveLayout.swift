@@ -74,6 +74,13 @@ struct AdaptiveMetrics: Equatable, Sendable {
 
     /// Minimum width for the vertical rail strip on iPhone Duo outer display and inner landscape.
     static let defaultVerticalRailWidth: CGFloat = 82
+    static let railCapsuleWidth: CGFloat = 68
+    /// The clock and signal ring sit 48 pt from the outer edge. Center only the controls
+    /// on that axis, preserving the actual safe-area width for page layout and the hinge.
+    /// A wider system inset can move the controls further in, never nearer the edge.
+    var railControlsWidth: CGFloat {
+        usesSideRail ? max(verticalRailWidth, Self.railCapsuleWidth + 2 * 14) : 0
+    }
     /// Top clearance inside the vertical rail strip reserved for camera hole, vertical clock,
     /// circular status ring, and pushed navigation `<` back button.
     static let verticalRailTopClearance: CGFloat = 234

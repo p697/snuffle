@@ -334,6 +334,13 @@ final class SnuffleUITests: XCTestCase {
     func testRefreshCountsAndShowsCards() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        let today = app.buttons["tab-today"].frame
+        if abs(today.midY - app.buttons["tab-ask"].frame.midY) > 1 {
+            let button = app.descendants(matching: .any)["refreshButton"].firstMatch.frame
+            let inset = min(today.midX - app.frame.minX, app.frame.maxX - today.midX)
+            XCTAssertEqual(inset, 48, accuracy: 1)
+            XCTAssertEqual(button.midX, today.midX, accuracy: 1)
+        }
         refresh(app)
         XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
         refresh(app)
