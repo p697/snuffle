@@ -6,6 +6,7 @@ struct AskInvestigation {
     static let metrics: Set<String> = ["metric_daily", "metric_window", "revenue_breakdown", "stripe_revenue", "revenue"]
     private var visited: Set<UUID>
     private let allowed: Bool
+    private let paired: Set<String>
     private var unchecked = [String]()
     private var timeline = false
     private var reviews = false
@@ -21,7 +22,7 @@ struct AskInvestigation {
         } else if timeline {
             hints.append("A merge is not a rollout. Say 'merged' with its date. Qualify any link immediately. Avoid asserting release, actual price or cause without direct evidence.")
         } else if reviews {
-            hints.append("If they asked for a draft, give only the draft in the requested length.")
+            hints.append("Draft requested? Give only the reply, exactly the requested length. One sentence means a single sentence including apologies. No introduction.")
         }
         if let presentation {
             hints.append(presentation)
@@ -30,11 +31,14 @@ struct AskInvestigation {
         }
         guard !hints.isEmpty else { return nil }
         let resume = !question.isEmpty && question.utf8.count <= 720 ? "\nOriginal question: \(question)" : ""
-        return "Snuffle check: \(hints.joined(separator: " ")) Answer in their language. Lead with the answer. Usually 1–3 sentences, more only for requested depth.\(resume)"
+        return "Snuffle check: \(hints.joined(separator: " ")) Answer first in their language. Prefer one or two sentences unless they want depth.\(resume)"
     }
 
     init(steps: [AskThread.Step], calls: [AskToolCall], results: [AskToolResult], allowed: Bool) {
         self.allowed = allowed
+        paired = Set(calls.compactMap { call in
+            call.name == "metric_daily" && call.arguments["groups"]?.items?.count == 2 ? call.id : nil
+        })
         // Count a failed search too: the result itself explains the gap. No loop asking for a retry.
         visited = Set(steps.compactMap { step in
             let measured = Self.metrics.contains(step.name) && !step.output.hasPrefix(#"{"error""#)
@@ -59,6 +63,8 @@ struct AskInvestigation {
         }
         if result.visual != nil {
             switch tool {
+            case "metric_daily" where paired.contains(result.callId):
+                presentation = "For a trend show [[\(name)]]. Give the last complete pair and, if useful, the exact day the lead changed (dayAndTwoGroups). No inferred migration, rollout, ranges or averages unless requested."
             case "metric_daily":
                 daySeries = name
             case "funnel":
@@ -68,7 +74,7 @@ struct AskInvestigation {
             case "metric_window", "sql":
                 presentation = "For a breakdown show [[\(name)]]: split for a single period, change only when comparing periods. Translate codes to rowNames in row order. No chart for one fact."
             case "revenue_breakdown":
-                presentation = "If explaining revenue, give the measured driver, then one qualified reason. Show the key split in [[\(name)]] only if relevant. No timeline recap."
+                presentation = "For revenue: amount, main driver, one hypothesis with uncertainty. Put the split in [[\(name)]] instead of reciting rows. Skip extra dates."
             default: break
             }
         }
