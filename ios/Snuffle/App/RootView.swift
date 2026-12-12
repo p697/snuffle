@@ -241,7 +241,7 @@ private struct RootContent: View {
             if case .verticalRail(let edge) = adaptive.chrome {
                 // Always mounted while in vertical-rail mode (never gated on keyboard notifications) so the rail
                 // appears synchronously on frame 0 and can never disappear transiently on Duo outer or inner landscape.
-                VerticalSideRail(tab: $tab, width: adaptive.verticalRailWidth)
+                VerticalSideRail(tab: $tab)
                     .frame(
                         maxWidth: .infinity,
                         maxHeight: .infinity,
@@ -667,14 +667,13 @@ private struct TabBar: View {
 /// button + open-air cat peeking stage in the bottom thumb corner.
 private struct VerticalSideRail: View {
     @Binding var tab: Tab
-    var width: CGFloat
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(\.adaptive) private var adaptive
 
     var body: some View {
         let railHeight = max(380, adaptive.sceneHeight - AdaptiveMetrics.verticalRailTopClearance)
-        let pillShape = RoundedRectangle(cornerRadius: 34, style: .continuous)
+        let pillShape = RoundedRectangle(cornerRadius: AdaptiveMetrics.railCapsuleWidth / 2, style: .continuous)
         VStack(spacing: 0) {
             VStack(spacing: 6) {
                 TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"), verticalRail: true)
@@ -685,7 +684,7 @@ private struct VerticalSideRail: View {
             }
             .padding(.horizontal, 5)
             .padding(.vertical, 10)
-            .frame(width: min(70, max(62, width - 12)))
+            .frame(width: AdaptiveMetrics.railCapsuleWidth)
             .glassBackground(in: pillShape)
             .shadow(color: Palette.shadow.opacity(0.08), radius: 12, y: 4)
 
@@ -694,7 +693,7 @@ private struct VerticalSideRail: View {
             RefreshButton(size: adaptive.isRegularWidth ? 68 : 66, tab: tab)
                 .padding(.bottom, 18)
         }
-        .frame(width: width, height: railHeight)
+        .frame(width: adaptive.railControlsWidth, height: railHeight)
         .sensoryFeedback(trigger: tab) { _, _ in
             model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
         }

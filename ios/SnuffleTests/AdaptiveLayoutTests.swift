@@ -102,6 +102,25 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertFalse(metrics.usesWideSingleColumn)
     }
 
+    func testRailControlsAlignWithStatusWithoutTakingWidthFromContent() {
+        for edge in [HorizontalEdge.leading, .trailing] {
+            for inset: CGFloat in [82, 84, 96, 110] {
+                let metrics = AdaptiveMetrics.resolve(
+                    horizontalSizeClass: .compact, verticalSizeClass: .regular,
+                    windowSize: CGSize(width: 466, height: 678),
+                    safeAreaInsets: EdgeInsets(top: 0, leading: edge == .leading ? inset : 0, bottom: 0, trailing: edge == .trailing ? inset : 0),
+                    verticalToolbarEdge: edge, hingePartiallyOpen: false
+                )
+                let center = metrics.railControlsWidth / 2
+                XCTAssertEqual(center, max(48, inset / 2))
+                XCTAssertGreaterThanOrEqual(center - AdaptiveMetrics.railCapsuleWidth / 2, 14)
+                XCTAssertLessThanOrEqual(center + AdaptiveMetrics.railCapsuleWidth / 2, inset)
+                XCTAssertEqual(metrics.contentWidth, 466 - inset)
+            }
+        }
+        XCTAssertEqual(AdaptiveMetrics().railControlsWidth, 0)
+    }
+
     func testDuoOuterDisplayFallsBackToAsymmetricSafeAreaInset() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .compact,

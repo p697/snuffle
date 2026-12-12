@@ -340,7 +340,9 @@ safe-area fallback):
   directly below the `234 pt` top clearance reserved for the camera hole, vertical clock, signal ring, and pushed `<`
   back button. Pairs a floating Liquid Glass tab capsule (`68 pt` wide, 4 roomy `56 pt`-tall tabs with `20 pt` icons
   and `12 pt` labels) with an open-air cat peeking stage and a standalone floating `66–68 pt` yellow `RefreshButton` in
-  the bottom thumb corner. Keeping tabs inside the system's trailing strip eliminates the empty right column on inner
+  the bottom thumb corner. The capsule and refresh button share the status indicators' axis, normally 48 pt
+  from the outer edge. Only the rail overlay uses this alignment. The content and the hinge layout use the
+  actual safe area. Keeping tabs inside the system's trailing strip eliminates the empty right column on inner
   landscape and reclaims the full `~867 pt` width for dual-pane content. `VerticalSideRail` stays mounted whenever
   `.verticalRail` is active (never gated on keyboard notifications), and `RootView` keeps a single stable `tabStack` so
   fold/unfold transitions preserve scroll position and navigation state.
