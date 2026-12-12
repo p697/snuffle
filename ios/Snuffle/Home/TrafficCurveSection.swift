@@ -100,14 +100,10 @@ struct TrafficCurveSection: View {
     // MARK: Top bar
 
     private func topBar(series: TrafficSeries) -> some View {
-        HStack(spacing: 8) {
-            leftMeta(series: series)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // The ranges keep their words whole; the chip or caption beside them gives way instead.
+        VStack(alignment: .leading, spacing: 4) {
             rangeBar
-                .fixedSize(horizontal: true, vertical: false)
+            leftMeta(series: series)
         }
-        .frame(minHeight: 24)
     }
 
     @ViewBuilder
@@ -153,21 +149,6 @@ struct TrafficCurveSection: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text("取消筛选 \(surface.title)"))
             .accessibilityIdentifier("clearSurfaceFilter")
-        } else {
-            Text(defaultSubtitle)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-    }
-
-    private var defaultSubtitle: LocalizedStringKey {
-        switch range {
-        case .today: "今日走势 · 虚线昨日"
-        case .last24Hours: "近 24 小时走势"
-        case .week: "近 7 天走势 · 虚线前 7 天"
-        case .month: "近 30 天走势 · 虚线前 30 天"
         }
     }
 
@@ -203,7 +184,7 @@ struct TrafficCurveSection: View {
         .minimumScaleFactor(0.8)
     }
 
-    /// Plain words, the chosen one in ink on a soft chip: quieter than a black pill beside the numbers it filters.
+    /// Keep the four ranges in fixed positions even when the chart is scrubbed or filtered.
     private var rangeBar: some View {
         HStack(spacing: 0) {
             ForEach(TrafficRange.allCases) { item in
@@ -223,18 +204,21 @@ struct TrafficCurveSection: View {
                                 .font(.system(size: 8, weight: .bold))
                         }
                     }
-                    .font(.system(size: 12, weight: chosen ? .bold : .medium))
-                    .foregroundStyle(chosen ? Palette.ink : Palette.mute)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
+                    .font(.system(size: 14, weight: chosen ? .bold : .medium))
+                    .foregroundStyle(chosen ? Palette.ink : Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, minHeight: 34)
                     .background {
                         if chosen {
-                            Capsule()
-                                .fill(Palette.track)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(Palette.card)
+                                .shadow(color: .black.opacity(0.07), radius: 2, y: 1)
                                 .matchedGeometryEffect(id: "trafficRange", in: rangePill)
                         }
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -244,8 +228,8 @@ struct TrafficCurveSection: View {
                 .accessibilityIdentifier("trafficRange-\(item.id)")
             }
         }
-        .padding(.vertical, -4)
-        .padding(.trailing, -4)
+        .padding(.horizontal, 4)
+        .background(Palette.track, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.26, dampingFraction: 0.82), value: range)
     }
 

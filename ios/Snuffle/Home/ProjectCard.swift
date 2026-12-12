@@ -7,6 +7,7 @@ import SwiftUI
 /// stays on screen while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up
 /// and the rise is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
 struct ProjectCard: View {
+    static let listKey = "overviewSurfaceList"
     @Environment(AppModel.self) private var model
     var project: Project
     /// Numbers for a project that is not saved yet (the connect flow's "连上了" page); nil on the home screen.
@@ -71,6 +72,7 @@ private struct CardContent: View, Equatable {
     @State private var trafficMetric: TrafficMetric = .uv
     @State private var trafficRange: TrafficRange = .today
     @State private var selectedSurfaceId: String?
+    @AppStorage(ProjectCard.listKey) private var listSurfaces = false
 
     static func == (lhs: CardContent, rhs: CardContent) -> Bool {
         // When editing is active, always let SwiftUI track mutations on the observable CardEditing object.
@@ -382,22 +384,43 @@ private struct CardContent: View, Equatable {
         let zero = unchanged && !fading
         let stale = staleMark(metric)
         let chip = DeltaChip(text: heroRise(metric), visible: rise != nil || zero, size: paired ? 11 : 14, flat: unchanged, collapses: true)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                caption(metric, whys: whys)
-                if paired { chip }
-            }
-            .font(.system(size: 12))
-            .frame(height: 16, alignment: .leading)
-            HStack(alignment: .center, spacing: 8) {
-                Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil), nudge: zero)
-                    .padding(.horizontal, 2)
-                    .background(alignment: .bottomLeading) {
-                        Highlighter(on: rise != nil || zero, fading: fading, height: base * 0.36, flat: unchanged)
+        let digits = HStack(spacing: 8) {
+            Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil), nudge: zero)
+                .padding(.horizontal, 2)
+                .background(alignment: .bottomLeading) {
+                    Highlighter(on: rise != nil || zero, fading: fading, height: base * 0.36, flat: unchanged)
+                }
+            if !paired { chip }
+        }
+        .frame(height: base, alignment: .leading)
+        return ViewThatFits(in: .horizontal) {
+            if !paired, metric == .totalUsers {
+                HStack(spacing: 14) {
+                    digits
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: metric.title(in: project)).foregroundStyle(Palette.ink2)
+                            whyChip(metric, in: whys)
+                        }
+                        if let stale {
+                            stale
+                        } else if let reference = referenceText(metric) {
+                            Text(reference.text).fontWeight(.semibold).foregroundStyle(reference.tone.color)
+                        }
                     }
-                if !paired { chip }
+                    .font(.system(size: 13))
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(height: base, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    caption(metric, whys: whys)
+                    if paired { chip }
+                }
+                .font(.system(size: 12))
+                .frame(height: 16, alignment: .leading)
+                digits
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -456,28 +479,73 @@ private struct CardContent: View, Equatable {
 
     /// The users' surfaces, then those watched alone under their label.
     private func surfaces(_ rows: [ProjectSurface], layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?) -> some View {
-        let users = rows.filter(\.counted)
+        let canTile = showsTraffic && rows.count >= 2
         let alone = rows.filter { !$0.counted }
         return VStack(spacing: 0) {
-            if showsTraffic, (2...4).contains(users.count), users.allSatisfy({ !$0.splitBySystem && $0.title.count <= 10 }) {
-                let columns = users.count == 4 && !adaptive.usesWideSingleColumn ? 2 : users.count
+            if canTile && !isPreview {
+                HStack {
+                    Text("按平台拆开看")
+                    Text(verbatim: "· " + trafficMetric.shortTitle)
+                    Spacer()
+                    Button {
+                        model?.feedback.select()
+                        listSurfaces.toggle()
+                        Analytics.overviewSurfaceLayout(list: listSurfaces)
+                    } label: {
+                        Label(listSurfaces ? "卡片" : "列表", systemImage: listSurfaces ? "square.grid.2x2" : "list.bullet")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Palette.track, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("surfaceLayout")
+                    .accessibilityValue(listSurfaces ? Text("列表") : Text("卡片"))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+            }
+            if canTile && !listSurfaces && editing == nil {
+                let maxColumns = adaptive.usesWideSingleColumn ? 4 : 3
+                let columns = rows.count == 4 && maxColumns == 3 ? 2 : min(rows.count, maxColumns)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
-                    ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: true, traffic: traffic, tile: true) }
+                    ForEach(rows) { surface in
+                        surfaceRow(surface, layout: layout, showsTraffic: true, traffic: traffic, tile: true)
+                            .overlay {
+                                if !surface.counted {
+                                    RoundedRectangle(cornerRadius: 10).stroke(Palette.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                    }
                 }
                 .padding(.vertical, 3)
-            } else {
-                ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
-            }
-            if !alone.isEmpty {
-                HStack(spacing: 8) {
-                    Text("单独看")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                    Line().stroke(Palette.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
+                if !alone.isEmpty {
+                    HStack(spacing: 4) {
+                        Text("单独看")
+                        Text(verbatim: "· " + alone.map(\.title).formatted(.list(type: .and)))
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
                 }
-                .frame(height: 22)
-                .accessibilityHidden(true)
-                ForEach(alone) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
+            } else {
+                ForEach(rows.filter(\.counted)) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
+                if !alone.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("单独看")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                        Line().stroke(Palette.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
+                    }
+                    .frame(height: 22)
+                    .accessibilityHidden(true)
+                    ForEach(alone) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
+                }
             }
         }
     }
@@ -503,12 +571,16 @@ private struct CardContent: View, Equatable {
             return raw > 0 ? Double(raw) : nil
         }()
         let barSlots = showsTraffic ? trafficRange.surfaceBarSlots : PostHogQueries.recentDays
-        let barValues: [Int] = showsTraffic ? (trafficSeries?.barBuckets(count: barSlots) ?? []) : (numbers?.days ?? [])
+        let barValues: [Int] = tile ? [] : showsTraffic ? (trafficSeries?.barBuckets(count: barSlots) ?? []) : (numbers?.days ?? [])
         // Each system's people are today's active people: shown beside the name only while the row shows those too.
         let showsSystems = surface.splitBySystem && (!showsTraffic || (trafficRange == .today && trafficMetric == .uv))
         let isFocused = showsTraffic && editing == nil && selectedSurfaceId == surface.id
         let isDimmed = showsTraffic && trafficRange == .month && trafficMonthLoading
+        let change = tile ? nil : trafficSeries.flatMap { series in
+            series.previousTotal.flatMap { Metric.change(Double(series.total), from: Double($0)) }
+        }
         let row = SurfaceRow(
+            change: change,
             surface: surface,
             value: showsTraffic ? trafficSeries?.total : numbers?.value(layout.perSurface),
             systems: showsSystems ? own.filter { !$0.system.isEmpty } : [],
@@ -911,6 +983,7 @@ nonisolated private struct Line: Shape {
 /// One surface on a card: its picture and name, its systems' people when it is split by system, its vertical bar
 /// chart (following the card's traffic window when the traffic curve is shown, else the last 14 days), and its number.
 private struct SurfaceRow: View {
+    var change: Metric.ReferenceText?
     var surface: ProjectSurface
     /// The row's number; nil shows "–".
     var value: Int?
@@ -935,29 +1008,25 @@ private struct SurfaceRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
                         Image(systemName: surface.shownIcon.symbol)
-                        Text(verbatim: surface.title).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(verbatim: surface.title).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) {
-                            tileValue(text).fixedSize()
-                            Spacer(minLength: 0)
-                            if let rise, !fading {
-                                DeltaChip(text: metric.delta(rise), visible: true, size: 10.5, collapses: true)
-                            } else {
-                                DayBars(values: barValues, slots: barSlots, spacing: barSpacing)
-                                    .frame(width: 44, height: 15)
+                        if let rise, !fading {
+                            HStack(spacing: 3) {
+                                tileValue(text).fixedSize()
+                                DeltaChip(text: metric.delta(rise), visible: true, size: 10, collapses: true)
                             }
                         }
                         tileValue(text)
                     }
                     .opacity(dimmed ? 0.42 : 1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(8)
             } else {
-                HStack(spacing: 10) {
+                HStack(spacing: 6) {
                     Image(systemName: surface.shownIcon.symbol)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(selected ? Palette.ink : Palette.ink2)
@@ -979,6 +1048,13 @@ private struct SurfaceRow: View {
                     DayBars(values: barValues, slots: barSlots, hot: rise != nil && !fading, spacing: barSpacing)
                         .frame(width: 52, height: 18)
                         .opacity(dimmed ? 0.42 : 1)
+                    if let change, !dimmed {
+                        Text(verbatim: change.text)
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(change.tone.color)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                     Odometer(text: text, size: NumberSize.fit(text, base: compact ? 22 : 24), color: Palette.ink)
                         .padding(.horizontal, 1)
                         .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 8) }
@@ -986,11 +1062,11 @@ private struct SurfaceRow: View {
                         .fixedSize()
                         .opacity(dimmed ? 0.42 : 1)
                 }
-                .frame(height: compact ? 35 : 38)
+                .frame(height: compact ? 44 : 38)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [surface.title, detail, "\(metricTitleOverride ?? metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [surface.title, surface.counted ? "" : String(localized: "单独看"), detail, "\(metricTitleOverride ?? metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
     }
 
     private func tileValue(_ text: String) -> some View {

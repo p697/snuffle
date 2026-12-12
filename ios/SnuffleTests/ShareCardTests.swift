@@ -83,6 +83,19 @@ final class ShareCardTests: XCTestCase {
         }
     }
 
+    func testReviewPosterUsesProjectHeaderAndKeepsStarsAndText() throws {
+        let content = ShareContent(body: .review(Project(name: "Lumen Notes", tint: .ink), rating: 5,
+                                                 title: "Excellent", body: "My favourite notebook.", place: nil),
+                                   refreshes: 3, date: .now)
+        let image = try XCTUnwrap(ShareCardView.image(content, background: .accent, accent: .yellow))
+        XCTAssertEqual(image.size.width * image.scale, 1080)
+        XCTAssertEqual(image.size.height * image.scale, 1350)
+        let poster = XCTAttachment(image: image)
+        poster.name = "review-poster"
+        poster.lifetime = .keepAlways
+        add(poster)
+    }
+
     private func answer(paragraphs: Int) -> ShareContent {
         var turn = AskTurn(question: "Q")
         turn.status = .done

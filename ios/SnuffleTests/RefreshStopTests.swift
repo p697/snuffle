@@ -4,6 +4,38 @@ import XCTest
 
 @MainActor
 final class RefreshStopTests: XCTestCase {
+    func testRevealGraceProtectsOrderWithoutBlockingReadyCards() {
+        var queue = RevealQueue<String>(count: 5)
+        XCTAssertTrue(queue.insert("B", at: 1).isEmpty)
+        XCTAssertEqual(queue.insert("A", at: 0).map { $0.1 }, ["A", "B"])
+        XCTAssertTrue(queue.insert("E", at: 4).isEmpty)
+        XCTAssertTrue(queue.insert("D", at: 3).isEmpty)
+        XCTAssertEqual(queue.release().map { $0.1 }, ["D", "E"])
+        XCTAssertEqual(queue.insert("C", at: 2).map { $0.1 }, ["C"])
+        XCTAssertTrue(queue.release().isEmpty)
+    }
+
+    func testSlowFirstReadDoesNotBlockTheSecondOrRequireAnotherEvent() async {
+        let (events, input) = AsyncStream.makeStream(of: RefreshBatch.Event.self)
+        let stream = RefreshRun.reveals(events, count: 2, grace: .milliseconds(20))
+        let snapshot = ProjectSnapshot(projectId: UUID(), fetchedAt: .now, dayStart: .now)
+        let second = expectation(description: "Second card revealed before the first completes")
+        let consumer = Task {
+            var indexes: [Int] = []
+            for await (index, _) in stream {
+                indexes.append(index)
+                if index == 1 { second.fulfill() }
+            }
+            return indexes
+        }
+        input.yield(.ready(1, RefreshResult(snapshot: snapshot)))
+        await fulfillment(of: [second], timeout: 2)
+        input.yield(.ready(0, RefreshResult(snapshot: snapshot)))
+        input.finish()
+        let order = await consumer.value
+        XCTAssertEqual(order, [1, 0])
+    }
+
     func testStopPreservesOnlyLandedProjectsAndRestartReadsAll() async throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode

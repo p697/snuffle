@@ -1551,6 +1551,9 @@ final class SnuffleUITests: XCTestCase {
         app.launch()
         refresh(app)
 
+        let presentation = app.buttons["surfaceLayout"].firstMatch
+        XCTAssertTrue(presentation.waitForExistence(timeout: 5))
+        attach(app, name: "overview-platform-cards")
         let pv = app.buttons["trafficMetric-pv"].firstMatch
         XCTAssertTrue(pv.waitForExistence(timeout: 5))
         pv.tap()
@@ -1572,6 +1575,11 @@ final class SnuffleUITests: XCTestCase {
             dismissNudge.tap()
             XCTAssertTrue(dismissNudge.waitForNonExistence(timeout: 5))
         }
+        presentation.tap()
+        XCTAssertEqual(presentation.value as? String, "列表")
+        XCTAssertTrue(range7d.isSelected)
+        XCTAssertTrue(pv.isSelected)
+        attach(app, name: "overview-platform-list")
         let visitors = app.buttons["trafficSurface-visitors"].firstMatch
         XCTAssertTrue(visitors.waitForExistence(timeout: 5))
         visitors.tap()
@@ -1579,6 +1587,9 @@ final class SnuffleUITests: XCTestCase {
         let clear = app.buttons["clearSurfaceFilter"].firstMatch
         XCTAssertTrue(clear.waitForExistence(timeout: 5))
         attach(app, name: "home-traffic-surface-filtered")
+        presentation.tap()
+        XCTAssertEqual(presentation.value as? String, "卡片")
+        XCTAssertTrue(clear.exists)
         clear.tap()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
 
