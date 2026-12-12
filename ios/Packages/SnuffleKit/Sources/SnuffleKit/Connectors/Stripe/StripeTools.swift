@@ -22,6 +22,9 @@ struct StripeRevenueTool: SourceTool {
         let span = try AskSpan.resolve(arguments, defaultDays: 28, now: now, zone: .gmt)
         var stripeProject = project
         stripeProject.metrics.revenue = .stripe
+        guard stripeProject.askRevenueCurrency != nil else {
+            return AskSales.unknownSettlementCurrency
+        }
         do {
             let days = try await provider.stripe(project).days(project: stripeProject, ending: min(now, span.end.addingTimeInterval(-1)), count: span.days, orders: false)
             return output(days, span: span, project: stripeProject)
@@ -29,6 +32,7 @@ struct StripeRevenueTool: SourceTool {
     }
 
     func demo(_ arguments: AskRange, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        guard project.stripe != nil else { return AskRun.notAvailable(.stripe, "Connect Stripe to this project.") }
         let span = try AskSpan.resolve(arguments, defaultDays: 28, now: world.now, zone: .gmt)
         let today = AskDay(world.now, in: .gmt)
         let detail = world.world.revenueDetail(for: project)

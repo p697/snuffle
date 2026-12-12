@@ -105,13 +105,26 @@ enum AskOutput {
         return fields.isEmpty ? nil : .object(fields)
     }
 
-    static func value(_ number: Double, _ measure: AskMeasure) -> AskJSON {
-        measure.metric == .revenue ? .amount(number) : .number(number, digits: 0)
-    }
+    /// The same unit and precision for a result, its step and its chart. A PostHog event may have no
+    /// configured currency. Its amounts remain decimals without a made-up dollar sign.
+    private struct Scale {
+        let revenue: Bool
+        let currency: String?
+        var unit: AskVisual.Unit? { revenue && currency == nil ? .amount : nil }
 
-    /// A number for the person's line: money as the card shows it, counts whole.
-    static func shown(_ number: Double, _ measure: AskMeasure) -> String {
-        measure.metric == .revenue ? Format.money(number) : Format.number(Int(number.rounded()))
+        init(_ measure: AskMeasure, _ project: Project) {
+            revenue = measure.metric == .revenue
+            currency = revenue ? project.posthog?.baseCurrency : nil
+        }
+
+        func value(_ number: Double, average: Bool = false) -> AskJSON {
+            .number(number, digits: revenue ? currency.map(Format.moneyDigits) ?? 2 : average ? 1 : 0)
+        }
+
+        func shown(_ number: Double) -> String {
+            guard revenue else { return Format.number(Int(number.rounded())) }
+            return currency.map { Format.money(number, currency: $0) } ?? Format.decimal(number)
+        }
     }
 
     static func header(_ project: Project, _ measure: AskMeasure, breakdown: AskBreakdown, platform: String?) -> [AskJSON.Field] {
@@ -119,6 +132,9 @@ enum AskOutput {
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "metric", value: .string(measure.metric.rawValue))
         ]
+        if measure.metric == .revenue {
+            fields.append(AskJSON.Field(key: "currency", value: project.posthog?.baseCurrency.map(AskJSON.string) ?? .null))
+        }
         if let event = measure.event {
             fields.append(AskJSON.Field(key: "event", value: .string(event)))
             fields.append(AskJSON.Field(key: "count", value: .string(measure.people ? "people" : "times")))
@@ -167,13 +183,14 @@ enum AskOutput {
         let names = read.values.keys.filter { $0 != AskQueries.other }
             .sorted { (read.values[$0]!.values.reduce(0, +), $1) > (read.values[$1]!.values.reduce(0, +), $0) }
             + (read.values[AskQueries.other] == nil ? [] : [AskQueries.other])
+        let scale = Scale(measure, project)
         var fields = header(project, measure, breakdown: breakdown, platform: platform)
         fields.append(AskJSON.Field(key: "timeZone", value: .string(zone.identifier)))
         fields += spanFields(span)
         let rows: [AskJSON]
         if breakdown == .none {
             fields.append(AskJSON.Field(key: "columns", value: ["day", .string(measure.metric.rawValue)]))
-            rows = days.map { day in [.string(day.description), value(read.total[day] ?? 0, measure)] }
+            rows = days.map { day in [.string(day.description), scale.value(read.total[day] ?? 0)] }
         } else {
             fields += breakdownFields(breakdown, measure: measure)
             if breakdown == .platform, let labels = platformLabels(names, project: project) {
@@ -181,7 +198,7 @@ enum AskOutput {
             }
             fields.append(AskJSON.Field(key: "columns", value: .array((["day", "total"] + names).map { .string($0) })))
             rows = days.map { day in
-                .array([.string(day.description), value(read.total[day] ?? 0, measure)] + names.map { value(read.values[$0]?[day] ?? 0, measure) })
+                .array([.string(day.description), scale.value(read.total[day] ?? 0)] + names.map { scale.value(read.values[$0]?[day] ?? 0) })
             }
         }
         fields.append(AskJSON.Field(key: "rows", value: .array(rows)))
@@ -193,11 +210,11 @@ enum AskOutput {
         var summary: [AskJSON.Field] = []
         if breakdown != .none { summary.append(AskJSON.Field(key: "series", value: "total")) }
         if measure.isAdditive {
-            summary.append(AskJSON.Field(key: "sum", value: value(days.reduce(0) { $0 + (read.total[$1] ?? 0) }, measure)))
+            summary.append(AskJSON.Field(key: "sum", value: scale.value(days.reduce(0) { $0 + (read.total[$1] ?? 0) })))
         }
         if let high = whole.max(by: { $0.value < $1.value }), let low = whole.min(by: { $0.value < $1.value }) {
             func statistic(_ value: Double) -> AskJSON {
-                measure.metric == .revenue ? .amount(value) : .number(value, digits: 1)
+                scale.value(value, average: true)
             }
             let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
             if whole.count > 7 {
@@ -209,8 +226,8 @@ enum AskOutput {
             }
             summary += [
                 AskJSON.Field(key: "averageWholeDay", value: statistic(average)),
-                AskJSON.Field(key: "highest", value: [.string(high.day.description), value(high.value, measure)]),
-                AskJSON.Field(key: "lowest", value: [.string(low.day.description), value(low.value, measure)])
+                AskJSON.Field(key: "highest", value: [.string(high.day.description), scale.value(high.value)]),
+                AskJSON.Field(key: "lowest", value: [.string(low.day.description), scale.value(low.value)])
             ]
         }
         if !summary.isEmpty { fields.append(AskJSON.Field(key: "summary", value: .object(summary))) }
@@ -218,20 +235,20 @@ enum AskOutput {
         let detail: String
         if breakdown == .none || names.isEmpty {
             if measure.isAdditive {
-                detail = String(localized: "共 \(shown(days.reduce(0) { $0 + (read.total[$1] ?? 0) }, measure))", bundle: .module)
+                detail = String(localized: "共 \(scale.shown(days.reduce(0) { $0 + (read.total[$1] ?? 0) }))", bundle: .module)
             } else {
                 let average = whole.isEmpty ? (read.total[days.last!] ?? 0) : whole.reduce(0) { $0 + $1.value } / Double(whole.count)
-                detail = String(localized: "日均 \(shown(average, measure))", bundle: .module)
+                detail = String(localized: "日均 \(scale.shown(average))", bundle: .module)
             }
         } else {
             detail = names.filter { $0 != AskQueries.other && $0 != AskQueries.missing }.prefix(3).map { name in
                 let label = breakdown == .platform ? platformName(name, in: project) : name
                 let sum = read.values[name]!.values.reduce(0, +)
-                return "\(label) \(shown(measure.isAdditive ? sum : sum / Double(days.count), measure))"
+                return "\(label) \(scale.shown(measure.isAdditive ? sum : sum / Double(days.count)))"
             }.joined(separator: " · ")
         }
         let trend = AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.total[$0] ?? 0) },
-                                    money: measure.metric == .revenue, partialLast: span.partialDay == days.last)
+                                    money: scale.currency != nil, currency: scale.currency, unit: scale.unit, partialLast: span.partialDay == days.last)
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: trend)
     }
 
@@ -260,13 +277,14 @@ enum AskOutput {
             if let partial = span.partialDay, until == nil { fields.append(AskJSON.Field(key: "partialDay", value: .string(partial.description))) }
             return .object(fields)
         }
+        let scale = Scale(measure, project)
         var fields = header(project, measure, breakdown: breakdown, platform: platform)
         fields.append(AskJSON.Field(key: "window", value: .string(window.rawValue)))
         fields.append(AskJSON.Field(key: "current", value: describe(pair.current, until: pair.sameTime ? pair.current.end : nil)))
         fields.append(AskJSON.Field(key: "previous", value: describe(pair.previous, until: pair.sameTime ? pair.previous.end : nil)))
         let counts = read.eventCounts[""]
         fields.append(AskJSON.Field(key: "total", value: .obj([
-            "current": value(read.current, measure), "previous": value(read.previous, measure),
+            "current": scale.value(read.current), "previous": scale.value(read.previous),
             "changePercent": AskJSON.change(read.current, from: read.previous),
             "currentEvents": counts.map { .int($0.current) }, "previousEvents": counts.map { .int($0.previous) }
         ])))
@@ -280,7 +298,7 @@ enum AskOutput {
             if withCounts { columns += ["currentEvents", "previousEvents"] }
             fields.append(AskJSON.Field(key: "columns", value: .array(columns.map(AskJSON.string))))
             fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { row in
-                var cells: [AskJSON] = [.string(row.value), value(row.current, measure), value(row.previous, measure), AskJSON.change(row.current, from: row.previous) ?? .null]
+                var cells: [AskJSON] = [.string(row.value), scale.value(row.current), scale.value(row.previous), AskJSON.change(row.current, from: row.previous) ?? .null]
                 if withCounts {
                     cells += [read.eventCounts[row.value].map { .int($0.current) } ?? .null, read.eventCounts[row.value].map { .int($0.previous) } ?? .null]
                 }
@@ -295,7 +313,7 @@ enum AskOutput {
         }
         let detail: String
         if breakdown == .none {
-            let current = shown(read.current, measure), previous = shown(read.previous, measure)
+            let current = scale.shown(read.current), previous = scale.shown(read.previous)
             switch window {
             case .today: detail = String(localized: "\(current)，昨天此时 \(previous)", bundle: .module)
             case .yesterday: detail = String(localized: "\(current)，前一天 \(previous)", bundle: .module)
@@ -306,13 +324,13 @@ enum AskOutput {
         } else {
             detail = read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.prefix(3).map { row in
                 let label = breakdown == .platform ? platformName(row.value, in: project) : row.value
-                return "\(label) \(shown(row.current, measure))"
+                return "\(label) \(scale.shown(row.current))"
             }.joined(separator: " · ")
         }
         let bars = breakdown == .none ? nil : AskVisual.bars(read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.map { row in
             AskVisual.Point(label: breakdown == .platform ? platformName(row.value, in: project) : breakdown == .country ? Format.place(row.value) ?? row.value : row.value,
                             value: row.current, previous: row.previous)
-        }, money: measure.metric == .revenue)
+        }, money: scale.currency != nil, currency: scale.currency, unit: scale.unit)
         return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query, visual: bars)
     }
 

@@ -46,7 +46,11 @@ public struct AskVisual: Codable, Hashable, Sendable {
         }
     }
 
+    /// Unlabelled decimal amounts, e.g. a sum from an event with no configured currency.
+    public enum Unit: String, Codable, Sendable { case amount }
+
     public var kind: Kind
+    public var unit: Unit?
     public var points: [Point]
     /// Drawn as money rather than a count.
     public var currency: String?
@@ -63,10 +67,11 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var insight: InsightTile?
     public var result: InsightResult?
 
-    public init(kind: Kind, points: [Point], money: Bool = false, currency: String? = nil, partialLast: Bool = false, split: String? = nil,
+    public init(kind: Kind, points: [Point], money: Bool = false, currency: String? = nil, unit: Unit? = nil, partialLast: Bool = false, split: String? = nil,
                 funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil,
                 insight: InsightTile? = nil, result: InsightResult? = nil) {
         self.kind = kind
+        self.unit = unit
         self.points = points
         self.money = money
         self.currency = currency
@@ -92,7 +97,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// A number as the chart's labels show it.
     public func text(_ value: Double) -> String {
-        money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
+        if unit == .amount { return Format.decimal(value) }
+        return money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
     }
 
     /// The days behind `value` when it is this trend's total, its average or latest whole day, or today so far: a
@@ -109,17 +115,17 @@ public struct AskVisual: Codable, Hashable, Sendable {
     }
 
     /// A trend that is worth drawing: at least three days, not all zero.
-    static func trend(_ points: [Point], money: Bool, currency: String? = nil, partialLast: Bool) -> AskVisual? {
-        let points = rounded(points, money: money)
+    static func trend(_ points: [Point], money: Bool, currency: String? = nil, unit: Unit? = nil, partialLast: Bool) -> AskVisual? {
+        let points = rounded(points, money: money, currency: currency, unit: unit)
         guard points.count >= 3, points.contains(where: { $0.value != 0 }) else { return nil }
-        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, currency: currency, partialLast: partialLast)
+        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, currency: currency, unit: unit, partialLast: partialLast)
     }
 
     /// Bars worth drawing: at least two values, not all zero.
-    static func bars(_ points: [Point], money: Bool, currency: String? = nil, split: String? = nil) -> AskVisual? {
-        let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
+    static func bars(_ points: [Point], money: Bool, currency: String? = nil, unit: Unit? = nil, split: String? = nil) -> AskVisual? {
+        let shown = rounded(points, money: money, currency: currency, unit: unit).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
         guard shown.count >= 2 else { return nil }
-        return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, split: split)
+        return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, unit: unit, split: split)
     }
 
     /// A funnel worth drawing: someone did its first step.
@@ -141,10 +147,11 @@ public struct AskVisual: Codable, Hashable, Sendable {
         return AskVisual(kind: .ratings, points: [], ratings: ratings)
     }
 
-    /// Cents and whole counts, as the model reads them: the same chart every time, whatever order the values were
-    /// added up in.
-    private static func rounded(_ points: [Point], money: Bool) -> [Point] {
-        let round = { (value: Double) in money ? (value * 100).rounded() / 100 : value.rounded() }
+    /// Use the same precision as the tool result, including currencies with three decimal places.
+    private static func rounded(_ points: [Point], money: Bool, currency: String?, unit: Unit?) -> [Point] {
+        let digits = money ? currency.map(Format.moneyDigits) ?? 2 : unit == .amount ? 2 : 0
+        let factor = pow(10, Double(digits))
+        let round = { (value: Double) in (value * factor).rounded() / factor }
         return points.map { Point(label: $0.label, value: round($0.value), previous: $0.previous.map(round)) }
     }
 }
