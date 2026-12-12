@@ -716,18 +716,29 @@ final class AskStore {
     func explain(_ item: AskAttachment, counting: MetricSettings) {
         let topic = Self.topic(explaining: item, counting: counting)
         let demo = model.settings.demoMode
-        if let found = all.last(where: { conversation in
-            conversation.demo == demo && conversation.turns.contains { turn in
-                turn.topic == topic && turn.status == .done && (!demo || turn.byRules == true)
-            }
-        }) {
-            show(found.id)
+        if let found = Self.explanation(topic, in: all, demo: demo, projects: projects(for: item.projectId), after: revokedAt) {
+            show(found)
             return
         }
         Analytics.askAttached(item.kind, from: .metricSheet)
         guard let turnId = ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [item], from: .attached) else { return }
         update(turnId) { $0.topic = topic }
         save()
+    }
+
+    /// The same metric settings can now point at another source. Check the current bindings once
+    /// per tap. Older rules-only demos never carried private data and still work offline.
+    static func explanation(_ topic: String, in conversations: [AskConversation], demo: Bool,
+                            projects: [Project], after revocation: Date) -> UUID? {
+        let access = demo ? nil : AskAccess(projects: projects).stamp
+        let counting = demo ? nil : AskCounting(projects: projects).stamp
+        return conversations.last { conversation in
+            conversation.demo == demo && conversation.turns.contains { turn in
+                guard turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
+                return demo ? turn.byRules == true
+                    : turn.askedAt > revocation && turn.access == access && turn.counting == counting
+            }
+        }?.id
     }
 
     /// "explain|<project>|<metric>|<counting>": the counting as a digest of its JSON, which stays the same across launches.
@@ -1711,6 +1722,7 @@ final class AskStore {
         var turn = AskTurn(question: question)
         let readable = task.projects.count == 1 ? projects.filter { $0.id == task.projects[0] } : projects
         turn.access = AskAccess(projects: readable).stamp
+        turn.counting = AskCounting(projects: readable).stamp
         turn.status = .done
         turn.answer = brief.answer
         turn.seconds = seconds

@@ -527,6 +527,61 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(history().map(\.photoCount), [1, 1])
     }
 
+    func testCachedMetricExplanationsUseTheSameSourceCountingAndConsent() throws {
+        var project = DemoWorld.projects[0]
+        let access = AskAccess(projects: [project]).stamp
+        let counting = try XCTUnwrap(AskCounting(projects: [project]).stamp)
+        var turn = AskTurn(question: "How?", access: access, status: .done, answer: AskAnswer(answer: "Source A"), topic: "metric")
+        func matches(demo: Bool = false, after revocation: Date = .distantPast) -> Bool {
+            let chat = AskConversation(demo: demo, turns: [turn])
+            return AskStore.explanation("metric", in: [chat], demo: demo, projects: [project], after: revocation) == chat.id
+        }
+        XCTAssertFalse(matches(), "An old explanation without a counting stamp needs a fresh read.")
+        turn.counting = counting
+        XCTAssertTrue(matches())
+        XCTAssertFalse(matches(after: turn.askedAt))
+        project.name = "Renamed"
+        XCTAssertTrue(matches())
+        let zone = project.posthog?.timeZone == "UTC" ? "Asia/Tokyo" : "UTC"
+        project.posthog?.timeZone = zone
+        XCTAssertFalse(matches())
+        turn.counting = AskCounting(projects: [project]).stamp
+        XCTAssertTrue(matches())
+        project.posthog?.projectId += 1
+        turn.counting = AskCounting(projects: [project]).stamp
+        XCTAssertFalse(matches(), "Matching counting cannot authorize another resource.")
+        turn.access = nil
+        turn.counting = nil
+        XCTAssertFalse(matches(demo: true))
+        turn.byRules = true
+        XCTAssertTrue(matches(demo: true))
+    }
+
+    func testAScopedBriefStoresTheCountingForItsOwnProject() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let store = AskStore(model: model, directory: folder)
+        let project = try XCTUnwrap(model.projects.first)
+        let task = ScheduledTask(kind: .brief, schedule: .morning, projects: [project.id])
+        let brief = await Brief.make(task, projects: model.projects) { call in
+            AskToolResult(callId: call.id, output: "{}", title: "Local")
+        }
+        let delivered = store.deliver(brief, question: "Brief", seconds: 0, for: task, projects: model.projects)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while history.load()?.first?.turns.last?.id != delivered.turn && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let saved = try XCTUnwrap(history.load()?.first?.turns.last)
+        XCTAssertEqual(saved.counting, AskCounting(projects: [project]).stamp)
+        XCTAssertNotEqual(saved.counting, AskCounting(projects: model.projects).stamp)
+        XCTAssertEqual(saved.access, AskAccess(projects: [project]).stamp)
+        try FileManager.default.removeItem(at: folder)
+    }
+
     func testMemoryChangeReadsLegacyRowsAndRoundTripsCorrections() throws {
         let old = MemoryNote(text: "Previous", fromChat: true)
         var corrected = old
