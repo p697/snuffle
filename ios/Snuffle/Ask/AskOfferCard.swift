@@ -76,10 +76,16 @@ struct AskOfferCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askOffer")
-        .sheet(isPresented: $open, onDismiss: {
+        .sheet(item: presented, onDismiss: {
             if let session { ask.offerClosed(session) }
             session = nil
-        }) { if let session { sheet(session) } }
+        }, content: sheet)
+    }
+
+    /// Pass the actual session to the sheet on its first frame. Keep it through
+    /// dismissal so a reconnect can finish saving before we settle its offer.
+    private var presented: Binding<AskOfferSession?> {
+        Binding(get: { open ? session : nil }, set: { open = $0 != nil })
     }
 
     private func go() {

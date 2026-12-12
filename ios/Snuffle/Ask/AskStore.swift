@@ -2338,7 +2338,7 @@ final class AskStore {
 /// Only the sheet the person opened may complete an offer. A background sign-in or a
 /// project added elsewhere never approves another question's use of the new connection.
 @MainActor
-final class AskOfferSession {
+final class AskOfferSession: Identifiable {
     struct Key: Hashable {
         let question: UUID
         let call: String
