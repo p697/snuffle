@@ -180,6 +180,25 @@ struct AskProjectionTests {
         #expect(AskProjection.panel(Self.selection, tool: "code", body: Self.days) == nil)
     }
 
+    @Test func aRevenueFigureUsesTheActualSplitAndCompleteCalendarDates() throws {
+        var body: JSONValue = [
+            "currency": "EUR", "chartGroup": "byPlan",
+            "before": ["from": "2026-11-16", "to": "2026-11-22"],
+            "range": ["from": "2026-11-23", "to": "2026-11-29"],
+            "byCountry": [["part": "FR", "revenue": 12, "revenueBefore": 13], ["part": "CA", "revenue": 3, "revenueBefore": 2]],
+            "byPlan": [["part": "Basic", "revenue": 10, "revenueBefore": 11], ["part": "Pro", "revenue": 5, "revenueBefore": 4]]
+        ]
+        let original = AskAnswer(answer: "Totals.\n[[r1]]")
+        let mapped = try original.verified(in: AskEvidenceTests.thread([step(body, tool: "revenue_breakdown")]))
+        let panel = try #require(mapped.exploration?.panel)
+        #expect(panel.style == .change && panel.rows.map(\.label) == ["Basic", "Pro"])
+        #expect(panel.labels.first == AskCard.Period(body["before"])?.label)
+        #expect(panel.labels.last == AskCard.Period(body["range"])?.label)
+        body.set("partialDay", "2026-11-29")
+        let partial = try original.verified(in: AskEvidenceTests.thread([step(body, tool: "revenue_breakdown")]))
+        #expect(partial.exploration == nil && partial.charts == ["daily"])
+    }
+
     @Test func comparisonsAndFunnelUseDeclaredUnitsAndDirection() throws {
         let change: JSONValue = ["ref": "r1", "view": "change", "columns": [], "labels": ["Prior", "Now"]]
         let amounts: JSONValue = ["currency": "EUR", "byProduct": [
@@ -193,6 +212,11 @@ struct AskProjectionTests {
         let periods: JSONValue = ["columns": ["platform", "current", "previous", "changePercent"], "rows": [["web", 105, 100, 5], ["app", 4, 5, -20]]]
         let window = try #require(AskProjection.panel(change, tool: "metric_window", body: periods))
         #expect(window.rows.map(\.values) == [[100, 105], [5, 4]])
+        for order in ["share", "events_per_person", "events"] {
+            var ranked = periods
+            ranked.set("orderBy", .string(order))
+            #expect(AskProjection.panel(change, tool: "metric_window", body: ranked) == nil)
+        }
         var flipped = change
         flipped.set("columns", [1, 2])
         #expect(AskProjection.panel(flipped, tool: "metric_window", body: periods) == nil)

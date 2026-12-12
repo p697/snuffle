@@ -71,6 +71,8 @@ enum AskProjection {
         let first: JSONValue
         if let plan = plans.first {
             first = plan
+        } else if tool == "revenue_breakdown", result["chartGroup"] != nil, result["partialDay"] == nil {
+            first = ["view": "change", "columns": [], "labels": []]
         } else if tool == "funnel" {
             first = ["view": "stages", "columns": [], "labels": []]
         } else if tool == "chart" {
@@ -172,7 +174,7 @@ enum AskProjection {
     }
 
     private static func copy(_ value: JSONValue?, limit: Int) -> String? {
-        guard let text = value?.text, !text.contains(where: \.isNumber) else { return nil }
+        guard let text = value?.text, !text.unicodeScalars.contains(where: CharacterSet.decimalDigits.contains) else { return nil }
         return clean(text, limit: limit)
     }
 
@@ -227,7 +229,12 @@ enum AskProjection {
         let keys = header.compactMap(\.text)
         guard keys.count == header.count, Set(keys).count == keys.count else { return nil }
         let picks: [Int]
-        if tool == "metric_window", body["more"] == true { return nil }
+        if tool == "metric_window" {
+            // A ranked share or frequency has its own units and denominator. Retain its native chart.
+            guard body["more"] != true, !["share", "events", "events_per_person"].contains(body["orderBy"]?.text ?? ""),
+                  body["current"]?["until"] == nil, body["previous"]?["until"] == nil,
+                  body["current"]?["partialDay"] == nil else { return nil }
+        }
         switch view {
         case .days:
             if columns.isEmpty && pairedGroups(body) { picks = [2, 3] }
@@ -247,7 +254,8 @@ enum AskProjection {
         }
         guard picks.allSatisfy({ $0 > 0 && keys.indices.contains($0) }) else { return nil }
         let originals = picks.map { key in body["labels"]?[keys[key]]?.text ?? keys[key] }
-        guard let headings = names(labels.isEmpty ? originals : labels), headings.count == picks.count else { return nil }
+        let periods = view == .change ? periodLabels(body) : nil
+        guard let headings = names(periods ?? (labels.isEmpty ? originals : labels)), headings.count == picks.count else { return nil }
         // Preserve the named group-to-column mapping. A reversed legend would invert the story.
         if view == .days, !labels.isEmpty {
             for (index, label) in labels.enumerated() {
@@ -276,19 +284,30 @@ enum AskProjection {
                      partialLast: partial != nil, caption: note)
     }
 
+    private static func periodLabels(_ body: JSONValue) -> [String]? {
+        guard let prior = AskCard.Period(body["previous"] ?? body["before"]),
+              let current = AskCard.Period(body["current"] ?? body["range"]),
+              prior.to < current.from else { return nil }
+        return [prior.label, current.label]
+    }
+
     private static func revenue(_ body: JSONValue, view: Panel.Style, columns: [Int],
                                 labels: [String], note: String?) -> Panel? {
         // Select an actual dimension, never an invented combination or a sum of overlapping splits.
         let splits = ["byProduct", "byPlan", "byCountry", "byKind", "byStore"]
         let total = view == .change ? 2 : 1
-        guard columns.count <= 1, labels.count == total, let currency = body["currency"]?.text else { return nil }
+        let headings = view == .change ? periodLabels(body) ?? labels : labels
+        guard columns.count <= 1, headings.count == total, names(headings) != nil,
+              view != .change || body["partialDay"] == nil, let currency = body["currency"]?.text else { return nil }
         let key: String
         if let index = columns.first {
             guard splits.indices.contains(index) else { return nil }
             key = splits[index]
         } else {
-            guard let available = splits.first(where: { body[$0]?.items?.isEmpty == false }) else { return nil }
-            key = available
+            let available = splits.filter { body[$0]?.items?.isEmpty == false }
+            guard let selected = body["chartGroup"]?.text ?? (available.count == 1 ? available.first : nil),
+                  available.contains(selected) else { return nil }
+            key = selected
         }
         guard let parts = body[key]?.items, (2...8).contains(parts.count) else { return nil }
         var rows: [Row] = []
@@ -303,7 +322,7 @@ enum AskProjection {
                 rows.append(Row(label: name, values: [value]))
             }
         }
-        return Panel(style: view, labels: labels, rows: rows, money: true, currency: currency,
+        return Panel(style: view, labels: headings, rows: rows, money: true, currency: currency,
                      partialLast: body["partialDay"] != nil, caption: note)
     }
 }
