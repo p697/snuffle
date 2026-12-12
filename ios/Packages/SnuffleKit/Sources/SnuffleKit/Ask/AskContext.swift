@@ -64,14 +64,28 @@ public enum AskContext {
         if let snapshot = cache.snapshots[project.id] {
             fields["refreshedAt"] = .string(stamp(snapshot.fetchedAt))
             fields["numbers"] = .array(numbers(snapshot, project: project) { name($0, project) })
-            if !snapshot.dailyActive.isEmpty {
-                // Oldest first, today (partial) last.
-                fields["activeLast14Days"] = .array(snapshot.dailyActive.map { .number(Double($0)) })
+            if let partial = snapshot.dailyActive.last {
+                // The tail is incomplete even after midnight: the refresh, not the question,
+                // fixes its date. Keep it out of the comparable series and cap legacy arrays.
+                let zone = AskOutput.zone(project)
+                let day = AskDay(snapshot.dayStart, in: zone)
+                let whole = snapshot.dailyActive.suffix(14).dropLast()
+                var daily: [String: JSONValue] = [
+                    "partial": ["day": .string(day.description), "value": .number(Double(partial))]
+                ]
+                if !whole.isEmpty {
+                    daily["complete"] = [
+                        "from": .string(day.adding(days: -whole.count, in: zone).description),
+                        "to": .string(day.adding(days: -1, in: zone).description),
+                        "values": .array(whole.map { .number(Double($0)) })
+                    ]
+                }
+                fields["dailyActive"] = .object(daily)
             }
             if !snapshot.platforms.isEmpty {
                 // Everyone ever counted (the total users), not who is active now.
                 let counts = Dictionary(snapshot.platforms.map { ($0.name.isEmpty ? "unknown" : $0.name, $0.count) }, uniquingKeysWith: +)
-                fields["totalUsersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
+                fields["lifetimeUsersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
             }
             let failing = snapshot.failures.map { failure -> JSONValue in
                 .object(["source": .string(failure.connector.rawValue), "signIn": .bool(failure.kind?.needsSignIn == true)])

@@ -76,6 +76,27 @@ struct AskRatingsTests {
         #expect(record["rating"] == nil && record["starsOneToFive"] == nil && record["ratingsOneOrTwoStars"] == nil)
     }
 
+    @Test func comparingMarketsDoesNotRequireReturningAnyReviewText() async throws {
+        let lumen = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let result = await AskToolsTests.demo("reviews", #"{"store":"all","limit":0}"#, project: lumen)
+        let output = try #require(JSONValue.parse(result.output))
+        let stores = try #require(output["ratings"]?.items)
+        #expect(stores.count == 2)
+        #expect(output["reviews"] == [] && result.items == nil && result.visual == nil)
+        for store in stores {
+            let regions = try #require(store["byCountry"]?.items)
+            #expect((1...5).contains(regions.count))
+            #expect(regions.contains { $0["country"] == "US" && $0["rating"] != nil })
+            #expect(store["version"] == nil)
+        }
+        let play = try #require(stores.first { $0["store"] == "google_play" })
+        #expect(play["rating"] == nil && play["ratings"] == 612)
+        let withoutText = AskReviews.rating(.googlePlay, listing: StoreListing(regions: (0..<9).map {
+            RegionRating(country: "m\($0)", rating: 4, count: nil)
+        }), zone: .gmt, now: .now, compact: true, comparing: true)
+        #expect(JSONValue.parse(withoutText.text)?["byCountry"]?.items?.count == 5)
+    }
+
     @Test func numbersAreBoundToTheirStoreAndTheirStarBin() {
         let thread = AskEvidenceTests.thread([
             .init(callId: "both", name: "reviews", arguments: [:],

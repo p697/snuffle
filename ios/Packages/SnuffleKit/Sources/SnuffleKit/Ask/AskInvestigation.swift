@@ -30,7 +30,7 @@ struct AskInvestigation {
             return "For customer advice, give only the words to send. Treat a reproduction as a possibility for this user. Never assure them their data is safe, promise a recovery or offer to notify them. No internal notes."
         }
         if !tools.isDisjoint(with: metrics) {
-            return "Answer just the follow-up. One requested reason or next check means one. For a new baseline read its exact dates unless already summarized. No extra time periods."
+            return "Keep the metric, population and dates unless changed. A new baseline needs its own window. Use the independent total, never estimate overlap from a group sum. No field paths or extra periods."
         }
         return nil
     }
@@ -53,13 +53,13 @@ struct AskInvestigation {
             hints.append("For status alone give only the fields asked. For launch impact check measured outcomes with equal complete days around the launch, plus concurrent changes.")
         }
         if reviews {
-            hints.append("Draft requested? Only the reply, exactly their length. No introduction or unverified remedy.")
+            hints.append("Count? State the local review scope, even at zero. Draft? Only the reply, exactly their length. No unverified remedy, follow-up promise or request for account details.")
         }
         if revenue {
             hints.append("For realized subscription revenue or its mix, read revenue_breakdown. MRR alone cannot explain its drivers, payment mix or bank deposits.")
         }
         if totals {
-            hints.append("For people use total. Read the exact gap in groupCheck.current.minusTotal or groupCheck.previous.minusTotal. Even zero does not imply additivity. No inferred rounding, migration or missing events.")
+            hints.append("For people use total. The signed gap (groupCheck.current.minusTotal or previous.minusTotal) is arithmetic only. A small or zero gap cannot rule out overlap. Omit field paths.")
         }
         if comparison {
             hints.append("Use summary.comparison, including delta from unrounded averages. State the two windows. The anchor is excluded.")

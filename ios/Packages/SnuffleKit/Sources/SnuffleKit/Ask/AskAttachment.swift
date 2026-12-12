@@ -134,7 +134,15 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         let totals = days.indices.map { index in parts.reduce(0) { $0 + ($1.values.indices.contains(index) ? $1.values[index] : 0) } }
         var values: [String: JSONValue] = extra.merging(["days": .array(days.map(JSONValue.string)), "total": .array(totals.map { .number($0) })]) { $1 }
         if parts.count > 1 {
-            values["byPart"] = .object(Dictionary(parts.map { ($0.name, JSONValue.array($0.values.map { .number($0) })) }, uniquingKeysWith: { first, _ in first }))
+            // The chart keeps its parts by position. In the attachment a name is a key. If names
+            // repeat, number every part locally so even a literal "1 · Twin" cannot hide a series.
+            let numbered = Set(parts.map(\.name)).count != parts.count
+            var series: [String: JSONValue] = [:]
+            for (index, part) in parts.enumerated() {
+                let key = numbered ? Format.number(index + 1) + " · " + part.name : part.name
+                series[key] = .array(part.values.map { .number($0) })
+            }
+            values["byPart"] = .object(series)
         }
         if money { values["money"] = .bool(true) }
         if partialLast { values["lastDayPartial"] = .bool(true) }
