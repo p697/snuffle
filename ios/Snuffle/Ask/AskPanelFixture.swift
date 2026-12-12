@@ -70,6 +70,7 @@ enum AskPanelFixture {
             var earlier = turn
             earlier.id = UUID()
             earlier.questionId = UUID()
+            earlier.answer = AskAnswer(answer: title, charts: ["a", "b"])
             let between = (1..<AskThread.maxHistory).map { _ in
                 AskTurn(question: title, status: .done, answer: .init(answer: title))
             }
