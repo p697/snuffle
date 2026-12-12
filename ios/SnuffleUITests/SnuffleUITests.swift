@@ -3224,7 +3224,9 @@ final class SnuffleUITests: XCTestCase {
         card.tap()
         XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 23'")).firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 16'")).firstMatch.exists)
+        let prior = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PostHog' AND label CONTAINS 'Nov 16'")).firstMatch
+        XCTAssertTrue(prior.exists)
+        XCTAssertLessThan(prior.frame.midY, app.buttons["askCardFollowUp"].frame.minY)
         attach(app, name: "ask-evidence-\(language)")
     }
 
