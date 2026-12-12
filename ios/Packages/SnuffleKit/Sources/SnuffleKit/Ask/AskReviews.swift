@@ -175,7 +175,7 @@ enum AskReviews {
         ]
         let listings = cache.listings[project.id]
         if limit > 0 {
-            fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map { rating($0, listing: listings?[$0], zone: zone) })))
+            fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map { rating($0, listing: listings?[$0], zone: zone, now: now) })))
         }
         var filter = filters.fields
         filter.append(AskJSON.Field(key: "days", value: .int(days)))
@@ -200,7 +200,7 @@ enum AskReviews {
                           visual: limit == 0 ? nil : AskVisual.ratings(drawn), items: limit == 0 ? nil : AskItems(.review, ids: shown.map(\.id)))
     }
 
-    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone) -> AskJSON {
+    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone, now: Date) -> AskJSON {
         guard let listing else { return .obj(["store": .string(AskRun.sourceName(platform)), "read": false]) }
         let regions = listing.regions.prefix(5).map { region in
             AskJSON.obj([
@@ -216,6 +216,7 @@ enum AskReviews {
             "starsOneToFive": platform == .appStore ? listing.stars.map { .array($0.map { .int($0) }) } : nil,
             "byCountry": regions.isEmpty ? nil : .array(regions),
             "version": listing.version.map { .string($0) },
+            "versionStale": platform == .appStore && listing.version != nil && !listing.hasFreshVersion(at: now) ? .bool(true) : nil,
             "installs": listing.installs.map { .string($0) },
             "crashRatePercent": listing.crashRate.map { .number($0 * 100, digits: 2) },
             "anrRatePercent": listing.anrRate.map { .number($0 * 100, digits: 2) },

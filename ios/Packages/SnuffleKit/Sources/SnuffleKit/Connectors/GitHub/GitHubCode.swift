@@ -19,7 +19,7 @@ public struct CodeHit: Hashable, Sendable, Identifiable {
 
 /// One file, or a folder's entries, as the code tool reads it.
 enum CodeFile: Hashable, Sendable {
-    case file(repository: String, path: String, text: String, url: URL?)
+    case file(repository: String, path: String, text: String?, url: URL?, blob: String? = nil)
     case folder(repository: String, path: String, entries: [String], url: URL?)
 }
 
@@ -27,8 +27,8 @@ enum CodeFile: Hashable, Sendable {
 /// requests a minute, a file one point of the 5,000 an hour.
 extension GitHubClient {
     /// Files in `repositories` where all of `words` appear, best match first, with the lines that matched.
-    func codeSearch(_ words: [String], repositories: [String]) async throws -> (total: Int, hits: [CodeHit]) {
-        guard !repositories.isEmpty, !words.isEmpty else { return (0, []) }
+    func codeSearch(_ words: [String], repositories: [String]) async throws -> (total: Int, hits: [CodeHit], partial: Bool) {
+        guard !repositories.isEmpty, !words.isEmpty else { return (0, [], false) }
         let query = (words.map(CodeTool.quoted) + repositories.map { "repo:\($0)" }).joined(separator: " ")
         var request = rest("search/code", ["q": query, "per_page": "\(CodeTool.maxResults)"])
         request.setValue("application/vnd.github.text-match+json", forHTTPHeaderField: "Accept")
@@ -42,25 +42,31 @@ extension GitHubClient {
                 let text_matches: [Match]?
             }
             let total_count: Int
+            let incomplete_results: Bool?
             let items: [Item]
         }
         let page = try await http.decode(Page.self, request, connector: .github)
-        let hits = page.items.map { item in
+        let allowed = Set(repositories.map { $0.lowercased() })
+        guard page.items.allSatisfy({ allowed.contains($0.repository.full_name.lowercased()) }) else {
+            throw SourceError.invalidResponse(.github, "Search returned a repository outside this project.")
+        }
+        let hits = page.items.prefix(CodeTool.maxResults).map { item in
             CodeHit(
                 repository: item.repository.full_name, path: item.path,
                 lines: (item.text_matches ?? []).compactMap(\.fragment),
                 url: item.html_url.flatMap(URL.init(string:))
             )
         }
-        return (page.total_count, hits)
+        return (page.total_count, hits, page.incomplete_results == true)
     }
 
-    /// The file or folder at `path` on the default branch of `repository`; nil when there is none.
-    func codeFile(_ path: String, repository: String) async throws -> CodeFile? {
+    /// One Contents request, at the requested ref or the default branch. A missing ref never retries at HEAD.
+    func codeFile(_ path: String, repository: String, ref: String? = nil) async throws -> CodeFile? {
         let encoded = path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
         let data: Data
         do {
-            data = try await http.send(rest("repos/\(repository)/contents/\(encoded)"), connector: .github)
+            let query = ref.map { ["ref": $0] } ?? [:]
+            data = try await http.send(rest("repos/\(repository)/contents/\(encoded)", query), connector: .github)
         } catch SourceError.http(.github, 404, _) {
             return nil
         }
@@ -70,27 +76,31 @@ extension GitHubClient {
                 guard let name = entry["name"]?.string else { return nil }
                 return entry["type"]?.string == "dir" ? name + "/" : name
             }
-            return .folder(repository: repository, path: path, entries: names, url: CodeTool.webURL(repository, path))
+            return .folder(repository: repository, path: path, entries: names, url: CodeTool.webURL(repository, encoded, ref: ref))
         }
         guard json["type"]?.string == "file" else { return nil }
         let url = json["html_url"]?.string.flatMap(URL.init(string:))
-        guard let content = json["content"]?.string,
-              let bytes = Data(base64Encoded: content.replacingOccurrences(of: "\n", with: "")) else {
-            // Past 1 MB GitHub sends no content.
-            return .file(repository: repository, path: path, text: "", url: url)
+        let text: String?
+        if let content = json["content"]?.text, content.utf8.count <= 1_500_000, json["encoding"]?.string != "none",
+           let bytes = Data(base64Encoded: content.replacingOccurrences(of: "\n", with: "")),
+           bytes.count <= 1_048_576, !bytes.contains(0) {
+            text = String(data: bytes, encoding: .utf8)
+        } else {
+            text = nil
         }
-        return .file(repository: repository, path: path, text: String(decoding: bytes, as: UTF8.self), url: url)
+        return .file(repository: repository, path: path, text: text, url: url, blob: json["sha"]?.string)
     }
 }
 
 /// `code`: what the product's code says, for what an event means and when it is sent, how a feature works or is
-/// gated, and what a screen offers. Reads the default branch of the project's repositories; nothing names a person.
+/// gated, and what a screen offers. Search reads the default branch. File reads can pin a version.
 struct CodeTool: SourceTool {
     struct Arguments: Equatable, Sendable {
         var words: [String]
         var path: String?
         var repository: String?
         var around: String?
+        var ref: String?
     }
 
     static let maxResults = 10
@@ -102,17 +112,18 @@ struct CodeTool: SourceTool {
     static let places = 3
 
     let name = "code"
-    let summary = "The product's own code in its GitHub repositories (default branch). search: files where all its words appear, such as an event name (\"purchase_succeeded\"), a screen, a feature or a setting, with the lines that matched (up to 10 files). path: one file with numbered lines, or a folder's entries; around keeps the lines near a word. For event meaning, follow its tracking call to the executing code. A declaration lists allowed outcomes; the callback or branch shows which action actually happened. Use a known path and around for follow-up reads. If search is rate_limited, stop searching; file reads use a separate quota."
+    let summary = "Search GitHub's default branch for matching lines in up to 10 files, then read a path near a word. For event meaning, follow declarations to the executing branch or callback. Compare the same path at known refs for version questions. A merge alone does not prove release or adoption. If search is rate_limited, stop searching; file reads use a separate quota."
     let parameters = [
         ToolParameter("search", ToolParameter.string("Words or a name all of which a file must contain, as written in code (often English): \"paywall_shown\", \"onboarding step\". At most five words.")),
         ToolParameter("path", ToolParameter.string("A file or folder from a search result or a pull request, e.g. \"apps/mobile/src/services/analytics/events.ts\"; \"\" is the repository's top folder.")),
         ToolParameter("repository", ToolParameter.string("owner/repo, for path when the project has several repositories, or to search one.")),
+        ToolParameter("ref", ToolParameter.string("With path only: a known GitHub tag, branch or commit SHA. Omit for the default branch.")),
         ToolParameter("around", ToolParameter.string("With path: only the lines near this word (each of its first \(CodeTool.places) places, \(CodeTool.context) lines either side)."))
     ]
     let shapes: [ToolResultShape] = []
     let doc = ToolDoc(
-        arguments: "`project`, `search` (words a file must all contain) or `path` (a file or folder) with `repository` (owner/repo, when the project has several) and `around` (a word to read near)",
-        result: "search: the files where the words appear (≤ \(CodeTool.maxResults), best first; GitHub's code search over the default branch), each with its repository, path, URL and the lines that matched (≤ \(CodeTool.hitCharacters) characters). path: a file's numbered lines (≤ \(CodeTool.fileCharacters / 1_000),000 characters; with `around`, the \(CodeTool.context) lines either side of each of its first \(CodeTool.places) places), or a folder's entries. Never an author."
+        arguments: "`project`, `search` (words a file must all contain) or `path` (a file or folder), optional `repository` (required for a path with multiple repositories), `ref` (branch, tag or commit for a path, default HEAD) and `around` (a word to read near)",
+        result: "search: the files where the words appear (≤ \(CodeTool.maxResults), best first; GitHub's code search over the default branch), each with its repository, path, URL and the lines that matched (≤ \(CodeTool.hitCharacters) characters). path: the requested ref, file blob SHA when available and numbered lines (≤ \(CodeTool.fileCharacters / 1_000),000 characters; with `around`, the \(CodeTool.context) lines either side of each of its first \(CodeTool.places) places), or a folder's entries. Never an author."
     )
 
     func offered(to project: Project) -> Bool { !project.links(.github).isEmpty }
@@ -124,9 +135,19 @@ struct CodeTool: SourceTool {
         if case .string(let text)? = read.values["path"] { path = text.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
         let around = try read.text("around")
         guard words.isEmpty != (path == nil) else { throw ToolInvalid(detail: "Give either \"search\" (words) or \"path\" (a file or folder).") }
-        if let path, path.contains("..") { throw ToolInvalid(detail: "\"path\" must be a path in the repository.") }
+        if let path, path.utf8.count > 1024 || path.contains("..") || path.contains(where: { $0.isNewline }) {
+            throw ToolInvalid(detail: "\"path\" must be a path in the repository, up to 1024 bytes.")
+        }
         if around != nil, path == nil { throw ToolInvalid(detail: "\"around\" goes with \"path\".") }
-        return Arguments(words: words, path: path, repository: try read.text("repository"), around: around)
+        let ref = try read.text("ref")
+        if let ref {
+            guard path != nil, ref.utf8.count <= 200, !ref.contains(".."), !ref.hasPrefix("-"), !ref.hasSuffix("."),
+                  ref.wholeMatch(of: /[\p{L}\p{N}._\/-]+/) != nil,
+                  ref.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.hasSuffix(".lock") }) else {
+                throw ToolInvalid(detail: "Use ref with a path and a branch, tag or commit SHA (up to 200 bytes). Search reads only the default branch.")
+            }
+        }
+        return Arguments(words: words, path: path, repository: try read.text("repository"), around: around, ref: ref)
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
@@ -146,24 +167,35 @@ struct CodeTool: SourceTool {
             if let path = arguments.path {
                 return try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
                     guard let repository = try await client.names(of: [first.resourceId]).first else { return AskWork.notFound(path, .github) }
-                    return Self.read(try await client.codeFile(path, repository: repository), arguments: arguments, project: project)
+                    return Self.read(try await client.codeFile(path, repository: repository, ref: arguments.ref), arguments: arguments, project: project)
                 }
             }
             // Each connection's token sees only its own repositories (a personal account and an organization).
             var connections: [UUID] = []
             for link in links { if let id = link.connectionId, !connections.contains(id) { connections.append(id) } }
             var (hits, total, read): ([CodeHit], Int, [String]) = ([], 0, [])
+            var failures: [WorkFailure] = []
             for connectionId in connections {
-                let ids = links.filter { $0.connectionId == connectionId }.map(\.resourceId)
-                let (names, found) = try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
-                    let names = try await client.names(of: ids)
-                    return (names, try await client.codeSearch(arguments.words, repositories: names))
+                let connected = links.filter { $0.connectionId == connectionId }
+                let ids = connected.map(\.resourceId)
+                do {
+                    let (names, found) = try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
+                        let names = try await client.names(of: ids)
+                        guard !names.isEmpty else { throw SourceError.invalidResponse(.github, "No accessible repository returned.") }
+                        return (names, try await client.codeSearch(arguments.words, repositories: names))
+                    }
+                    read += names
+                    hits += found.hits
+                    total += found.total
+                    if names.count < ids.count || found.partial {
+                        failures.append(WorkFailure(source: .github, error: SourceError.invalidResponse(.github, "Incomplete code search."), part: "search"))
+                    }
+                } catch {
+                    failures.append(WorkFailure(source: .github, error: error, part: connected.map(\.name).joined(separator: ", ")))
                 }
-                read += names
-                hits += found.hits
-                total += found.total
             }
-            return Self.found(hits, total: total, arguments: arguments, project: project, read: read)
+            if read.isEmpty, let failure = failures.first { return AskRun.failed(.github, failure.error) }
+            return Self.found(hits, total: total, arguments: arguments, project: project, read: read, failures: failures)
         } catch {
             return AskRun.failed(.github, error)
         }
@@ -171,7 +203,8 @@ struct CodeTool: SourceTool {
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
         let links = try Self.repositories(arguments, project: project)
-        let files = DemoCode.files.filter { file in links.contains { $0.name == file.repository } }
+        guard !links.isEmpty else { return AskRun.notAvailable(.github, "This project has no GitHub connected.") }
+        let files = DemoCode.files(at: arguments.ref).filter { file in links.contains { $0.name == file.repository } }
         if let path = arguments.path {
             guard let repository = links.first?.name else { return AskWork.notFound(path, .github) }
             let inside = files.filter { $0.repository == repository }
@@ -200,7 +233,7 @@ struct CodeTool: SourceTool {
     // MARK: Output
 
     /// The search's files as the model reads them.
-    static func found(_ hits: [CodeHit], total: Int, arguments: Arguments, project: Project, read: [String]) -> AskOutcome {
+    static func found(_ hits: [CodeHit], total: Int, arguments: Arguments, project: Project, read: [String], failures: [WorkFailure] = []) -> AskOutcome {
         let results: [AskJSON] = hits.prefix(maxResults).map { hit in
             let lines = hit.lines.joined(separator: "\n…\n")
             return .obj([
@@ -213,10 +246,13 @@ struct CodeTool: SourceTool {
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "search", value: .array(arguments.words.map { .string($0) })),
+            AskJSON.Field(key: "ref", value: "HEAD"),
             AskJSON.Field(key: "read", value: .array(read.map { .string($0) })),
             AskJSON.Field(key: "files", value: .int(total)),
-            total == 0 ? AskJSON.Field(key: "note", value: "No file has all these words: try fewer, or the name as code writes it (snake_case, camelCase).") : nil,
-            total > hits.count ? AskJSON.Field(key: "more", value: "More files match: add a word or search one repository.") : nil,
+            AskWork.unread(failures).map { AskJSON.Field(key: "unread", value: $0) },
+            failures.isEmpty ? nil : AskJSON.Field(key: "status", value: "partial"),
+            total == 0 && failures.isEmpty ? AskJSON.Field(key: "note", value: "No matching indexed file. Try fewer words or the name as written in code.") : nil,
+            total > results.count ? AskJSON.Field(key: "more", value: "More files match: add a word or search one repository.") : nil,
             AskJSON.Field(key: "results", value: .array(results))
         ].compactMap { $0 }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(total) 个文件", bundle: .module), source: .github)
@@ -226,24 +262,37 @@ struct CodeTool: SourceTool {
     static func read(_ file: CodeFile?, arguments: Arguments, project: Project) -> AskOutcome {
         switch file {
         case nil:
-            return AskWork.notFound(arguments.path ?? "", .github)
+            let ref = arguments.ref ?? "HEAD"
+            let path = arguments.path ?? ""
+            return AskOutcome(json: .obj([
+                "error": "not_found", "source": "github", "path": .string(path), "ref": .string(ref),
+                "detail": "The path or ref was not found or is inaccessible. No other version was read."
+            ]), detail: String(localized: "没找到 \(path)", bundle: .module), source: .github)
         case .folder(let repository, let path, let entries, let url)?:
             return AskOutcome(json: .obj([
                 "project": .string(AskRun.id(of: project)),
                 "repository": .string(repository),
                 "path": .string(path),
+                "ref": .string(arguments.ref ?? "HEAD"),
                 "url": url.map { .string($0.absoluteString) },
                 "entries": .array(entries.prefix(200).map { .string($0) }),
                 "note": entries.count > 200 ? .string("The first 200 of \(entries.count) entries.") : nil
             ]), detail: String(localized: "\(entries.count) 项", bundle: .module), source: .github)
-        case .file(let repository, let path, let text, let url)?:
+        case .file(let repository, let path, let text, let url, let blob)?:
+            guard let text else {
+                return AskOutcome(json: .obj([
+                    "error": "unreadable", "source": "github", "path": .string(path), "ref": .string(arguments.ref ?? "HEAD"),
+                    "detail": "The file is over 1 MiB, binary, or unavailable as UTF-8 text."
+                ]), source: .github)
+            }
             let lines = text.components(separatedBy: "\n")
-            // GitHub sends no content past 1 MB.
-            let (shown, note) = text.isEmpty ? ("", "Empty, or over 1 MB, which GitHub does not send: search for the word instead.") : excerpt(lines, around: arguments.around)
+            let (shown, note) = text.isEmpty ? ("", "Empty file.") : excerpt(lines, around: arguments.around)
             return AskOutcome(json: .obj([
                 "project": .string(AskRun.id(of: project)),
                 "repository": .string(repository),
                 "path": .string(path),
+                "ref": .string(arguments.ref ?? "HEAD"),
+                "blobSHA": blob.map { .string($0) },
                 "url": url.map { .string($0.absoluteString) },
                 "lineCount": .int(lines.count),
                 "note": note.map { .string($0) },
@@ -255,14 +304,24 @@ struct CodeTool: SourceTool {
     /// The lines to show, numbered: near each of `around`'s first places, else from the top; cut to
     /// `fileCharacters`, with a note on what was left out.
     static func excerpt(_ lines: [String], around: String?) -> (String, String?) {
-        func numbered(_ range: Range<Int>) -> String { range.map { "\($0 + 1)\t\(lines[$0])" }.joined(separator: "\n") }
+        func numbered(_ range: Range<Int>) -> String {
+            var text = "", remaining = fileCharacters + 1
+            for index in range {
+                let line = "\(index + 1)\t\(lines[index].prefix(remaining))"
+                if !text.isEmpty { text.append("\n") }
+                text += line
+                remaining -= line.count
+                if remaining <= 0 { break }
+            }
+            return text
+        }
         var note: String?
         var text: String
         if let around {
-            let places = lines.indices.filter { lines[$0].localizedCaseInsensitiveContains(around) }
+            let places = Array(lines.indices.lazy.filter { lines[$0].localizedCaseInsensitiveContains(around) }.prefix(Self.places + 1))
             guard !places.isEmpty else { return ("", "\"\(around)\" is not in this file.") }
             var ranges: [Range<Int>] = []
-            for place in places {
+            for place in places.prefix(Self.places) {
                 let range = max(0, place - context)..<min(lines.count, place + context + 1)
                 if let last = ranges.last, last.upperBound >= range.lowerBound {
                     ranges[ranges.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
@@ -271,9 +330,7 @@ struct CodeTool: SourceTool {
                 }
             }
             text = ranges.map(numbered).joined(separator: "\n…\n")
-            if places.count > ranges.map({ range in places.filter(range.contains).count }).reduce(0, +) {
-                note = "\"\(around)\" appears \(places.count) times; the first places are shown."
-            }
+            if places.count > Self.places { note = "Showing the first \(Self.places) matches for \"\(around)\"." }
         } else {
             text = numbered(0..<lines.count)
         }
@@ -317,7 +374,7 @@ struct CodeTool: SourceTool {
         word.unicodeScalars.allSatisfy(CharacterSet.alphanumerics.contains) ? word : "\"\(word)\""
     }
 
-    static func webURL(_ repository: String, _ path: String) -> URL? {
-        URL(string: "https://github.com/\(repository)/tree/HEAD/\(path)")
+    static func webURL(_ repository: String, _ path: String, ref: String? = nil) -> URL? {
+        URL(string: "https://github.com/\(repository)/tree/\(ref ?? "HEAD")/\(path)")
     }
 }

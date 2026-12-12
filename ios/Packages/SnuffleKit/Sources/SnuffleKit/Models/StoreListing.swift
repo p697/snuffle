@@ -17,6 +17,9 @@ public struct StoreListing: Codable, Sendable, Equatable {
     /// country first, so the first one is the rating its owner sees in the store.
     public var regions: [RegionRating]
     public var version: String?
+    /// Public iOS storefront evidence. A ratings refresh can succeed without returning a version.
+    public var versionReadAt: Date?
+    public var versionCountry: String?
     /// When the current version came out (App Store) or the listing last changed (Google Play).
     public var updated: Date?
     /// Google Play's install band as its page writes it: "1K+".
@@ -63,6 +66,10 @@ public struct StoreListing: Codable, Sendable, Equatable {
         readAt.map { now.timeIntervalSince($0) >= Self.readInterval || $0 > now } ?? true
     }
 
+    func hasFreshVersion(at now: Date) -> Bool {
+        version != nil && versionReadAt.map { (0..<Self.readInterval).contains(now.timeIntervalSince($0)) } == true
+    }
+
     public func needsPages(at now: Date) -> Bool {
         pagesReadAt.map { now.timeIntervalSince($0) >= Self.pageInterval || $0 > now } ?? true
     }
@@ -104,9 +111,14 @@ public struct StoreListing: Codable, Sendable, Equatable {
         rating = PublicAppStoreClient.average(regions.compactMap { apps[$0.country] })
         ratingCount = regions.compactMap(\.count).reduce(0, +)
         stars = Self.summed(regions.map(\.stars))
-        let current = regions.first.flatMap { apps[$0.country] } ?? apps["us"] ?? apps.sorted { $0.key < $1.key }.first?.value
-        version = current?.version ?? version
-        updated = current?.released ?? updated
+        let country = regions.first?.country ?? (apps["us"] != nil ? "us" : apps.keys.min())
+        if let country, let current = apps[country], let value = current.version, !value.isEmpty {
+            if value != version || country != versionCountry { updated = nil }
+            version = value
+            versionCountry = country
+            versionReadAt = now
+            updated = current.released ?? updated
+        }
         readAt = now
     }
 
