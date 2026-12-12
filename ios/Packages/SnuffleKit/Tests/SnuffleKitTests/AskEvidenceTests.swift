@@ -38,10 +38,10 @@ struct AskEvidenceTests {
         let project = UUID()
         var thread = Self.thread([
             .init(callId: "first", name: "metric_window", arguments: [:],
-                  output: #"{"metric":"revenue","currency":"USD","total":{"current":1364,"previous":2973.6}}"#,
+                  output: #"{"metric":"revenue","currency":"USD","current":{"from":"2026-12-01","to":"2026-12-01"},"total":{"current":1364,"previous":2973.6}}"#,
                   source: .posthog, projectId: project),
             .init(callId: "second", name: "metric_window", arguments: [:],
-                  output: #"{"metric":"revenue","currency":"USD","total":{"current":3593.6,"previous":3178.22}}"#,
+                  output: #"{"metric":"revenue","currency":"USD","current":{"from":"2026-11-24","to":"2026-11-24"},"total":{"current":3593.6,"previous":3178.22}}"#,
                   source: .posthog, projectId: project)
         ])
         let raw = #"{"answer":"$1,364[1]","cards":[{"label":"Revenue","value":1364,"previous":3593.6,"previousLabel":"Last Tuesday","format":"money","source":"posthog","callId":"r1.total.current","previousCallId":"second.total.current"}]}"#
@@ -50,6 +50,7 @@ struct AskEvidenceTests {
         #expect(card.callId == "first" && card.field == "total.current")
         #expect(card.previousCallId == "second" && card.previousField == "total.current")
         #expect(card.currency == "USD")
+        #expect(card.period?.from == "2026-12-01" && card.previousPeriod?.to == "2026-11-24")
         answer.cards[0].previousCallId = "r1.total.previous"
         let stripped = try #require(answer.verified(in: thread).cards.first)
         #expect(stripped.previous == nil && stripped.previousCallId == nil && stripped.previousLabel == nil)

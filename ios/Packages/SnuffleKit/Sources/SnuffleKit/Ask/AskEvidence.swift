@@ -74,6 +74,7 @@ struct AskEvidence {
         var field: String
         var unit: String
         var currency: String?
+        var period: AskCard.Period?
         /// The same measure in the same group can be compared across two windows.
         var measure: [String]
 
@@ -150,6 +151,7 @@ struct AskEvidence {
         guard current.count == 1, let fact = current.first else { return nil }
         checked.callId = fact.id
         checked.field = fact.field
+        checked.period = fact.period
         checked.currency = fact.currency
         checked.unit = fact.unit == "minutes" ? .minutes : nil
         checked.format = checked.unit == .minutes ? "number" : fact.unit
@@ -161,10 +163,12 @@ struct AskEvidence {
             if before.count == 1, let comparison = before.first {
                 checked.previousCallId = comparison.id
                 checked.previousField = comparison.field
+                checked.previousPeriod = comparison.period
             } else {
                 checked.previous = nil
                 checked.previousCallId = nil
                 checked.previousField = nil
+                checked.previousPeriod = nil
                 checked.previousLabel = nil
             }
         }
@@ -180,13 +184,15 @@ struct AskEvidence {
                      body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
+        let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil
+        let earlier = AskCard.Period(body["previous"] ?? body["before"])
         func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
-                    money: String? = nil) {
+                    money: String? = nil, period: AskCard.Period? = nil) {
             guard case .number(let value) = node, value.isFinite, wanted.contains(value) else { return }
             let code = unit == "money" ? money ?? currency : nil
             let format = unit == "money" && code == nil || unit == "count" && Int(exactly: value) == nil ? "number" : unit
             facts[value, default: []].append(Fact(id: id, source: source, project: project, field: field,
-                                                  unit: format, currency: code, measure: scope + [role, group]))
+                                                  unit: format, currency: code, period: period, measure: scope + [role, group]))
         }
 
         // Table cells are identified by the tool's own column names, never the displayed text of a group.
@@ -203,7 +209,8 @@ struct AskEvidence {
                         append(cell, path, "value", measured, group: index == 1 ? "" : column)
                     case "metric_window":
                         guard let kind = Self.window(column) else { continue }
-                        append(cell, path, kind.role, kind.unit ?? measured, group: group)
+                        append(cell, path, kind.role, kind.unit ?? measured, group: group,
+                               period: column.hasPrefix("previous") ? earlier : current)
                     case "retention":
                         if let rates = cell.items, rates.count == 3 {
                             for position in rates.indices {
@@ -232,7 +239,8 @@ struct AskEvidence {
         case "metric_window":
             for (name, node) in body["total"]?.fields ?? [:] {
                 guard let kind = Self.window(name) else { continue }
-                append(node, "total.\(name)", kind.role, kind.unit ?? measured)
+                append(node, "total.\(name)", kind.role, kind.unit ?? measured,
+                       period: name.hasPrefix("previous") ? earlier : current)
             }
             // Older results grouped each total under its window.
             for name in ["current", "previous"] { append(body[name]?["total"], "\(name).total", "value", measured) }
@@ -285,7 +293,8 @@ struct AskEvidence {
                             unit = "money"
                         }
                     }
-                    append(value, next, role, unit, group: group, money: money)
+                    append(value, next, role, unit, group: group, money: money,
+                           period: key.hasSuffix("Before") ? earlier : current)
                 }
             }
             visit(body, path: root, group: root, store: nil, money: currency, display: nil, depth: 0)

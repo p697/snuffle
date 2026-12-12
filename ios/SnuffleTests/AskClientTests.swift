@@ -295,11 +295,19 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(second.memory?.contains(hiddenNote.text) == true)
         XCTAssertNoThrow(try second.validate(in: ask))
         let chart = AskAttachment.screenChart(id: "private", title: "Private", about: "", values: .null, visual: nil, project: hidden.id, readAt: .now)
-        XCTAssertFalse(second.permits([chart]))
+        XCTAssertFalse(second.permits([chart], in: ask))
         var aggregate = chart
         aggregate.projectId = nil
-        XCTAssertFalse(second.permits([aggregate]))
-        XCTAssertTrue(AskInputs(ask, scope: nil).permits([aggregate]))
+        XCTAssertFalse(second.permits([aggregate], in: ask))
+        XCTAssertTrue(AskInputs(ask, scope: nil).permits([aggregate], in: ask))
+        var expired = chart
+        expired.projectId = visible.id
+        expired.originTurn = UUID()
+        XCTAssertFalse(second.permits([expired], in: ask))
+        let original = ask.attached
+        ask.attachHere(expired, from: .answer)
+        XCTAssertEqual(ask.attached, original)
+        XCTAssertEqual(ask.projectIssue?.code, "invalid")
         ask.memory.delete(visibleNote.id)
         XCTAssertThrowsError(try second.validate(in: ask))
     }

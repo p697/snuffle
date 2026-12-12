@@ -407,6 +407,34 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var field: String?
     public var previousCallId: String?
     public var previousField: String?
+    /// Exact source dates for two independent reads. Partial windows retain the tool's own description.
+    public var period: Period?
+    public var previousPeriod: Period?
+
+    public var comparisonLabel: String? {
+        previousCallId != callId ? previousPeriod?.label ?? previousLabel : previousLabel
+    }
+
+    public struct Period: Codable, Hashable, Sendable {
+        public let from: String
+        public let to: String
+
+        init?(_ span: JSONValue?) {
+            guard span?["until"] == nil, span?["partialDay"] == nil,
+                  let first = span?["from"]?.text, let last = span?["to"]?.text,
+                  first <= last, AskDay(first) != nil, AskDay(last) != nil else { return nil }
+            from = first
+            to = last
+        }
+
+        public var label: String {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            return (from == to ? [from] : [from, to]).compactMap(AskDay.init).map {
+                Format.date($0.start(in: .gmt), now: .now, calendar: calendar)
+            }.joined(separator: "–")
+        }
+    }
 
     public init(label: String, value: Double, format: String = "count", currency: String? = nil, previous: Double? = nil, previousLabel: String? = nil, note: String? = nil, source: String, callId: String? = nil, previousCallId: String? = nil) {
         self.label = label

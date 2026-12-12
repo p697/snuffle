@@ -258,7 +258,11 @@ struct AskView: View {
             .alert("所选项目不可用", isPresented: Binding(get: { shown && ask.projectIssue != nil }, set: { if !$0 { ask.projectIssue = nil } })) {
                 Button("好") {}
             } message: {
-                Text(ask.projectIssue?.code == "project_removed" ? String(localized: "项目已移除") : String(localized: "开通 Pro 后才能用"))
+                switch ask.projectIssue?.code {
+                case "invalid": Text("原来的数据已无法访问，请重新选择。")
+                case "project_removed": Text("项目已移除")
+                default: Text("开通 Pro 后才能用")
+                }
             }
             .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
                    onDismiss: resumeAcceptedQuestion) { _ in

@@ -536,7 +536,8 @@ final class AskStore {
     @discardableResult
     func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
-        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit else { return nil }
+        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit,
+              canAttach(attachments) else { return nil }
         if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
         // Photos alone go as they are: the person is showing something, not asking for it to be read.
         guard !text.isEmpty || !photos.isEmpty else { return nil }
@@ -641,9 +642,25 @@ final class AskStore {
         return pending
     }
 
+    /// The same project can point to a different account or source since an answer was read. Only check
+    /// on an explicit action, never while drawing the picker or scrolling the conversation.
+    func canReadAttachment(_ item: AskAttachment) -> Bool {
+        if let origin = item.originTurn { return canReadTurn(origin) }
+        return item.kind != .answerChart
+    }
+
+    private func canAttach(_ items: [AskAttachment]) -> Bool {
+        guard items.allSatisfy({ canReadAttachment($0) }) else {
+            projectIssue = AskFailure(code: "invalid")
+            return false
+        }
+        return true
+    }
+
     /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
     /// `suggestions` to start with.
     func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
+        guard canAttach([item]) else { return }
         goHome()
         attached = [item]
         attachedSuggestions = suggestions
@@ -654,7 +671,7 @@ final class AskStore {
     /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
     /// twice is once, and past `AskAttachment.limit` nothing more is added.
     func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
-        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit else { return }
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit, canAttach([item]) else { return }
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
@@ -662,8 +679,10 @@ final class AskStore {
 
     /// What the picker settled on, in the order picked: it replaces what goes with the next question.
     func setAttached(_ items: [AskAttachment], from entry: Analytics.AttachEntry) {
+        let picked = Array(items.prefix(AskAttachment.limit))
+        guard canAttach(picked) else { return }
         let known = Set(attached.map(\.id))
-        attached = Array(items.prefix(AskAttachment.limit))
+        attached = picked
         attachedSuggestions = []
         for item in attached where !known.contains(item.id) { Analytics.askAttached(item.kind, from: entry) }
     }
@@ -763,7 +782,7 @@ final class AskStore {
         let projectId = all[c].projectId
         let attachments = turn.attachments ?? []
         let inputs = AskInputs(self, scope: projectId)
-        guard attachments.isEmpty || (inputs.permits(attachments) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
+        guard attachments.isEmpty || (inputs.permits(attachments, in: self) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
                 $0.failure = AskFailure(code: "invalid")
@@ -922,7 +941,7 @@ final class AskStore {
         }
         do {
             if let scopeFailure { throw scopeFailure }
-            guard inputs.permits(turn.attachments ?? []) else { throw AskFailure(code: "invalid") }
+            guard inputs.permits(turn.attachments ?? [], in: self) else { throw AskFailure(code: "invalid") }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {

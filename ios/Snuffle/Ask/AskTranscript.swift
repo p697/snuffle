@@ -193,7 +193,7 @@ struct AskTranscript: View {
                         "text": .string(card.text(card.value))
                     ]
                     if let previous = card.previous { values["previous"] = .number(previous) }
-                    if let previousLabel = card.previousLabel { values["previousLabel"] = .string(previousLabel) }
+                    if let previousLabel = card.comparisonLabel { values["previousLabel"] = .string(previousLabel) }
                     if let note = card.note { values["note"] = .string(note) }
                     if let query = step?.query { values["query"] = .string(String(query.prefix(1_000))) }
                     if let unit = card.unit { values["unit"] = .string(unit.rawValue) }

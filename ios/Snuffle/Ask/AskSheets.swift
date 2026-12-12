@@ -25,7 +25,7 @@ struct AskCardSheet: View {
                     Text(card.text(card.value)).font(Typeface.number(56)).foregroundStyle(Palette.ink)
                         .lineLimit(1).minimumScaleFactor(0.5)
                     if let previous = card.previous {
-                        Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
+                        Text(verbatim: [card.comparisonLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Palette.ink2)
                     }
@@ -36,10 +36,10 @@ struct AskCardSheet: View {
                 .padding(.horizontal, 4)
                 SectionLabel(String(localized: "口径"))
                 CardGroup {
-                    evidence(step, value: comparison == nil ? nil : card.value)
+                    evidence(step, value: comparison == nil ? nil : card.value, period: card.period)
                     if let comparison, let previous = card.previous {
                         RowDivider()
-                        evidence(comparison, value: previous)
+                        evidence(comparison, value: previous, period: card.previousPeriod)
                     }
                 }
                 if card.source == "web" {
@@ -66,7 +66,7 @@ struct AskCardSheet: View {
     }
 
     /// A second read can have its own built-in comparison. Show only the value the answer actually used.
-    @ViewBuilder private func evidence(_ step: AskStep?, value: Double?) -> some View {
+    @ViewBuilder private func evidence(_ step: AskStep?, value: Double?, period: AskCard.Period?) -> some View {
         let row = HStack(spacing: 12) {
             if let platform = card.platform {
                 PlatformLogo(platform: platform, size: 32)
@@ -77,7 +77,8 @@ struct AskCardSheet: View {
                 Text(verbatim: [source, value.map(card.text)].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 if let step {
-                    Text(verbatim: [step.title, value == nil ? step.detail : nil].compactMap { $0 }.joined(separator: " · "))
+                    let title = value == nil ? step.title : period?.label ?? step.title
+                    Text(verbatim: [title, value == nil ? step.detail : nil].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 13)).foregroundStyle(Palette.ink2)
                     if let date = step.readAt {
                         Text(verbatim: [String(localized: "上次读到"), Format.date(date, now: .now), Format.clock(date)].joined(separator: " "))
