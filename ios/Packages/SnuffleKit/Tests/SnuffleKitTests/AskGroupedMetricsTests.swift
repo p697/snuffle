@@ -14,8 +14,12 @@ struct AskGroupedMetricsTests {
             ]
             return args.json
         }
-        for values in [[], [""], [" "], ["*"], ["a*b"], ["1.*", "1.2.*"], ["1.2", "1.*"], Array(repeating: "x", count: 13)] {
+        for values in [[], [""], [" "], ["*"], ["a*b"], Array(repeating: "x", count: 13)] {
             #expect(AskToolsTests.refusal("metric_daily", call(values)) != nil)
+        }
+        for values in [["1.*", "1.2.*"], ["1.2", "1.*"]] {
+            let family = try AskToolsTests.read(MetricDailyTool(), call(values)).measure.groups
+            #expect(family == [AskGroup(label: "old", values: ["1.*"])])
         }
         #expect(AskToolsTests.refusal("metric_window", call(["3.*"], dimension: "platform")) != nil)
         for label in ["", " ", "total", "(none)", "(other)"] {
