@@ -519,7 +519,7 @@ struct ChangesTool: SourceTool {
     static let defaultDays = 14
 
     let name = "changes"
-    let summary = "What the team landed, newest first: pull requests merged, commits pushed straight to the default branch and releases (GitHub), issues completed and urgent or high-priority issues filed (Linear), each with its time, title, labels and the start of its description (titles only past \(AskWork.fullItems)). Default: the last \(ChangesTool.defaultDays) days."
+    let summary = "For an unexplained change, read alongside the metrics to check timing. Newest first: pull requests merged, commits pushed straight to the default branch and releases (GitHub), issues completed and urgent or high-priority issues filed (Linear), each with its time, title, labels and the start of its description (titles only past \(AskWork.fullItems)). Default: the last \(ChangesTool.defaultDays) days."
     let parameters = [MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"), AskWork.searchParameter]
     let shapes: [ToolResultShape] = [.events]
     let doc = ToolDoc(

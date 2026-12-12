@@ -392,6 +392,7 @@ public struct AskEngine {
             // Every call gets its result into the thread before a stop is heeded: a thread kept with a call and no
             // result is one no model takes up again (`resumeInterrupted`).
             let results = await tools(reply.calls, names: reply.calls.indices.map { thread.resultName(thread.steps.count + $0) }, offered: offered, repeats: repeats, progress: progress)
+            var checks = AskInvestigation(steps: thread.steps, calls: reply.calls, results: results, allowed: given["changes"] != nil)
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose items it can show, carries the name an answer points at it by.
@@ -402,10 +403,13 @@ public struct AskEngine {
                 thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output,
                                           visual: result.visual, listed: result.items, source: result.source,
                                           sources: result.sources, projectId: result.projectId))
-                outputs.append((call.id, output))
+                let sent = checks.annotating(output, result, tool: call.name, name: name, limit: given[call.name]?.outputCap ?? AskToolResult.maxOutput)
+                outputs.append((call.id, sent))
                 for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
-            thread.items += AskDialect.outputs(thread.api, outputs)
+            let readOnly = reply.calls.allSatisfy { given[$0.name]?.access == .reads }
+            let reminder = readOnly ? checks.checkpoint(question: thread.question) : nil
+            thread.items += AskDialect.outputs(thread.api, outputs, checkpoint: reminder)
             // A service connected while the question waited brings its tools to the calls after.
             let added = results.flatMap { $0.addsTools ?? [] }
             if !added.isEmpty, let tools = thread.tools {
