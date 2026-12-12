@@ -102,6 +102,26 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertEqual(metrics.paneGap, 0)
     }
 
+    func testFlatDisplaySplitsAvailableWidthAndPrioritizesConversationOnEitherSide() {
+        for edge in [HorizontalEdge.leading, .trailing] {
+            for rail: CGFloat in [82, 96] {
+                let metrics = AdaptiveMetrics.resolve(
+                    horizontalSizeClass: .regular, verticalSizeClass: .regular,
+                    windowSize: CGSize(width: 951, height: 669),
+                    safeAreaInsets: EdgeInsets(top: 12, leading: edge == .leading ? rail : 0,
+                                              bottom: 20, trailing: edge == .trailing ? rail : 0),
+                    verticalToolbarEdge: edge, hingePartiallyOpen: false
+                )
+                let available = 951 - rail - 1
+                XCTAssertEqual(metrics.leadingPaneWidth, available / 2)
+                XCTAssertEqual(metrics.overlayWidth, metrics.leadingPaneWidth)
+                XCTAssertLessThan(metrics.historyWidth, metrics.suggestionsWidth)
+                XCTAssertLessThan(metrics.suggestionsWidth, metrics.leadingPaneWidth)
+                XCTAssertGreaterThanOrEqual(available - metrics.historyWidth, 560)
+            }
+        }
+    }
+
     func testDuoInnerLandscapePartiallyFoldedWidensHingeGap() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .regular,
@@ -118,6 +138,8 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertEqual(metrics.paneGap, 24)
         XCTAssertEqual(metrics.leadingPaneWidth + (metrics.paneGap + 1) / 2, 951 / 2.0)
         XCTAssertEqual(metrics.overlayWidth, 381)
+        XCTAssertEqual(metrics.historyWidth, metrics.leadingPaneWidth)
+        XCTAssertEqual(metrics.suggestionsWidth, metrics.leadingPaneWidth)
         XCTAssertEqual(metrics.overlayAlignment, .trailing)
         var mirrored = metrics
         mirrored.chrome = .verticalRail(.leading)
@@ -144,6 +166,28 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertFalse(metrics.isShortHeight)
         XCTAssertFalse(metrics.usesSideRail)
         XCTAssertEqual(metrics.paneTopPadding, 14)
+    }
+
+    func testPartialToFlatToPortraitRestoresBottomChromeAndClearsTheGap() {
+        func layout(landscape: Bool, folded: Bool) -> AdaptiveMetrics {
+            AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular,
+                windowSize: landscape ? CGSize(width: 951, height: 669) : CGSize(width: 669, height: 951),
+                safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: landscape ? 84 : 0),
+                verticalToolbarEdge: landscape ? .trailing : nil,
+                hingePartiallyOpen: folded
+            )
+        }
+        let partial = layout(landscape: true, folded: true)
+        let flat = layout(landscape: true, folded: false)
+        let portrait = layout(landscape: false, folded: false)
+        XCTAssertEqual(partial.chrome, flat.chrome)
+        XCTAssertGreaterThan(partial.historyWidth, flat.historyWidth)
+        XCTAssertEqual(flat.paneGap, 0)
+        XCTAssertEqual(portrait.chrome, .bottomBar)
+        XCTAssertFalse(portrait.usesDualPane)
+        XCTAssertEqual(portrait.verticalRailWidth, 0)
+        XCTAssertNil(portrait.overlayWidth)
     }
 
     func testSplitViewHalfScreenFallsBackToBottomBar() {

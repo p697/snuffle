@@ -2699,12 +2699,23 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         let keyboard = app.keyboards.firstMatch
 
+        // Check the bottom bar separately from the side rail, which stays mounted while typing.
+        let today = app.buttons["tab-today"]
+        let refresh = app.descendants(matching: .any)["refreshButton"].firstMatch
+        let bottomBar = abs(today.frame.midY - app.buttons["tab-ask"].frame.midY) < 1
         // 1. Swiping down directly from the composer dismisses the keyboard.
         tapOnceSettled(field)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        if bottomBar {
+            XCTAssertTrue(today.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(refresh.exists)
+        }
         let onComposer = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         onComposer.press(forDuration: 0.05, thenDragTo: onComposer.withOffset(CGVector(dx: 0, dy: 90)))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "swiping down on the composer should dismiss the keyboard")
+
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
 
         // 2. Swiping up in the transcript keeps the keyboard open; a short downward swipe in the transcript dismisses it.
         tapOnceSettled(field)

@@ -38,12 +38,24 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var usesSideRail: Bool { chrome != .bottomBar }
     /// Spacing between dual panes; widens slightly when partially folded so controls stay clear of the hinge crease.
     var paneGap: CGFloat { isPartiallyFolded ? 24 : 0 }
-    /// The rail occupies only one side. Bisect the scene, not the remaining content.
-    /// Preserve a usable detail column in narrow regular-width windows.
+    /// On a flat display, split the usable space after the rail. Only a physical fold
+    /// needs compensation for the rail and a gap around the center of the scene.
     var leadingPaneWidth: CGFloat {
         let available = contentWidth - paneGap - 1
+        guard isPartiallyFolded else { return available / 2 }
         let shift = chrome == .verticalRail(.leading) ? -verticalRailWidth : verticalRailWidth
         return max(320, min((available + shift) / 2, available - 320))
+    }
+
+    /// History is navigation. Give suggested questions slightly more room for their labels.
+    var historyWidth: CGFloat {
+        guard !isPartiallyFolded else { return leadingPaneWidth }
+        return min(332, max(272, (contentWidth - 1) * 0.34).rounded())
+    }
+
+    var suggestionsWidth: CGFloat {
+        guard !isPartiallyFolded else { return leadingPaneWidth }
+        return min(400, max(300, (contentWidth - 1) * 0.40).rounded())
     }
 
     var overlayWidth: CGFloat? {
