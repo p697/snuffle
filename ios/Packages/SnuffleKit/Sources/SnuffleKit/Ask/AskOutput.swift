@@ -114,7 +114,7 @@ enum AskOutput {
 
         init(_ measure: AskMeasure, _ project: Project) {
             revenue = measure.metric == .revenue
-            currency = revenue ? project.posthog?.baseCurrency : nil
+            currency = revenue ? project.askRevenueCurrency : nil
         }
 
         func value(_ number: Double, average: Bool = false) -> AskJSON {
@@ -133,7 +133,7 @@ enum AskOutput {
             AskJSON.Field(key: "metric", value: .string(measure.metric.rawValue))
         ]
         if measure.metric == .revenue {
-            fields.append(AskJSON.Field(key: "currency", value: project.posthog?.baseCurrency.map(AskJSON.string) ?? .null))
+            fields.append(AskJSON.Field(key: "currency", value: project.askRevenueCurrency.map(AskJSON.string) ?? .null))
         }
         if let event = measure.event {
             fields.append(AskJSON.Field(key: "event", value: .string(event)))
@@ -376,7 +376,7 @@ enum AskOutput {
         var days: [AskDay: [Int: (eligible: Int, back: Int)]] = [:]
     }
 
-    /// The days `retention` by day writes out, of `AskQueries.retentionDays`; the chart shows each of the first two weeks.
+    /// The observation days the answer can select, a subset of what the query reads.
     static let retentionShown = [1, 3, 7, 14, 30]
 
     static func retention(_ read: Retention, _ arguments: RetentionTool.Arguments, project: Project, span: AskSpan,
@@ -406,6 +406,8 @@ enum AskOutput {
         var rows: [AskJSON] = []
         var drawn: [InsightResult.Retention.Row] = []
         var eligible: [Int: Int] = [:], back: [Int: Int] = [:]
+        // Positions are actual days. Unqueried days between the second week and day 30 remain nil.
+        let days = 1...(AskQueries.retentionDays.last ?? 30)
         func rate(_ cell: (eligible: Int, back: Int)?) -> Double? {
             guard let cell, cell.eligible > 0 else { return nil }
             return Double(cell.back) / Double(cell.eligible)
@@ -424,30 +426,35 @@ enum AskOutput {
                 back[day, default: 0] += cell.back
             }
             // A day some of the cohort have not reached yet is still filling up.
-            let partial = (1...14).first { (cells[$0]?.eligible ?? 0) < size }
-            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size), rates: [1] + (1...14).map { rate(cells[$0]) }, partial: partial))
+            let partial = AskQueries.retentionDays.dropFirst().first { (cells[$0]?.eligible ?? 0) < size }
+            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size),
+                                                      rates: [1] + days.map { rate(cells[$0]) }, partial: partial))
         }
         let pooled = { (day: Int) -> Double? in
             guard let people = eligible[day], people > 0 else { return nil }
             return Double(back[day] ?? 0) / Double(people)
         }
-        let averages = retentionShown.compactMap { day in pooled(day).map { AskJSON.Field(key: "day\(day)", value: .percent($0)) } }
-        let bases = retentionShown.compactMap { day in eligible[day].flatMap { $0 > 0 ? AskJSON.Field(key: "day\(day)", value: .int($0)) : nil } }
+        let milestones = retentionShown.compactMap { day -> AskVisual.RetentionDay? in
+            guard let people = eligible[day], people > 0 else { return nil }
+            return .init(day: day, returned: back[day] ?? 0, eligible: people)
+        }
+        func observations(_ value: (AskVisual.RetentionDay) -> AskJSON) -> AskJSON {
+            .object(milestones.map { .init(key: "day\($0.day)", value: value($0)) })
+        }
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string(definition)),
             AskJSON.Field(key: "columns", value: .array((["cohort", "new"] + retentionShown.map { "day\($0)" }).map { .string($0) })),
             AskJSON.Field(key: "rows", value: .array(rows)),
-            AskJSON.Field(key: "averagePercent", value: .object(averages)),
-            AskJSON.Field(key: "averageOverPeople", value: .object(bases)),
+            AskJSON.Field(key: "averagePercent", value: observations { .percent($0.rate) }),
+            AskJSON.Field(key: "averageOverPeople", value: observations { .int($0.eligible) }),
             AskJSON.Field(key: "cohortPeople", value: .int(weeks.reduce(0) { $0 + (read.days[$1]?[0]?.eligible ?? 0) })),
-            AskJSON.Field(key: "returnedPeople", value: .object(retentionShown.compactMap { day in
-                (eligible[day] ?? 0) > 0 ? AskJSON.Field(key: "day\(day)", value: .int(back[day] ?? 0)) : nil
-            })),
+            AskJSON.Field(key: "returnedPeople", value: observations { .int($0.returned) }),
             AskJSON.Field(key: "note", value: "Day cells are [returned, eligible, percent]. Only completed observation days are eligible; null means none. averagePercent pools the eligible people across cohorts.")
         ]
         let detail = pooled(1).map { String(localized: "次日留存 \(Format.percent($0))", bundle: .module) }
-        let visual = AskVisual.retention(InsightResult.Retention(period: "Day", rows: drawn, mean: [1] + (1...14).map(pooled)))
+        let visual = AskVisual.retention(InsightResult.Retention(period: "Day", rows: drawn, mean: [1] + days.map(pooled)),
+                                         days: milestones)
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: visual)
     }
 
@@ -553,7 +560,7 @@ enum AskOutput {
             String(localized: "日均 \(Format.compact(Int((Double(row.personDays) / days).rounded()))) 人 · 每人每天 \(Format.decimal(row.mean, digits: 1)) 分钟", bundle: .module)
         }
         let bars = parts.count >= 2
-            ? AskVisual.bars(parts.map { AskVisual.Point(label: platformName($0.platform, in: project), value: ($0.mean * 10).rounded() / 10) }, money: false)
+            ? AskVisual.bars(parts.map { AskVisual.Point(label: platformName($0.platform, in: project), value: $0.mean) }, money: false, unit: .minutes)
             : nil
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: bars)
     }
@@ -681,10 +688,13 @@ enum AskOutput {
         let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
         // The line asked for, a value a day; money in USD like the rest of RevenueCat's numbers. Only a sum (revenue, new
         // customers) has a day not over yet; MRR and subscriptions are as they stand.
-        let line = columns.first { $0.key == chart.column }
-        let trend = line.flatMap { line in
-            AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) },
-                            money: line.money, partialLast: line.additive && span.partialDay == days.last)
+        let trend = columns.firstIndex { $0.key == chart.column }.flatMap { index -> AskVisual? in
+            let line = columns[index]
+            let points = days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) }
+            var visual = AskVisual.trend(points, money: line.money, partialLast: line.additive && span.partialDay == days.last)
+            visual?.trendColumn = index + 1
+            visual?.trendTotal = line.additive ? "sums." + line.key : nil
+            return visual
         }
         return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query, visual: trend)
     }

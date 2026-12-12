@@ -246,6 +246,21 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         return result
     }
 
+    /// A checked number in a sentence is already a link to its evidence. Keep the extra tile when
+    /// the answer would otherwise lose a comparison. Older cards have no resolved field.
+    public var needsNumberTiles: Bool {
+        guard cards.count == 1, let card = cards.first, card.field != nil else { return !cards.isEmpty }
+        guard let previous = card.previous else { return false }
+        guard card.previousCallId == card.callId else { return true }
+        let before = card.text(previous)
+        guard before != card.text(card.value) else { return true }
+        return !answer.ranges(of: before).contains { range in
+            let left = answer[..<range.lowerBound].last
+            let right = answer[range.upperBound...].first
+            return left?.isNumber != true && right?.isNumber != true && right != "%"
+        }
+    }
+
     /// How the checked text names a figure it places: its kind and its place among that kind's ("chart1").
     func token(_ figure: AskFigure) -> String? {
         let index: Int? = switch figure {
@@ -350,6 +365,8 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var value: Double
     /// `count`, `money`, `percent`, `rating` or `number`.
     public var format: String
+    /// Display units are taken from the cited field on the phone.
+    public var unit: AskVisual.Unit?
     public var currency: String?
     public var previous: Double?
     public var previousLabel: String?
@@ -382,7 +399,8 @@ public struct AskCard: Codable, Hashable, Sendable {
 
     /// The number as the card shows it.
     public func text(_ value: Double) -> String {
-        switch format {
+        if let unit { return unit.text(value) }
+        return switch format {
         case "money": currency.map { Format.money(value, currency: $0) } ?? Format.money(value)
         case "percent": Format.percent(value / 100)
         case "rating": Format.rating(value)

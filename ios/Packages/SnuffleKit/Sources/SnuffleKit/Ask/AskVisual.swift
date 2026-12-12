@@ -46,8 +46,34 @@ public struct AskVisual: Codable, Hashable, Sendable {
         }
     }
 
-    /// Unlabelled decimal amounts, e.g. a sum from an event with no configured currency.
-    public enum Unit: String, Codable, Sendable { case amount }
+    /// Decimal amounts and durations retain their tool's precision in the chart, card and attachment.
+    public enum Unit: String, Codable, Sendable {
+        case amount, minutes
+
+        var digits: Int { self == .minutes ? 1 : 2 }
+
+        func text(_ value: Double) -> String {
+            switch self {
+            case .amount: Format.decimal(value)
+            case .minutes: String(localized: "\(Format.decimal(value, digits: 1)) 分钟", bundle: .module)
+            }
+        }
+    }
+
+    /// Mature cohorts only. An observation day with no eligible people has no entry.
+    public struct RetentionDay: Codable, Hashable, Sendable, Identifiable {
+        public let day: Int
+        public let returned: Int
+        public let eligible: Int
+        public var id: Int { day }
+        public var rate: Double { Double(returned) / Double(eligible) }
+
+        public init(day: Int, returned: Int, eligible: Int) {
+            self.day = day
+            self.returned = returned
+            self.eligible = eligible
+        }
+    }
 
     public var kind: Kind
     public var unit: Unit?
@@ -57,11 +83,15 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var money = false
     /// A trend's last day is today, not over.
     public var partialLast = false
+    /// A RevenueCat table has several measures. Only the one actually drawn can back a sparkline.
+    var trendColumn: Int?
+    var trendTotal: String?
     /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
     public var split: String?
     /// A funnel's, retention's, ratings' or PostHog chart's own shape; their points are empty.
     public var funnel: InsightResult.Funnel?
     public var retention: InsightResult.Retention?
+    public var retentionDays: [RetentionDay]?
     public var ratings: [Rating]?
     /// A PostHog chart's tile (its kind, display and query) and the result read for it.
     public var insight: InsightTile?
@@ -97,8 +127,21 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// A number as the chart's labels show it.
     public func text(_ value: Double) -> String {
-        if unit == .amount { return Format.decimal(value) }
+        if let unit { return unit.text(value) }
         return money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
+    }
+
+    /// A card from a different column of the same table may have the exact same value.
+    /// Use the verified field in new answers and the old numeric heuristic only for saved cards without one.
+    public func days(behind card: AskCard) -> [Double]? {
+        guard kind == .trend, points.count >= 3 else { return nil }
+        guard let field = card.field else { return days(behind: card.value) }
+        if field == "summary.averageWholeDay" { return points.dropLast(partialLast ? 1 : 0).map(\.value) }
+        if field == "summary.sum" || field == trendTotal { return points.map(\.value) }
+        let path = field.split(separator: ".")
+        guard path.count == 3, path[0] == "rows", Int(path[2]) == (trendColumn ?? 1),
+              let row = Int(path[1]), points.indices.contains(row), points[row].value == card.value else { return nil }
+        return points.map(\.value)
     }
 
     /// The days behind `value` when it is this trend's total, its average or latest whole day, or today so far: a
@@ -136,9 +179,11 @@ public struct AskVisual: Codable, Hashable, Sendable {
     }
 
     /// Retention worth drawing: a cohort with people in it and a week after it.
-    static func retention(_ retention: InsightResult.Retention) -> AskVisual? {
+    static func retention(_ retention: InsightResult.Retention, days: [RetentionDay]? = nil) -> AskVisual? {
         guard retention.rows.contains(where: { $0.size > 0 && $0.rates.dropFirst().contains { $0 != nil } }) else { return nil }
-        return AskVisual(kind: .retention, points: [], retention: retention)
+        var visual = AskVisual(kind: .retention, points: [], retention: retention)
+        visual.retentionDays = days
+        return visual
     }
 
     /// Ratings worth drawing: a store that has one.
@@ -149,7 +194,7 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// Use the same precision as the tool result, including currencies with three decimal places.
     private static func rounded(_ points: [Point], money: Bool, currency: String?, unit: Unit?) -> [Point] {
-        let digits = money ? currency.map(Format.moneyDigits) ?? 2 : unit == .amount ? 2 : 0
+        let digits = unit?.digits ?? (money ? currency.map(Format.moneyDigits) ?? 2 : 0)
         let factor = pow(10, Double(digits))
         let round = { (value: Double) in (value * factor).rounded() / factor }
         return points.map { Point(label: $0.label, value: round($0.value), previous: $0.previous.map(round)) }

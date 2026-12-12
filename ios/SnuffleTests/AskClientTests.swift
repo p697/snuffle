@@ -7,6 +7,35 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
+    func testEarlierReferencesSurviveStorageWithoutDuplicatingAQueryOrInventingARead() throws {
+        let project = UUID()
+        let visual = AskVisual(kind: .trend, points: [.init(label: "Day", value: 31)])
+        var original = AskTurn(question: "Original", status: .done, answer: .init(answer: "Answer"))
+        original.steps = [.init(id: "a", title: "Read", source: .posthog, projectId: project, query: "SELECT 31",
+                                visual: visual, name: "r1", done: true)]
+        let card = AskCard(label: "Count", value: 31, source: "posthog", callId: "a")
+        var followUp = AskTurn(question: "Follow-up", status: .done, answer: .init(answer: "31[1]", cards: [card], charts: ["a"]))
+        followUp.references = ["a": .init(turnId: original.id, step: original.steps[0])]
+        let conversation = AskConversation(projectId: project, demo: true, turns: [
+            original, AskTurn(question: "Failed", status: .failed), followUp
+        ])
+        let saved = try JSONEncoder().encode(conversation)
+        XCTAssertEqual(String(decoding: saved, as: UTF8.self).components(separatedBy: "SELECT 31").count, 2)
+        var reopened = try JSONDecoder().decode(AskConversation.self, from: saved)
+        reopened.restoreReferences(at: 2)
+        let turn = reopened.turns[2]
+        XCTAssertTrue(turn.steps.isEmpty)
+        XCTAssertEqual(turn.step(for: card)?.query, "SELECT 31")
+        XCTAssertEqual(turn.figure(named: "r1"), .chart("a"))
+        XCTAssertEqual(turn.chartAttachment("a")?.originTurn, original.id)
+        XCTAssertEqual(turn.chartAttachment("a")?.readAt, original.askedAt)
+        XCTAssertEqual(turn.chartAttachment("a")?.chart, visual)
+        reopened.turns[0].id = UUID()
+        reopened.restoreReferences(at: 2)
+        XCTAssertNil(reopened.turns[2].step(for: card))
+        XCTAssertNil(reopened.turns[2].chartAttachment("a"))
+    }
+
     func testTheAccountReadsSharesOfTheAllowanceTheFeaturesAndBothDateForms() throws {
         let pro = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"pro","credits":{"left":1240,"allowance":2000,"today":35,"bonus":0,"pack":1000},"resetsAt":"2026-12-08T03:12:00.123Z","cycleDays":30,"state":"ok","proMultiple":10,"freeAllowance":200,"proAllowance":2000,"features":{"ask":{"protocol":"messages","arm":"default","searches":2},"brief":{"protocol":null,"arm":"rules","searches":0}},"tasks":10,"freeTasks":2,"proTasks":12,"byok":true,"testPacks":null,"redeemed":["2000000123456789"]}"#.utf8))
         XCTAssertEqual(pro.plan, .pro)

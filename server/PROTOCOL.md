@@ -354,6 +354,8 @@ The person attached these from the app to this message; "this", "it" and "this c
   display, query (≤ 4,000 characters) and `shown`, the result as `insight` returns it, or a note when none had landed.
 - `answer_chart`: `kind` and, for a PostHog chart, its query and result (and `chart` when it is saved); for the app's
   own charts, what the step ran (`ran`, ≤ 2,000 characters) and its `points`, funnel steps, cohorts or ratings.
+  Points preserve the source precision and carry the currency or unit when known. Day retention includes
+  `observationDays` with the returned and eligible counts. A reused chart retains its original read time.
 - `card_number`: `metric` (as the context's numbers name it), `value`, and `previous` with `against` when the card
   sets it against one.
 
@@ -518,9 +520,10 @@ whole object:
   comparison cannot be checked, only the comparison goes. If the value or a number marked `[n]` conflicts,
   the app removes the card and marker while preserving the person's readable answer. Web cards require a
   returned external link and are not checked against numeric cells.
-- The app places the card after the paragraph or list that first cites it. A card the text does not cite shows
-  after the text. The phone keeps resolved field paths and turn and project ids locally. They are not added
-  to subsequent model requests.
+- A single verified number is a tappable highlight in the sentence. A comparison that would otherwise be
+  lost and a group of numbers also get tiles. VoiceOver and Switch Control retain independently focusable
+  buttons. A card the text does not cite shows after the text. The phone keeps resolved field paths and
+  turn and project ids locally. They are not added to subsequent model requests.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers
@@ -529,7 +532,10 @@ whole object:
   - Charts (≤ 4): a tool output the app can draw (a day-by-day trend from `metric_daily` or `revenue`, a breakdown
     from `metric_window` with one, `traffic_sources` or `revenue_breakdown`, a `funnel`, a `retention`, each store's
     rating from `reviews`, a PostHog chart from `insight` or `chart`) starts with `"chart": "rN"`, N being the call's
-    place in the run; the model names those (a call id works too).
+    place in the conversation. The provider call id also works. A follow-up can name a chart from an earlier
+    turn while the model still has the result in scope. The phone resolves the verified reference to its
+    original step after the answer arrives. It stores a local pointer rather than another copy of the result.
+    Switching observation days and expanding weekly cohorts use the original snapshot without a request.
   - Reviews (≤ 3): a `reviews` output carries `"ref": "rN"` and numbers each review (`"n"`); the model names one as
     `"r3.2"` (or the call id and `n`), and an attached review by its ref (`"a1"`). The app shows the review as the
     phone holds it.

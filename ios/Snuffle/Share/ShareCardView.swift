@@ -190,8 +190,8 @@ struct ShareCardView: View {
             }
         case .review(_, let rating, let title, let body, let place):
             ReviewQuote(rating: rating, title: title, text: body, place: place)
-        case .answer(let turn):
-            AnswerQuote(turn: turn)
+        case .answer(let turn, let selections):
+            AnswerQuote(turn: turn, selections: selections)
         }
     }
 
@@ -538,6 +538,7 @@ private struct ReviewQuote: View {
 /// picture came from someone else's page.
 private struct AnswerQuote: View {
     var turn: AskTurn
+    var selections: [String: AskChartSelection]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -552,12 +553,12 @@ private struct AnswerQuote: View {
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             if let answer = turn.answer {
-                AskProse(text: answer.answer, cards: answer.cards.count, tiles: true, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { inserted in
+                AskProse(text: answer.answer, cards: answer.cards.count, tiles: answer.needsNumberTiles, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { inserted in
                     switch inserted {
                     case .figures(let shown): charts(shown)
                     case .cards(let numbers):
                         AskCardRow(numbers: numbers, card: { answer.cards.indices.contains($0 - 1) ? answer.cards[$0 - 1] : nil },
-                                   days: { turn.step(for: $0)?.visual?.days(behind: $0.value) })
+                                   days: { turn.step(for: $0)?.visual?.days(behind: $0) })
                     }
                 }
                 charts(answer.unplaced)
@@ -569,7 +570,7 @@ private struct AnswerQuote: View {
     private func charts(_ figures: [AskFigure]) -> some View {
         let steps = figures.compactMap { figure -> AskStep? in
             guard case .chart(let id) = figure else { return nil }
-            return turn.steps.first { $0.id == id && $0.visual != nil }
+            return turn.step(id)
         }
         if !steps.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
@@ -580,7 +581,7 @@ private struct AnswerQuote: View {
                             AskInsightView(visual: visual, title: step.title, projectId: step.projectId)
                                 .overlay { edge(InsightCard.corner) }
                         } else {
-                            AskChartView(visual: visual, title: step.title, source: step.source)
+                            AskChartView(visual: visual, title: step.title, source: step.source, snapshot: selections[step.id])
                                 .overlay { edge(Corner.card) }
                         }
                     }

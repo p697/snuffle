@@ -45,11 +45,18 @@ extension AskThread {
     /// Where a referenced earlier step lives. Nil for this turn or an expired reference.
     public func origin(of callId: String) -> UUID? { reads[callId]?.turnId }
 
+    /// Only steps explicitly cited by a verified answer, never every result of the conversation.
+    public func citedEarlier(by answer: AskAnswer) -> [String: Origin] {
+        guard origins != nil else { return [:] }
+        let ids = Set(answer.charts + answer.cards.flatMap { [$0.callId, $0.previousCallId].compactMap { $0 } })
+        return reads.filter { ids.contains($0.key) && $0.value.turnId != nil }
+    }
+
     /// The names an answer can use for the charts the phone can draw.
     public var charts: [String: String] {
         let reads = reads
         var names: [String: String] = [:]
-        for (id, origin) in reads where origin.chart && origin.turnId == nil {
+        for (id, origin) in reads where origin.chart {
             names[id] = id
             if reads[origin.ref] == nil { names[origin.ref] = id }
         }
@@ -126,6 +133,7 @@ struct AskEvidence {
             var candidates = (facts[value] ?? []).filter {
                 $0.source == card.source && ($0.unit == card.format
                     || (["number", "count"].contains($0.unit) && ["number", "count"].contains(card.format))
+                    || ($0.unit == "minutes" && ["number", "count"].contains(card.format))
                     || ($0.unit == "number" && card.format == "money" && card.currency == nil))
                     && (card.currency == nil || $0.currency == card.currency?.uppercased())
             }
@@ -143,7 +151,8 @@ struct AskEvidence {
         checked.callId = fact.id
         checked.field = fact.field
         checked.currency = fact.currency
-        checked.format = fact.unit
+        checked.unit = fact.unit == "minutes" ? .minutes : nil
+        checked.format = checked.unit == .minutes ? "number" : fact.unit
         if let previous = card.previous {
             var before = matches(previous, ref: card.previousCallId).filter { fact.comparable(to: $0) }
             if card.previousCallId == nil, before.contains(where: { $0.id == fact.id }) {
@@ -237,13 +246,13 @@ struct AskEvidence {
         default:
             // Other tools and the cached context expose named aggregates. Ignore filters, arbitrary
             // metadata, arguments, ids and all free text, even when a note happens to contain a number.
-            func visit(_ node: JSONValue, path: String, group: String, store: String?, money: String?, depth: Int) {
+            func visit(_ node: JSONValue, path: String, group: String, store: String?, money: String?, display: String?, depth: Int) {
                 guard depth < 8 else { return }
                 if let list = node.items {
                     for (i, item) in list.enumerated() {
                         let next = "\(path).\(i)"
                         let key = item["part"]?.text.map { path + "." + $0 } ?? next
-                        visit(item, path: next, group: key, store: store, money: money, depth: depth + 1)
+                        visit(item, path: next, group: key, store: store, money: money, display: display, depth: depth + 1)
                     }
                     return
                 }
@@ -251,6 +260,7 @@ struct AskEvidence {
                 let store = node["store"]?.text ?? store
                 let money = node["currency"]?.text?.uppercased() ?? money
                 let measure = node["metric"]?.text
+                let display = node["unit"]?.text ?? display
                 for (key, value) in fields {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" { continue }
@@ -262,18 +272,23 @@ struct AskEvidence {
                                 append(item, "\(next).\(index)", key, unit, group: group)
                             }
                         } else {
-                            visit(value, path: next, group: next, store: store, money: money, depth: depth + 1)
+                            visit(value, path: next, group: next, store: store, money: money, display: display, depth: depth + 1)
                         }
                         continue
                     }
                     guard !multiple || store == source else { continue }
                     let role = key.hasSuffix("Before") ? String(key.dropLast(6)) : key == "previous" ? "value" : key
                     guard var unit = Self.unit(role) else { continue }
-                    if role == "value", let measure, Metric(id: measure)?.isMoney == true { unit = "money" }
+                    if role == "value" {
+                        if display == "minutes" { unit = "minutes" }
+                        if money != nil && source == "context" && (path.hasPrefix("attached.") || measure.flatMap(Metric.init(id:))?.isMoney == true) {
+                            unit = "money"
+                        }
+                    }
                     append(value, next, role, unit, group: group, money: money)
                 }
             }
-            visit(body, path: root, group: root, store: nil, money: currency, depth: 0)
+            visit(body, path: root, group: root, store: nil, money: currency, display: nil, depth: 0)
         }
     }
 
@@ -289,10 +304,12 @@ struct AskEvidence {
     private static func unit(_ key: String) -> String? {
         switch key {
         case "rating": "rating"
+        case "percent": "percent"
         case "amount", "revenue", "revenuePerOrder", "revenueLast28Days", "mrr", "refundedRevenue",
              "grossPayments", "refundedAmount", "proceeds": "money"
-        case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90": "number"
-        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "visitors", "sessions",
+        case "dailyActiveAvg", "activeDaysPerPerson", "sessionsPerActiveDay": "number"
+        case "minutesMean", "minutesMedian", "minutesP90": "minutes"
+        case "active", "renewing", "cancelling", "billingIssue", "trialing", "activePeople", "people", "count", "times", "visitors", "sessions", "returned", "eligible",
              "value", "total", "orders", "transactions", "newCustomers", "activeSubscriptions", "activeTrials", "refunds",
              "newCustomersLast28Days", "activeUsersLast28Days", "ratings", "unanswered", "matching", "inDays", "toAnswer",
              "reviewsLast7Days", "lowReviewsLast7Days": "count"

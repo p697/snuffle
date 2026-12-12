@@ -2,6 +2,12 @@ import Charts
 import SnuffleKit
 import SwiftUI
 
+/// Local view state for a snapshot of a shared answer. It never changes the result or a stored step.
+struct AskChartSelection: Hashable {
+    var day: Int?
+    var expanded = false
+}
+
 /// A function result drawn under an answer (`AskVisual`): the days it read as bars, a split ranked against the window
 /// before, a funnel or weekly cohorts as a dashboard draws them, or each store's rating as the 商店 tab does. Drawn
 /// from what the phone read, so none of its numbers passed through the model.
@@ -12,6 +18,8 @@ struct AskChartView: View {
     var source: ConnectorID?
     /// The chart as its answer drew it, which the @ beside the title attaches to the next follow-up.
     var attachment: AskAttachment?
+    var snapshot: AskChartSelection?
+    var onSelection: ((AskChartSelection) -> Void)?
     /// None in a picture (`ShareCardView.image`), where nothing is tapped.
     @Environment(AskStore.self) private var ask: AskStore?
     @Environment(\.accent) private var accent
@@ -42,7 +50,14 @@ struct AskChartView: View {
             case .trend: AskTrend(visual: visual, title: title, grown: grown)
             case .bars: bars
             case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
-            case .retention: if let retention = visual.retention { RetentionView(retention: retention) }
+            case .retention:
+                if let retention = visual.retention {
+                    if let days = visual.retentionDays, !days.isEmpty {
+                        AskRetentionDays(retention: retention, days: days, still: still, snapshot: snapshot, onSelection: onSelection)
+                    } else {
+                        RetentionView(retention: retention)
+                    }
+                }
             case .insight:
                 // Drawn by `AskInsightView`, as the project's dashboards draw it.
                 EmptyView()
@@ -108,6 +123,129 @@ struct AskChartView: View {
         case .kind?: MoneyText.kind(label)
         case let split?: MoneyText.part(label, of: split)
         case nil: label == "$direct" ? String(localized: "直接访问") : PlatformStyle.name(label)
+        }
+    }
+}
+
+/// Select a day already read by the phone. The rate and both counts always change together.
+private struct AskRetentionDays: View {
+    let retention: InsightResult.Retention
+    let days: [AskVisual.RetentionDay]
+    let still: Bool
+    let snapshot: AskChartSelection?
+    let onSelection: ((AskChartSelection) -> Void)?
+    @Environment(\.accent) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection: Int?
+    @State private var expanded = false
+    @State private var trackedSelection = false
+    @State private var trackedExpansion = false
+
+    var body: some View {
+        if let selected = days.first(where: { $0.day == (snapshot?.day ?? selection) }) ?? days.last {
+            VStack(alignment: .leading, spacing: 12) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+                layout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: AxisText.period(selected.day, "Day"))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                        Text(verbatim: Format.percent(selected.rate))
+                            .font(Typeface.number(36)).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(Palette.ink)
+                    }
+                    VStack(spacing: 5) {
+                        count(String(localized: "回访"), selected.returned)
+                        count(String(localized: "已满 \(Format.number(selected.day)) 天"), selected.eligible)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("askRetentionReading")
+                let ceiling = days.map(\.rate).max() ?? 1
+                if typeSize.isAccessibilitySize {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 102))], spacing: 6) {
+                        columns(selected.day, ceiling: ceiling)
+                    }
+                } else {
+                    HStack(alignment: .bottom, spacing: 4) { columns(selected.day, ceiling: ceiling) }
+                }
+                if still, snapshot?.expanded == true {
+                    cohorts
+                } else if !still, retention.rows.count > 1 {
+                    DisclosureGroup(isExpanded: $expanded) {
+                        if expanded { cohorts }
+                    } label: {
+                        Text("按周查看").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                            .frame(minHeight: 38)
+                    }
+                    .tint(Palette.ink2)
+                    .accessibilityIdentifier("askRetentionWeeks")
+                    .onChange(of: expanded) { _, open in
+                        onSelection?(.init(day: selected.day, expanded: open))
+                        guard open, !trackedExpansion else { return }
+                        trackedExpansion = true
+                        Analytics.askEvidence(.expandCohorts)
+                    }
+                }
+            }
+        }
+    }
+
+    private var cohorts: some View {
+        let periods = retention.mean.indices.dropFirst().filter { retention.mean[$0] != nil }
+        return RetentionView(retention: retention, gridPeriods: periods)
+            .padding(.top, 8)
+    }
+
+    private func count(_ label: String, _ value: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: label).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(verbatim: Format.number(value)).monospacedDigit().bold().foregroundStyle(Palette.ink)
+                .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+        }
+        .font(.footnote)
+    }
+
+    private func columns(_ selected: Int, ceiling: Double) -> some View {
+        ForEach(days) { day in
+            let active = day.day == selected
+            Button {
+                guard !active else { return }
+                selection = day.day
+                onSelection?(.init(day: day.day, expanded: expanded))
+                if !trackedSelection {
+                    trackedSelection = true
+                    Analytics.askEvidence(.selectDay)
+                }
+            } label: {
+                VStack(spacing: 6) {
+                    Text(verbatim: Format.percent(day.rate))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(active ? Palette.ink : Palette.ink2)
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(active ? accent : Palette.ink.opacity(0.28))
+                        .frame(width: 17, height: ceiling > 0 ? 58 * day.rate / ceiling : 0)
+                        .frame(height: 58, alignment: .bottom)
+                    Text(verbatim: AxisText.period(day.day, "Day"))
+                        .font(.caption.weight(active ? .bold : .regular))
+                        .foregroundStyle(active ? Palette.ink : Palette.ink2)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(active ? Palette.pill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: AxisText.period(day.day, "Day")))
+            .accessibilityValue(Text(verbatim: [Format.percent(day.rate),
+                String(localized: "回访") + " " + Format.number(day.returned),
+                String(localized: "已满 \(Format.number(day.day)) 天") + " " + Format.number(day.eligible)
+            ].joined(separator: ", ")))
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("askRetentionDay-\(day.day)")
         }
     }
 }

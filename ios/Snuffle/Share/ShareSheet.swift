@@ -451,8 +451,8 @@ struct ShareComposer {
             guard let found = projects.first(where: { $0.id == review.projectId }) else { return empty() }
             let place = review.territory.map { [MoneyText.flag($0), Format.place($0)].compactMap(\.self).joined(separator: " ") }
             return wrap(.review(found, rating: review.rating, title: review.title, body: review.body, place: place))
-        case .answer(let turn):
-            return wrap(.answer(turn))
+        case .answer(let turn, let selections):
+            return wrap(.answer(turn, selections: selections))
         }
     }
 }

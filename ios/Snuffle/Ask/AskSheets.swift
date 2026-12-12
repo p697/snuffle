@@ -7,6 +7,7 @@ struct AskCardSheet: View {
     var card: AskCard
     var number: Int
     var step: AskStep?
+    var comparison: AskStep?
     var links: [AskLink]
     var onFollowUp: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -22,6 +23,7 @@ struct AskCardSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(card.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
                     Text(card.text(card.value)).font(Typeface.number(56)).foregroundStyle(Palette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.5)
                     if let previous = card.previous {
                         Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
                             .font(.system(size: 14, weight: .semibold))
@@ -34,30 +36,10 @@ struct AskCardSheet: View {
                 .padding(.horizontal, 4)
                 SectionLabel(String(localized: "口径"))
                 CardGroup {
-                    HStack(spacing: 12) {
-                        if let platform = card.platform {
-                            PlatformLogo(platform: platform, size: 32)
-                        } else {
-                            RowIcon(symbol: card.source == "web" ? "globe" : "arrow.clockwise")
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(source).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                            if let step {
-                                Text([step.title, step.detail].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Palette.ink2)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 10)
-                    if let query = step?.query {
+                    evidence(step, value: comparison == nil ? nil : card.value)
+                    if let comparison, let previous = card.previous {
                         RowDivider()
-                        Text(query)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Palette.ink)
-                            .textSelection(.enabled)
-                            .padding(.vertical, 12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        evidence(comparison, value: previous)
                     }
                 }
                 if card.source == "web" {
@@ -80,6 +62,45 @@ struct AskCardSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .disableVerticalToolbarIfAvailable()
+    }
+
+    /// A second read can have its own built-in comparison. Show only the value the answer actually used.
+    @ViewBuilder private func evidence(_ step: AskStep?, value: Double?) -> some View {
+        let row = HStack(spacing: 12) {
+            if let platform = card.platform {
+                PlatformLogo(platform: platform, size: 32)
+            } else {
+                RowIcon(symbol: card.source == "web" ? "globe" : "arrow.clockwise")
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: [source, value.map(card.text)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                if let step {
+                    Text(verbatim: [step.title, value == nil ? step.detail : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 13)).foregroundStyle(Palette.ink2)
+                    if let date = step.readAt {
+                        Text(verbatim: [String(localized: "上次读到"), Format.date(date, now: .now), Format.clock(date)].joined(separator: " "))
+                            .font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 10)
+        if let query = step?.query {
+            DisclosureGroup {
+                Text(verbatim: query)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Palette.ink)
+                    .textSelection(.enabled)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: { row }
+            .tint(Palette.ink)
+        } else {
+            row
+        }
     }
 
     private var source: String {

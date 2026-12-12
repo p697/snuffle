@@ -379,6 +379,8 @@ struct FunnelView: View {
 struct RetentionView: View {
     var retention: InsightResult.Retention
     var title: String = ""
+    /// Ask already shows the pooled readout. Its expanded grid includes only the observed days.
+    var gridPeriods: [Int]?
     /// The dashboard chart's id, which names its parts for UI tests; nil under an answer.
     var id: Int?
     /// The newest cohorts in the grid; older ones are in PostHog.
@@ -401,8 +403,8 @@ struct RetentionView: View {
     var body: some View {
         let focus = selected.flatMap(Int.init) ?? 1
         VStack(alignment: .leading, spacing: 14) {
-            readout(focus)
-            if curveWorthDrawing {
+            if gridPeriods == nil { readout(focus) }
+            if gridPeriods == nil && curveWorthDrawing {
                 plot
                     .frame(height: 140)
                     .accessibilityLabel(Text(verbatim: title))
@@ -571,7 +573,8 @@ struct RetentionView: View {
         max(0.01, (retention.rows.flatMap { $0.rates.dropFirst().compactMap { $0 } } + retention.mean.dropFirst().compactMap { $0 }).max() ?? 0.01)
     }
 
-    private var showsSize: Bool { retention.rows.contains { $0.size > 0 } }
+    // In Ask's day cohorts a different number of people may be eligible in each cell.
+    private var showsSize: Bool { gridPeriods == nil && retention.rows.contains { $0.size > 0 } }
 
     /// Cells widen to fill the card when the periods fit; otherwise the grid scrolls sideways.
     private func cellWidth(periods: Int) -> CGFloat {
@@ -582,11 +585,11 @@ struct RetentionView: View {
     }
 
     private func grid(focus: Int) -> some View {
-        let periods = self.periods
+        let periods = gridPeriods ?? Array(1..<max(2, self.periods))
         let top = self.top
-        let cell = cellWidth(periods: periods)
+        let cell = cellWidth(periods: periods.count + 1)
         // Small shares keep a decimal: 3.2 and 3.8 should not both read 4.
-        let digits = top < 0.2 ? 1 : 0
+        let digits = gridPeriods != nil || top < 0.2 ? 1 : 0
         let style = CellStyle(width: cell, top: top, digits: digits)
         return Sideways {
             VStack(alignment: .leading, spacing: Self.gap) {
@@ -596,7 +599,7 @@ struct RetentionView: View {
                         Image(systemName: "person.2").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.ink2)
                             .frame(width: Self.size, alignment: .trailing)
                     }
-                    ForEach(1..<max(2, periods), id: \.self) { period in
+                    ForEach(periods, id: \.self) { period in
                         Text(verbatim: "\(period)")
                             .font(.system(size: 10, weight: period == focus && selected != nil ? .heavy : .semibold))
                             .foregroundStyle(period == focus && selected != nil ? Palette.ink : Palette.ink2)
@@ -626,7 +629,7 @@ struct RetentionView: View {
         return Format.period(date, interval: retention.period.lowercased() == "week" ? "day" : retention.period)
     }
 
-    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: Int, style: CellStyle) -> some View {
+    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: [Int], style: CellStyle) -> some View {
         HStack(spacing: Self.gap) {
             Text(verbatim: label).font(.system(size: 11, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -637,7 +640,7 @@ struct RetentionView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .frame(width: Self.size, alignment: .trailing)
             }
-            ForEach(1..<max(2, periods), id: \.self) { period in
+            ForEach(periods, id: \.self) { period in
                 cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold, style: style)
             }
         }
@@ -645,10 +648,10 @@ struct RetentionView: View {
         .accessibilityLabel(Text(verbatim: spoken(label: label, size: size, rates: rates, partial: partial, periods: periods)))
     }
 
-    private func spoken(label: String, size: Double, rates: [Double?], partial: Int?, periods: Int) -> String {
+    private func spoken(label: String, size: Double, rates: [Double?], partial: Int?, periods: [Int]) -> String {
         var parts = [label]
         if showsSize { parts.append(Format.number(Int(size.rounded()))) }
-        for period in 1..<max(2, periods) {
+        for period in periods {
             guard let rate = rates[safe: period] ?? nil else { continue }
             var text = AxisText.period(period, retention.period) + " " + Format.percent(rate)
             if period == partial { text += " " + String(localized: "（还没过完）") }
