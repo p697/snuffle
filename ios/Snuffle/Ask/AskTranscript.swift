@@ -196,7 +196,7 @@ struct AskTranscript: View {
                     if let previousLabel = card.comparisonLabel { values["previousLabel"] = .string(previousLabel) }
                     if let note = card.note { values["note"] = .string(note) }
                     if let query = step?.query { values["query"] = .string(String(query.prefix(1_000))) }
-                    if let unit = card.unit { values["unit"] = .string(unit.rawValue) }
+                    values["unit"] = .string(card.unit?.rawValue ?? card.format)
                     if let currency = card.currency { values["currency"] = .string(currency) }
                     var item = AskAttachment.screenChart(
                         id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
