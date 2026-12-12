@@ -541,6 +541,10 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(matches(), "An old explanation without a counting stamp needs a fresh read.")
         turn.counting = counting
         XCTAssertTrue(matches())
+        turn.attachments = [.screenChart(id: "old", title: "Old", about: "", values: [:],
+                                         visual: nil, project: project.id, readAt: .now)]
+        XCTAssertFalse(matches())
+        turn.attachments = nil
         XCTAssertFalse(matches(after: turn.askedAt))
         project.name = "Renamed"
         XCTAssertTrue(matches())
@@ -699,7 +703,7 @@ final class AskClientTests: XCTestCase {
         let first = AskInputs(ask, scope: id)
         XCTAssertNil(first.counting)
         let offer = AppOffer(id: "link", kind: .connect, projectId: id, connector: .posthog,
-                             why: "Read analytics", status: .waiting)
+                             why: "Read analytics", status: .waiting, waits: true)
         let waiting = AskOfferSession(offer, turn: AskTurn(question: "Count new users"), inputs: first)
         XCTAssertTrue(waiting.open())
         var connected = code

@@ -757,7 +757,7 @@ final class AskStore {
             guard conversation.demo == demo, let turn = conversation.turns.first,
                   turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
             return demo ? turn.byRules == true
-                : turn.askedAt > revocation && turn.access == access && turn.counting == counting
+                : turn.askedAt > revocation && turn.access == access && turn.counting == counting && turn.hasAttachmentOrigins
         }?.id
     }
 
@@ -846,6 +846,7 @@ final class AskStore {
     private func canAttach(_ items: [AskAttachment], in conversation: UUID?) -> Bool {
         guard canReadAttachments(items, in: conversation) else {
             projectIssue = AskFailure(code: "invalid")
+            if !isVisible { showToken += 1 }
             return false
         }
         return true

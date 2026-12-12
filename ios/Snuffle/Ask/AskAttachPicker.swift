@@ -87,7 +87,11 @@ struct AskAttachPicker: View {
                     selection.toggle(item)
                 } else if let selected = ask.selectedAttachment(item, in: conversation?.id) {
                     guard selection.toggle(selected) else { return }
-                } else { return }
+                } else {
+                    // Reveal the reason on the composer instead of silently ignoring a stale tile.
+                    dismiss()
+                    return
+                }
                 feedback.select()
             }
         )
