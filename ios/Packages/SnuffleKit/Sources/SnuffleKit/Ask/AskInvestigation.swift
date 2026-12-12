@@ -62,11 +62,11 @@ struct AskInvestigation {
             case "metric_daily":
                 daySeries = name
             case "funnel":
-                presentation = "For a funnel show [[\(name)]] with view stages, columns [], labels like [\"Open\", \"Buy\"] in the person's language. One plain verb phrase per step, no event codes. Lead with the biggest loss."
+                presentation = "For a funnel show [[\(name)]] with view stages, columns [], rowNames like [\"Open\", \"Buy\"] in the person's language. One plain verb phrase per step, no event codes. Lead with the biggest loss."
             case "retention":
                 presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
-                presentation = "For a visual comparison, show [[\(name)]] with a titled panel and plain labels. Skip figures for a simple fact."
+                presentation = "For a breakdown show [[\(name)]]: split for a single period, change only when comparing periods. Translate codes to rowNames in row order. No chart for one fact."
             case "revenue_breakdown":
                 presentation = "If explaining revenue, give the measured driver, then one qualified reason. Show the key split in [[\(name)]] only if relevant. No timeline recap."
             default: break
