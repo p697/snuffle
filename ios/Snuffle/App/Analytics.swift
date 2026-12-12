@@ -188,7 +188,10 @@ enum Analytics {
         ])
     }
 
-    /// The person switched the traffic curve's range or surface filter on an overview card.
+    static func overviewSurfaceLayout(list: Bool) {
+        capture("overview_surface_layout", ["layout": list ? "list" : "cards"])
+    }
+
     static func overviewTrafficChanged(metric: TrafficMetric, range: TrafficRange, surfaceFiltered: Bool) {
         capture("overview_traffic_changed", [
             "metric": metric.rawValue,

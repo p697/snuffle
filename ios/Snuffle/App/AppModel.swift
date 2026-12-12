@@ -630,21 +630,20 @@ final class AppModel {
         var failedProjects = 0
         var quietProjects = 0
         var met = false
-        var events = batch.events.makeAsyncIterator()
-        var ready: [Int: RefreshResult] = [:]
-        for (index, project) in projects.enumerated() {
+        let start = ContinuousClock.now
+        let spacing = RevealQueue<RefreshResult>.spacing(for: projects.count)
+        guard let first = projects.first, !Task.isCancelled else { return }
+        stages[first.id] = .loading
+        var nextBeat = start + .milliseconds(650)
+        for await (index, result) in RefreshRun.reveals(batch.events, count: projects.count) {
             guard !Task.isCancelled else { return }
+            let project = projects[index]
+            if run.completed.isEmpty && index != 0 { stages[first.id] = .waiting }
             stages[project.id] = .loading
-            // The first read of a product of the person's own: the cat sniffs two beats longer before it lands.
             let meeting = cache.snapshots[project.id] == nil && !settings.demoMode
-            let earliestLanding = ContinuousClock.now + (meeting ? .milliseconds(2400) : .milliseconds(650))
-            // The independent batch keeps admitting projects while the visible card has its turn.
-            while ready[index] == nil {
-                guard let event = await events.next(), !Task.isCancelled else { return }
-                if case .ready(let finished, let result) = event { ready[finished] = result }
-            }
-            guard let result = ready.removeValue(forKey: index) else { return }
-            try? await Task.sleep(until: earliestLanding, clock: .continuous)
+            // Network time already spent on this round counts towards the first meeting.
+            let earliest = meeting ? max(nextBeat, start + .milliseconds(2400)) : nextBeat
+            try? await Task.sleep(until: earliest, clock: .continuous)
             guard !Task.isCancelled else { return }
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
@@ -683,10 +682,9 @@ final class AppModel {
                 feedback.sale()
             }
             refreshProgress = Double(run.completed.count) / Double(projects.count)
-            // Let the scale and rolling digits settle before lifting the next card.
-            if !cardsLanded { try? await Task.sleep(for: .milliseconds(450)) }
+            nextBeat = ContinuousClock.now + spacing
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, cardsLanded else { return }
         // The last card's rise is seen before the cat's own reaction takes over.
         await endPause(.milliseconds(300))
         guard !Task.isCancelled else { return }
@@ -1913,7 +1911,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
             UserDefaults.standard.removeObject(forKey: PersonCard.viewKey)
-            for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key, CatNudgeCoordinator.defaultStorageKey, CatNudgeCoordinator.legacyStorageKey] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ShareSheet.Keys.all + [ProjectCard.listKey, ScreenshotOffer.Patience.key, CatNudgeCoordinator.defaultStorageKey, CatNudgeCoordinator.legacyStorageKey] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()
             workspace = Workspace()

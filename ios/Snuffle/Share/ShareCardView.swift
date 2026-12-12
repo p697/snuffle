@@ -50,19 +50,40 @@ struct ShareCardView: View {
 
     // MARK: Header and foot
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(Typeface.title(26))
-                .foregroundStyle(onPaper)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(verbatim: Format.date(content.date) + " · " + Format.clock(content.date))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(onPaper.opacity(0.62))
+    /// The large-number page draws the first board even if the user has selected all projects.
+    private var featuredProject: Project? {
+        switch content.body {
+        case .numbers(let boards, .big, _): boards.first?.project
+        case .numbers, .answer: nil
+        default: content.projects.first
         }
-        // Clear of the cat.
-        .padding(.trailing, 112)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            if let project = featuredProject {
+                ProjectBadge(project: project, size: 46)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: featuredProject?.name ?? title)
+                    .font(Typeface.title(25))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.62)
+                Text(verbatim: subtitle)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(onPaper.opacity(0.72))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .foregroundStyle(onPaper)
+        .padding(.trailing, 85)
+    }
+
+    private var subtitle: String {
+        let date = Format.date(content.date)
+        if featuredProject != nil { return title + " · " + date }
+        return date + " · " + Format.clock(content.date)
     }
 
     private var title: String {
@@ -80,7 +101,7 @@ struct ShareCardView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "snuffle.ai")
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.system(size: 15, weight: .heavy))
                     .foregroundStyle(onPaper)
                 Text(String(localized: "一刷就知道今天怎么样"))
                     .font(.system(size: 12, weight: .medium))
@@ -109,13 +130,13 @@ struct ShareCardView: View {
             .padding(.horizontal, 14)
         // The cat behind the panel's top trailing corner, only its face above the edge, paws over it.
         .background(alignment: .topTrailing) {
-            CatStill(pose: pose, wear: content.wear, look: content.look, width: 92)
-                .padding(.trailing, 34)
+            CatStill(pose: pose, wear: content.wear, look: content.look, width: 76)
+                .padding(.trailing, 27)
         }
         .overlay(alignment: .topTrailing) {
-            CatPaws(out: true, width: 92, coat: content.look.coat)
-                .offset(y: -92 * CatPaws.flatDrop)
-                .padding(.trailing, 34)
+            CatPaws(out: true, width: 76, coat: content.look.coat)
+                .offset(y: -76 * CatPaws.flatDrop)
+                .padding(.trailing, 27)
         }
     }
 
@@ -151,24 +172,24 @@ struct ShareCardView: View {
             case .products:
                 ProductRows(boards: boards)
             }
-        case .milestone(let project, let mark):
-            Headline(project: project, label: String(localized: "总用户刚过"), value: Format.number(mark), highlight: true)
-        case .award(let project, let label, let value, let words):
-            Headline(project: project, label: label, value: value, highlight: true, words: words)
-        case .sales(let project, let count, let revenue):
+        case .milestone(_, let mark):
+            Headline(label: String(localized: "总用户刚过"), value: Format.number(mark), highlight: true)
+        case .award(_, let label, let value, let words):
+            Headline(label: label, value: value, highlight: true, words: words)
+        case .sales(_, let count, let revenue):
             let caption = count == 1 ? String(localized: "今天第一单") : String(localized: "今天 \(count) 单", comment: "Today's number of sales, above the money they brought in.")
             if let revenue {
-                Headline(project: project, label: caption, value: revenue, highlight: true)
+                Headline(label: caption, value: revenue, highlight: true)
             } else {
-                Headline(project: project, label: nil, value: caption, highlight: true, words: true)
+                Headline(label: nil, value: caption, highlight: true, words: true)
             }
-        case .order(let project, let title, let tag, let amount):
+        case .order(_, let title, let tag, let amount):
             VStack(alignment: .leading, spacing: 0) {
-                Headline(project: project, label: [title, tag].compactMap(\.self).joined(separator: " · "),
+                Headline(label: [title, tag].compactMap(\.self).joined(separator: " · "),
                          value: amount ?? String(localized: "新订单"), highlight: true, words: amount == nil)
             }
-        case .review(let project, let rating, let title, let body, let place):
-            ReviewQuote(project: project, rating: rating, title: title, text: body, place: place)
+        case .review(_, let rating, let title, let body, let place):
+            ReviewQuote(rating: rating, title: title, text: body, place: place)
         case .answer(let turn):
             AnswerQuote(turn: turn)
         }
@@ -241,23 +262,6 @@ struct ShareQRCode: View {
 
 // MARK: Pieces
 
-/// A project's icon and name.
-private struct ProjectLine: View {
-    var project: Project
-    var size: CGFloat = 22
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ProjectBadge(project: project, size: size)
-            Text(verbatim: project.name)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-        }
-    }
-}
-
-/// "▲ 20.7%" on a soft pill in its colour.
 private struct ChangePill: View {
     var change: Metric.ReferenceText
 
@@ -316,7 +320,6 @@ private struct BigNumber: View {
 
 /// One big piece of news: a project, what it is, and the number.
 private struct Headline: View {
-    var project: Project?
     var label: String?
     var value: String
     var highlight: Bool
@@ -324,7 +327,6 @@ private struct Headline: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let project { ProjectLine(project: project) }
             Spacer(minLength: 8)
             if let label {
                 Text(label)
@@ -344,7 +346,6 @@ private struct BigBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ProjectLine(project: board.project)
             Spacer(minLength: 6)
             if let hero = board.hero {
                 HStack(spacing: 8) {
@@ -399,10 +400,13 @@ private struct Receipt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(boards.prefix(3), id: \.project.id) { board in
-                Text(verbatim: board.project.name)
-                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    ProjectBadge(project: board.project, size: 18)
+                    Text(verbatim: board.project.name)
+                        .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
                 ForEach(Array(([board.hero].compactMap(\.self) + board.cells).prefix(boards.count > 1 ? 2 : 4).enumerated()), id: \.offset) { _, number in
                     line(number)
                 }
@@ -458,7 +462,7 @@ private struct ProductRows: View {
             ForEach(Array(boards.prefix(4).enumerated()), id: \.element.project.id) { index, board in
                 if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) }
                 HStack(spacing: 10) {
-                    ProjectBadge(project: board.project, size: 30)
+                    ProjectBadge(project: board.project, size: 35)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: board.project.name)
                             .font(.system(size: 15, weight: .bold))
@@ -489,19 +493,19 @@ private struct ProductRows: View {
 
 /// A review's stars and words; never the author's name.
 private struct ReviewQuote: View {
-    var project: Project
     var rating: Int
     var title: String?
     var text: String
     var place: String?
 
     var body: some View {
+        let brief = text.prefix(61).count <= 60 && (title ?? "").prefix(29).count <= 28
         VStack(alignment: .leading, spacing: 10) {
-            ProjectLine(project: project)
+            if brief { Spacer(minLength: 0) }
             HStack(spacing: 2) {
                 ForEach(0..<5, id: \.self) { index in
                     Image(systemName: index < rating ? "star.fill" : "star")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: brief ? 24 : 18, weight: .bold))
                         .foregroundStyle(index < rating ? Palette.ink : Palette.faint)
                 }
             }
@@ -509,12 +513,12 @@ private struct ReviewQuote: View {
             .accessibilityLabel(Text(String(localized: "\(rating) 星")))
             if let title, !title.isEmpty {
                 Text(verbatim: title)
-                    .font(.system(size: 20, weight: .heavy))
+                    .font(.system(size: brief ? 26 : 20, weight: .heavy))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
             }
             Text(verbatim: text)
-                .font(.system(size: 15))
+                .font(.system(size: brief ? 20 : 15))
                 .foregroundStyle(Palette.ink2)
                 .lineSpacing(2)
                 .lineLimit(title?.isEmpty == false ? 6 : 8)

@@ -5,6 +5,35 @@ import XCTest
 
 @MainActor
 final class AdaptiveLayoutTests: XCTestCase {
+    func testOverviewFitsBothInnerDisplayWidths() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        var random = SplitMix64(seed: 7)
+        let demo = DemoWorld.make(now: .now, random: &random)
+        let project = try XCTUnwrap(DemoWorld.projects.first)
+        let snapshot = try XCTUnwrap(demo.snapshot(for: project))
+        for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let wide = size.width > size.height
+            let metrics = AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular, windowSize: size,
+                safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: wide ? 84 : 0),
+                verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: false
+            )
+            let width = (metrics.usesDualPane ? metrics.leadingPaneWidth : metrics.contentWidth) - 32
+            let card = ProjectCard(project: project, preview: snapshot)
+                .environment(model)
+                .environment(\.adaptive, metrics)
+            let renderer = ImageRenderer(content: card)
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertLessThanOrEqual(image.size.width, width.rounded(.up))
+            XCTAssertGreaterThan(image.size.height, 200)
+            let preview = XCTAttachment(image: image)
+            preview.name = wide ? "overview-inner-dual-pane" : "overview-inner-portrait"
+            preview.lifetime = .keepAlways
+            add(preview)
+        }
+    }
+
     func testDeskOnlyOpensForStableTabletopAndKeepsTheCatOffTheButtonUntilRefresh() {
         var metrics = AdaptiveMetrics(contentWidth: 669, sceneHeight: 951, isRegularWidth: true, isPartiallyFolded: true)
         XCTAssertFalse(metrics.usesDesk)

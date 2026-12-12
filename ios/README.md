@@ -35,7 +35,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
   into the refresh's count while it runs). A button tap or pull admits up to three included projects in display
   order, starting with the open project. Each completed read frees a network slot immediately. On screen, cards lift and reveal their results
-  one at a time in that order. A later card whose data arrives early holds it until its turn. Standalone account reads can finish after the cards.
+  one at a time without moving. For the first 1.2 seconds, ready cards wait for earlier projects. After that,
+  ready cards bypass slow ones. Ordinary reveals start at 650 ms and are spaced by 450, 300 or 220 ms for
+  up to three, four to five or more projects. A first meeting waits until 2.4 seconds into the round. Standalone account reads can finish after the cards.
   The app and widget use the same scheduler (`RefreshBatch`). Within each process, `RefreshQueue` allows eight
   refresh HTTP transfers at once, with at most three queries per PostHog project and four background transfers.
   Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
