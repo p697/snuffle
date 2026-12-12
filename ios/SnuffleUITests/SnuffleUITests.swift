@@ -1941,9 +1941,12 @@ final class SnuffleUITests: XCTestCase {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         let replies = AsyncStream<String>.makeStream()
         let queue = DispatchQueue(label: "feedback-test")
+        // A consenting Ask session also refreshes its account when the tab opens. Only feedback can consume a reply.
+        let feedback = Data("POST /api/v1/ask/feedback ".utf8)
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+            connection.receive(minimumIncompleteLength: feedback.count, maximumLength: 65536) { data, _, _, _ in
+                guard data?.starts(with: feedback) == true else { connection.cancel(); return }
                 Task {
                     var iterator = replies.stream.makeAsyncIterator()
                     guard let status = await iterator.next() else { connection.cancel(); return }
