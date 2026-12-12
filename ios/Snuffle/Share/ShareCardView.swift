@@ -553,17 +553,36 @@ private struct AnswerQuote: View {
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             if let answer = turn.answer {
-                AskProse(text: answer.answer, cards: answer.cards.count, tiles: answer.needsNumberTiles, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { inserted in
+                let citations = AskCitations(answer)
+                AskProse(text: answer.answer, cards: answer.cards.count, tiles: citations.needsTiles,
+                         figures: AskText.figures(in: answer.answer) { answer.figure($0) }, inline: citations.inline) { inserted in
                     switch inserted {
                     case .figures(let shown): charts(shown)
-                    case .cards(let numbers):
-                        AskCardRow(numbers: numbers, card: { answer.cards.indices.contains($0 - 1) ? answer.cards[$0 - 1] : nil },
-                                   days: { turn.step(for: $0)?.visual?.days(behind: $0) })
+                    case .cards(let numbers): row(answer, numbers: numbers, comparisons: citations.comparisons)
                     }
                 }
+                let mentioned = Set(AskText.cited(answer.answer))
+                let loose = answer.cards.indices.map { $0 + 1 }.filter { !mentioned.contains($0) }
+                if !loose.isEmpty { row(answer, numbers: loose, comparisons: [], compact: !answer.charts.isEmpty) }
                 charts(answer.unplaced)
+                let names = remainingSources(answer)
+                if !names.isEmpty {
+                    Text(verbatim: ([String(localized: "数据来源")] + names).joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
+    }
+
+    private func row(_ answer: AskAnswer, numbers: [Int], comparisons: Set<Int>, compact: Bool = false) -> some View {
+        AskCardRow(numbers: numbers, comparisons: comparisons, compact: compact, card: { answer.cards[safe: $0 - 1] },
+                   days: { turn.step(for: $0)?.visual?.days(behind: $0) })
+    }
+
+    private func remainingSources(_ answer: AskAnswer) -> [String] {
+        var seen = Set(answer.charts.compactMap { turn.step($0)?.source?.displayName })
+        return answer.cards.map(\.sourceTitle).filter { seen.insert($0).inserted }
     }
 
     @ViewBuilder
@@ -577,7 +596,10 @@ private struct AnswerQuote: View {
                 ForEach(steps, id: \.id) { step in
                     if let visual = step.visual {
                         // White on the white panel: its edge drawn instead.
-                        if visual.kind == .insight {
+                        if let view = turn.exploration(for: step.id) {
+                            AskExplorationView(exploration: view, step: step, companion: turn.step(view.companionCallId),
+                                               detailSource: turn.step(view.detail?.callId), snapshot: selections[step.id])
+                        } else if visual.kind == .insight {
                             AskInsightView(visual: visual, title: step.title, projectId: step.projectId)
                                 .overlay { edge(InsightCard.corner) }
                         } else {

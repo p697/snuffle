@@ -154,13 +154,15 @@ struct ShareBar: View {
     var share: Double
     var height: CGFloat = 6
     var color: Color = Palette.ink
+    /// Ask charts can include real zero values. A zero width keeps them distinct from small positives.
+    var minimumWidth: CGFloat?
 
     var body: some View {
         Capsule().fill(Palette.pill)
             .frame(height: height)
             .overlay(alignment: .leading) {
                 GeometryReader { geometry in
-                    Capsule().fill(color).frame(width: max(height, geometry.size.width * min(1, max(0, share))))
+                    Capsule().fill(color).frame(width: max(minimumWidth ?? height, geometry.size.width * min(1, max(0, share))))
                 }
             }
             .accessibilityHidden(true)

@@ -122,6 +122,25 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
                             at: step.readAt ?? askedAt, originTurn: origin(of: id))
     }
 
+    /// A persisted projection is usable only while its supporting steps can still be resolved.
+    /// Losing the optional second source should not hide the primary result.
+    func exploration(for id: String) -> AskExploration? {
+        guard let view = answer?.exploration, view.callId == id,
+              view.companionCallId == nil || step(view.companionCallId) != nil else { return nil }
+        if let other = view.detail?.callId, step(other) == nil {
+            return AskExploration(callId: id, panel: view.panel, companionCallId: view.companionCallId)
+        }
+        return view
+    }
+
+    /// A presentation may group two reads. Its @ adds the two raw charts or nothing at all.
+    func chartAttachments(_ exploration: AskExploration) -> [AskAttachment] {
+        guard let item = chartAttachment(exploration.callId) else { return [] }
+        guard let id = exploration.companionCallId else { return [item] }
+        guard let other = chartAttachment(id), item.id != other.id else { return [] }
+        return [item, other]
+    }
+
     /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
     /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
     func figure(named name: String) -> AskFigure? {
@@ -408,10 +427,17 @@ final class AskStore {
             let title = String(localized: "新增")
             var card = AskCard(label: title, value: 1_248, source: "posthog", callId: "inline")
             card.field = "total.current"
+            let period = #"{"from":"2026-03-04","to":"2026-03-06"}"#
+            card.period = try? JSONDecoder().decode(AskCard.Period.self, from: Data(period.utf8))
             let answer = AskAnswer(answer: "\(card.text(card.value))[1] · \(title)", cards: [card])
             var turn = AskTurn(question: title, status: .done, answer: answer)
             turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true, readAt: .now)]
             let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if let style = UserDefaults.standard.string(forKey: "askPanelFixture") {
+            let conversation = AskPanelFixture.conversation(style, demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
             all.append(conversation)
             openId = conversation.id
         }
@@ -720,6 +746,21 @@ final class AskStore {
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
+    }
+
+    /// The two sides of a comparison belong together. Check both original grants and reserve room
+    /// for every missing chart before changing the composer. The order is always main, then companion.
+    @discardableResult
+    func attachCharts(_ items: [AskAttachment], selection: AskChartSelection) -> Bool {
+        guard items.count == (selection.companionCallId == nil ? 1 : 2), items.allSatisfy({ $0.kind == .answerChart }),
+              Set(items.map(\.id)).count == items.count, canAttach(items) else { return false }
+        let known = Set(attached.map(\.id))
+        let pending = items.filter { !known.contains($0.id) }
+        guard attached.count + pending.count <= AskAttachment.limit else { return false }
+        attached += pending
+        attachedSuggestions = []
+        for item in pending { Analytics.askAttached(item.kind, from: .answer) }
+        return true
     }
 
     /// What the picker settled on, in the order picked: it replaces what goes with the next question.
@@ -1714,6 +1755,9 @@ final class AskStore {
         shown.images = shown.images.map { AskImage(id: $0)?.source.rawValue ?? "" }
         shown.remember = []
         shown.forget = []
+        // The local view can include a collapsed follow-up and rows from an earlier turn.
+        shown.exploration = nil
+        shown.summaryParagraphs = nil
         return (try? JSONValue.parse(AskClient.encoder.encode(shown))) ?? .null
     }
 
@@ -1861,7 +1905,10 @@ final class AskStore {
             AskStep(id: "a", title: "Nov 23", source: .posthog, projectId: project, query: "SELECT 5", name: "r2", done: true),
             AskStep(id: "b", title: "Nov 16", source: .posthog, projectId: project, query: "SELECT 4", name: "r3", done: true)
         ]
-        let card = AskCard(label: title, value: 5, format: "percent", previous: 4, previousLabel: "Nov 16", source: "posthog", callId: "a", previousCallId: "b")
+        var card = AskCard(label: title, value: 5, format: "percent", previous: 4, previousLabel: String(localized: "上期"),
+                           source: "posthog", callId: "a", previousCallId: "b")
+        card.field = "averagePercent.day30"
+        card.previousField = "averagePercent.day30"
         let summary = AxisText.period(30, "Day") + " · " + card.text(card.value)
         let answer = AskAnswer(answer: "\(summary)[1]\n[[chart1]]", cards: [card], charts: ["ret"])
         var latest = AskTurn(question: title, status: .done, answer: answer)

@@ -59,7 +59,7 @@ public enum AskDialect {
     private static var answerSpec: JSONValue {
         [
             "name": .string(answerTool),
-            "description": "Give the complete user-visible answer here, alone. Outside text is hidden. For explanations first check the relevant change history and distinguish a measured driver from an unverified cause. For a simple fact stop as soon as it is supported.",
+            "description": "Give the complete user-visible answer here, alone. Outside text is hidden. For explanations first check the relevant change history and distinguish a measured driver from an unverified cause. Stop at one sentence for one fact. In a draft, return exactly what they asked for. A single question starts with the question and ends at the question mark.",
             "input_schema": AskPrompt.answerSchema,
             // Held to the schema as the text answer was, and still streamed.
             "strict": true,

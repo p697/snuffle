@@ -66,4 +66,20 @@ struct AskInvestigationTests {
         #expect(!short.contains { $0.contains("Reply in") })
     }
 
+    @Test func recommendationsStayWithRealReadableResults() throws {
+        let project = UUID()
+        var read = Self.read(project, false)
+        var check = AskInvestigation(steps: [], calls: [], results: [], allowed: true)
+        _ = check.annotating(read.output, read, tool: "retention", name: "r1", limit: 1_024)
+        #expect(check.checkpoint(question: "Question") == nil)
+        read.visual = AskVisual(kind: .trend, points: [.init(label: "Jan", value: 1)])
+        _ = check.annotating(read.output, read, tool: "metric_daily", name: "r2", limit: 1_024)
+        let single = try #require(check.checkpoint(question: "Weekly average?"))
+        #expect(single.contains("r2.summary.averageWholeDay"))
+        _ = check.annotating(read.output, read, tool: "retention", name: "r3", limit: 1_024)
+        let analysis = try #require(check.checkpoint(question: String(repeating: "y", count: 721)))
+        #expect(analysis.contains("[[r3]]") && !analysis.contains("averageWholeDay"))
+        #expect(!analysis.contains("Original question"))
+    }
+
 }
