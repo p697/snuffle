@@ -12,7 +12,7 @@ struct ReviewsTool: SourceTool {
     }
 
     let name = "reviews"
-    let summary = "Cached store ratings (including ratings without text) and separate reviews saved on this phone. limit=0 returns both counts without text. App Store: starsOneToFive and ratingsOneOrTwoStars when available. Only local written reviews take days, stars, reply and other filters. Pass all requested conditions. Google Play also has crash and ANR rates. For affected versions check issues by symptom alongside this read."
+    let summary = "Cached store ratings (including ratings without text) and separate reviews saved on this phone. limit=0 returns counts without text and, for both stores, up to five country scores per store. Compare ratings in the same country. App Store: starsOneToFive and ratingsOneOrTwoStars when available. Only local written reviews take days, stars, reply and other filters. Pass all requested conditions. Google Play also has crash and ANR rates. For affected versions check issues by symptom alongside this read."
     let parameters = [
         ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
         ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
@@ -27,7 +27,7 @@ struct ReviewsTool: SourceTool {
     let shapes: [ToolResultShape] = [.ratings, .list]
     let doc = ToolDoc(
         arguments: "`project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20)",
-        result: "Cached listing totals include ratings without text, even at `limit=0`. App Store: `starsOneToFive` and `ratingsOneOrTwoStars` for the combined cached storefronts when the split matches the total. Check lookup and page freshness separately. Google Play country shares are not counts. Filters other than store apply only to on-device written reviews (`held.matching`). Listed reviews include store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), reply status (null without a key) and `n`. Never the author."
+        result: "Cached listing totals include ratings without text, even at `limit=0`. Comparing both stores also returns up to five cached markets per store. App Store: `starsOneToFive` and `ratingsOneOrTwoStars` for the combined cached storefronts when the split matches the total. Check lookup and page freshness separately. Google Play country shares are not counts. Filters other than store apply only to on-device written reviews (`held.matching`). Listed reviews include store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), reply status (null without a key) and `n`. Never the author."
     )
 
     func offered(to project: Project) -> Bool { project.hasStore }
@@ -212,7 +212,7 @@ enum AskReviews {
         ]
         let listings = cache.listings[project.id]
         fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map {
-            rating($0, listing: listings?[$0], zone: zone, now: now, compact: limit == 0)
+            rating($0, listing: listings?[$0], zone: zone, now: now, compact: limit == 0, comparing: wanted.count > 1)
         })))
         var filter = filters.fields
         filter.append(AskJSON.Field(key: "days", value: .int(days)))
@@ -241,11 +241,12 @@ enum AskReviews {
                           visual: limit == 0 ? nil : AskVisual.ratings(drawn), items: limit == 0 ? nil : AskItems(.review, ids: shown.map(\.id)))
     }
 
-    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone, now: Date, compact: Bool = false) -> AskJSON {
+    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone, now: Date, compact: Bool = false, comparing: Bool = false) -> AskJSON {
         guard let listing else { return .obj(["store": .string(AskRun.sourceName(platform)), "read": false]) }
         let snapshot = AskRating(listing, platform: platform, now: now)
         let details = compact ? nil : listing
-        let regions = (details?.regions ?? []).prefix(5).map { region in
+        // Comparing ratings must not require sending one person's written feedback.
+        let regions = (compact && !comparing ? [] : listing.regions).prefix(5).map { region in
             AskJSON.obj([
                 "country": .string(region.country.uppercased()),
                 "rating": region.rating.map { .number($0, digits: 2) },
