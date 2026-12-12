@@ -80,7 +80,7 @@ struct AskCardTile: View {
                             .fixedSize()
                     }
                     if let previous = card.previous {
-                        Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
+                        Text(verbatim: [card.comparisonLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.mute)
                             .lineLimit(1)

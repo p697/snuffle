@@ -64,6 +64,8 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
     public var record: Record?
     /// When what it shows was read.
     public var readAt: Date
+    /// Checked locally again before sending an attachment from a previous answer. Never sent to the model.
+    public var originTurn: UUID?
 
     /// At most this many go with one question.
     public static let limit = 4
@@ -79,8 +81,11 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// A chart under an earlier answer: the step that read it, its title and what it ran.
-    public static func answerChart(step: String, title: String, visual: AskVisual, query: String?, project: UUID, at: Date) -> AskAttachment {
-        AskAttachment(id: "step-\(step)", kind: .answerChart, projectId: project, title: title, chart: visual, query: query, readAt: at)
+    public static func answerChart(step: String, title: String, visual: AskVisual, query: String?, project: UUID, at: Date, originTurn: UUID? = nil) -> AskAttachment {
+        // Two providers or two independent turns can choose the same call id. A reused chart
+        // keeps its original identity across follow-ups. Neither local id is sent with the query.
+        let key = originTurn.map { "\($0.uuidString)-\(step)" } ?? step
+        return AskAttachment(id: "step-\(key)", kind: .answerChart, projectId: project, title: title, chart: visual, query: query, readAt: at, originTurn: originTurn)
     }
 
     /// A number on `project`'s card from its last refresh; nil when the refresh has none.
@@ -263,7 +268,10 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         case .funnel:
             return .obj(["steps": .array((visual.funnel?.steps ?? []).map { .obj(["name": .string($0.name), "people": .number($0.count, digits: 0)]) })])
         case .retention:
-            return .obj(["cohorts": .array((visual.retention?.rows ?? []).map { row in
+            let days: AskJSON? = visual.retentionDays.map { days in
+                .array(days.map { .obj(["day": .int($0.day), "returned": .int($0.returned), "eligible": .int($0.eligible), "percent": .percent($0.rate)]) })
+            }
+            return .obj(["observationDays": days, "cohorts": .array((visual.retention?.rows ?? []).map { row in
                 .obj([
                     "label": .string(row.label.isEmpty ? row.date.map { String(AskContext.stamp($0).prefix(10)) } ?? "" : row.label),
                     "people": .number(row.size, digits: 0), "percentBack": .array(row.rates.map { $0.map { .percent($0) } ?? .null })
@@ -274,11 +282,14 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
                 .obj(["store": .string(rating.platform.rawValue), "rating": rating.shown.rating.map { .number($0, digits: 2) }, "ratings": rating.shown.count.map { .int($0) }])
             })])
         case .trend, .bars, .insight:
+            let digits = visual.unit?.digits ?? visual.currency.map(Format.moneyDigits) ?? 2
             return .obj([
                 "money": visual.money ? .bool(true) : nil,
+                "currency": visual.currency.map(AskJSON.string),
+                "unit": visual.unit.map { .string($0.rawValue) },
                 "partialLast": visual.partialLast ? .bool(true) : nil,
                 "points": .array(visual.points.map { point in
-                    .obj(["label": .string(point.label), "value": .number(point.value, digits: 2), "previous": point.previous.map { .number($0, digits: 2) }])
+                    .obj(["label": .string(point.label), "value": .number(point.value, digits: digits), "previous": point.previous.map { .number($0, digits: digits) }])
                 })
             ])
         }

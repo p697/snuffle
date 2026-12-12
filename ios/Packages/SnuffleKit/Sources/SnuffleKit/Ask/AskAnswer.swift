@@ -239,6 +239,21 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         return result
     }
 
+    /// A checked number in a sentence is already a link to its evidence. Keep the extra tile when
+    /// the answer would otherwise lose a comparison. Older cards have no resolved field.
+    public var needsNumberTiles: Bool {
+        guard cards.count == 1, let card = cards.first, card.field != nil else { return !cards.isEmpty }
+        guard let previous = card.previous else { return false }
+        guard card.previousCallId == card.callId else { return true }
+        let before = card.text(previous)
+        guard before != card.text(card.value) else { return true }
+        return !answer.ranges(of: before).contains { range in
+            let left = answer[..<range.lowerBound].last
+            let right = answer[range.upperBound...].first
+            return left?.isNumber != true && right?.isNumber != true && right != "%"
+        }
+    }
+
     /// How the checked text names a figure it places: its kind and its place among that kind's ("chart1").
     func token(_ figure: AskFigure) -> String? {
         let index: Int? = switch figure {
@@ -389,6 +404,8 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var value: Double
     /// `count`, `money`, `percent`, `rating` or `number`.
     public var format: String
+    /// Display units are taken from the cited field on the phone.
+    public var unit: AskVisual.Unit?
     public var currency: String?
     public var previous: Double?
     public var previousLabel: String?
@@ -400,6 +417,34 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var field: String?
     public var previousCallId: String?
     public var previousField: String?
+    /// Exact source dates for two independent reads. Partial windows retain the tool's own description.
+    public var period: Period?
+    public var previousPeriod: Period?
+
+    public var comparisonLabel: String? {
+        previousCallId != callId ? previousPeriod?.label ?? previousLabel : previousLabel
+    }
+
+    public struct Period: Codable, Hashable, Sendable {
+        public let from: String
+        public let to: String
+
+        init?(_ span: JSONValue?) {
+            guard span?["until"] == nil, span?["partialDay"] == nil,
+                  let first = span?["from"]?.text, let last = span?["to"]?.text,
+                  first <= last, AskDay(first) != nil, AskDay(last) != nil else { return nil }
+            from = first
+            to = last
+        }
+
+        public var label: String {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            return (from == to ? [from] : [from, to]).compactMap(AskDay.init).map {
+                Format.date($0.start(in: .gmt), now: .now, calendar: calendar)
+            }.joined(separator: "–")
+        }
+    }
 
     public init(label: String, value: Double, format: String = "count", currency: String? = nil, previous: Double? = nil, previousLabel: String? = nil, note: String? = nil, source: String, callId: String? = nil, previousCallId: String? = nil) {
         self.label = label
@@ -421,7 +466,8 @@ public struct AskCard: Codable, Hashable, Sendable {
 
     /// The number as the card shows it.
     public func text(_ value: Double) -> String {
-        switch format {
+        if let unit { return unit.text(value) }
+        return switch format {
         case "money": currency.map { Format.money(value, currency: $0) } ?? Format.money(value)
         case "percent": Format.percent(value / 100)
         case "rating": Format.rating(value)
@@ -497,7 +543,7 @@ public enum AskText {
         return runs
     }
 
-    /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces;
+    /// The number written just before a marker: digits with their localized separators, sign, currency and unit;
     /// or such a number and a word of at most two letters after it ("21 人[1]", "9,572 美元[1]"), which is where a
     /// sentence in Chinese tends to put the marker.
     static func citedNumber(in text: Substring) -> Substring {
@@ -512,22 +558,45 @@ public enum AskText {
         }
         guard unit < text.endIndex, text.distance(from: unit, to: text.endIndex) <= 2 else { return none }
         var end = unit
-        if end > text.startIndex, text[text.index(before: end)] == " " { end = text.index(before: end) }
+        if end > text.startIndex, text[text.index(before: end)].isWhitespace { end = text.index(before: end) }
         let before = trailingNumber(text[..<end])
         return before.isEmpty ? none : text[before.startIndex...]
     }
 
-    private static let allowedNumberCharacters = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
+    private static let numberMarks = Set(".,٫٬+−-万千亿kKmMbB×x\u{200e}\u{200f}\u{061c}\u{2066}\u{2069}") // l10n-ignore
+    private static func decimalDigit(_ character: Character) -> Bool {
+        character.unicodeScalars.first?.properties.generalCategory == .decimalNumber
+    }
+
+    private static let units = Set("%٪％$¥€£₩₹")
+    private static let separators = Set("\u{a0}\u{202f}\u{2009}")
 
     private static func trailingNumber(_ text: Substring) -> Substring {
         var start = text.endIndex
+        var sawDigit = false
         while start > text.startIndex {
             let previous = text.index(before: start)
-            guard allowedNumberCharacters.contains(text[previous]) else { break }
+            let character = text[previous]
+            let digit = decimalDigit(character)
+            if digit || numberMarks.contains(character) || units.contains(character) {
+                sawDigit = sawDigit || digit
+                start = previous
+                continue
+            }
+            // Locale formatters put spaces beside currency and percent symbols, and narrow
+            // nonbreaking spaces between groups of digits. Don't join adjacent prose numbers.
+            guard previous > text.startIndex, start < text.endIndex,
+                  character == " " || separators.contains(character) else { break }
+            let leftIndex = text.index(before: previous)
+            let left = text[leftIndex], right = text[start]
+            let suffix = !sawDigit && decimalDigit(left) && units.contains(right)
+            let prefix = units.contains(left) && decimalDigit(right) &&
+                (leftIndex == text.startIndex || !decimalDigit(text[text.index(before: leftIndex)]))
+            guard suffix || prefix || separators.contains(character) && decimalDigit(left) && decimalDigit(right) else { break }
             start = previous
         }
         let candidate = text[start...]
-        return candidate.contains(where: \.isNumber) ? candidate : text[text.endIndex...]
+        return sawDigit ? candidate : text[text.endIndex...]
     }
 
     /// The cards the text cites, each once, in the order it first cites them.
