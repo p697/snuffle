@@ -541,7 +541,8 @@ struct AskDemo: Sendable {
     func sales(_ input: RevenueBreakdownTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
         let zone: TimeZone = project.revenueConnector == .posthog ? AskOutput.zone(project) : .gmt
         let window = try AskSales.Window(input, zone: zone, now: now)
-        return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, window: window, split: input.split)
+        return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, window: window,
+                            split: input.split, coversHistory: true)
     }
 
     // MARK: Stores

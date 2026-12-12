@@ -45,7 +45,8 @@ enum AskSales {
                                "detail": "Stripe settlement currency unknown. Cannot combine payments and refunds."]), source: .stripe)
     }
 
-    static func run(_ days: [RevenueDetail.Day], project: Project, window: Window, split: RevenueDetail.Split?) -> AskOutcome {
+    static func run(_ days: [RevenueDetail.Day], project: Project, window: Window, split: RevenueDetail.Split?,
+                    coversHistory: Bool = false) -> AskOutcome {
         guard project.metrics.revenue != .none else { return AskRun.noRevenue(project) }
         guard days.count >= window.before.upperBound else {
             return AskOutcome(json: .obj(["error": "failed", "detail": "The revenue source did not cover both requested periods."]))
@@ -111,17 +112,49 @@ enum AskSales {
 
         // A missing requested dimension must not turn into an unrelated chart.
         let charted = if let split { splits.first { $0.0 == split } } else { splits.max { swing($0.1) < swing($1.1) } }
-        let visual: AskVisual? = charted.flatMap { way, shown in
+        var visual: AskVisual? = charted.flatMap { way, shown in
             guard let currency, !shown.contains(where: { $0.now.revenue < 0 || $0.before.revenue < 0 }) else { return nil }
             return AskVisual.bars(shown.prefix(maxParts).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) },
                                   money: true, currency: currency, split: way.rawValue)
         }
         if let (way, _) = charted, visual != nil {
             fields.append(.init(key: "chartGroup", value: .string(key(way, revenueCat: revenueCat))))
+            if coversHistory, !partial, let currency, let source = project.revenueConnector {
+                visual?.alternateRevenue = alternative(days, window: window, way: way, currency: currency, source: source)
+            }
         }
         let amount = currency.map { Format.money(current.revenue, currency: $0) } ?? Format.decimal(current.revenue)
         let detail = current.ordersKnown ? String(localized: "\(amount) · \(current.orders) 笔", bundle: .module) : amount
         return AskOutcome(json: .object(fields), detail: detail, source: project.revenueConnector, visual: visual)
+    }
+
+    /// Offer one meaningful change of baseline. No extra calls, extended time range or extra
+    /// fields in the model response. Check the split size before taking a union or sorting it.
+    private static func alternative(_ days: [RevenueDetail.Day], window: Window, way: RevenueDetail.Split,
+                                    currency: String, source: ConnectorID) -> AskRevenueComparison? {
+        let offset = window.range.lowerBound
+        let interval = window.before.lowerBound - offset
+        guard window.range.count == 1, offset > 0, interval == 1 || interval == 7 else { return nil }
+        let extra = offset + (interval == 1 ? 7 : 1)
+        guard extra < RevenueDetail.span, days.indices.contains(extra) else { return nil }
+        let now = days[offset], other = days[extra]
+        for day in [now, other] {
+            let cells = day.split[way] ?? [:]
+            guard cells.count <= maxParts, day.revenue.isFinite, day.revenue >= 0,
+                  cells.values.allSatisfy({ $0.revenue.isFinite && $0.revenue >= 0 }),
+                  difference(day.revenue, cells.values.reduce(0) { $0 + $1.revenue }, currency: currency) == 0 else { return nil }
+        }
+        let shown = parts(way, now, other)
+        guard (2...maxParts).contains(shown.count), let labels = AskProjection.names(shown.map(\.key)),
+              let bars = AskVisual.bars(zip(shown, labels).map {
+                  .init(label: $1, value: $0.now.revenue, previous: $0.before.revenue)
+              }, money: true, currency: currency), bars.points.count == shown.count else { return nil }
+        let currentDay = window.today.adding(days: -offset, in: window.zone)
+        let comparedDay = window.today.adding(days: -extra, in: window.zone)
+        return AskRevenueComparison(current: currentDay.description, compared: comparedDay.description,
+                                    sameWeekday: interval == 1, currency: currency, source: AskRun.sourceName(source),
+                                    amount: difference(now.revenue, 0, currency: currency),
+                                    baseline: difference(other.revenue, 0, currency: currency), points: bars.points)
     }
 
     private typealias Part = (key: String, now: RevenueDetail.Slice, before: RevenueDetail.Slice)

@@ -62,6 +62,58 @@ struct AskSalesTests {
         #expect(outcome.visual?.points.map(\.label) == ["FR", "IN", "US"], "France and India sold before, ahead of the US now")
     }
 
+    @Test func anAlternativeUsesOnlyACoveredDayAndKeepsTheOriginalResult() throws {
+        let sales = Self.days([
+            Self.order(24.99, daysAgo: 1, country: "JP", plan: "P1M", kind: .renewal),
+            Self.order(70, daysAgo: 1, country: "US", plan: "P1Y", kind: .new),
+            Self.order(120, daysAgo: 2, country: "JP", plan: "P1Y", kind: .new),
+            Self.order(52.49, daysAgo: 8, country: "US", plan: "P1M", kind: .renewal)
+        ])
+        let date = AskDay(Self.now, in: Self.utc).adding(days: -1, in: Self.utc)
+        for gap in [1, 7] {
+            let prior = date.adding(days: -gap, in: Self.utc)
+            let input = RevenueBreakdownTool.Arguments(days: 1, split: .plan, to: date, compareTo: prior)
+            let window = try AskSales.Window(input, zone: Self.utc, now: Self.now)
+            let source = AskSales.run(sales, project: Self.ferry, window: window, split: .plan)
+            #expect(source.visual?.alternateRevenue == nil)
+            let complete = AskSales.run(sales, project: Self.ferry, window: window, split: .plan, coversHistory: true)
+            #expect(complete.json.text == source.json.text && complete.visual?.points == source.visual?.points)
+            let visual = try #require(complete.visual)
+            let body = try #require(JSONValue.parse(source.json.text))
+            let selection: JSONValue = ["view": "change", "columns": [], "labels": []]
+            let rendered = try #require(AskProjection.panel(selection, tool: "revenue_breakdown", body: body))
+            let other = try #require(visual.comparison(for: rendered))
+            #expect(other.current == "2026-11-19")
+            #expect(other.compared == (gap == 1 ? "2026-11-12" : "2026-11-18"))
+            #expect(other.amount == 94.99 && other.baseline == (gap == 1 ? 52.49 : 120))
+            #expect(other.difference == (gap == 1 ? 42.5 : -25.01))
+            #expect(other.sameWeekday == (gap == 1) && other.currency == "USD")
+            let panel = try #require(other.panel)
+            #expect(panel.rows.first?.label == "P1Y")
+            #expect(panel.rows.first?.values == [gap == 1 ? 0 : 120, 70])
+            #expect(panel.rows.last?.values == [gap == 1 ? 52.49 : 0, 24.99])
+            #expect(visual.comparison(for: panel) == nil, "Do not apply the other dimension or swap twice")
+            let persisted = try JSONDecoder().decode(AskVisual.self, from: JSONEncoder().encode(visual))
+            #expect(persisted == visual && persisted.comparison(for: rendered) == other)
+            let original = try #require(source.visual)
+            #expect(AskAttachment.shown(visual).text == AskAttachment.shown(original).text)
+        }
+        let single = try AskSales.Window(.init(days: 1, split: .plan, to: date), zone: Self.utc, now: Self.now)
+        func result(_ days: [RevenueDetail.Day], _ window: AskSales.Window) -> AskRevenueComparison? {
+            AskSales.run(days, project: Self.ferry, window: window, split: .plan, coversHistory: true).visual?.alternateRevenue
+        }
+        #expect(result(sales, Self.week) == nil)
+        #expect(result(Array(sales.prefix(7)), single) == nil)
+        var incomplete = sales
+        incomplete[8].split[.plan] = [:]
+        #expect(result(incomplete, single) == nil)
+        let gap = try AskSales.Window(.init(days: 1, split: .plan, to: date, compareTo: date.adding(days: -5, in: Self.utc)),
+                                      zone: Self.utc, now: Self.now)
+        #expect(result(sales, gap) == nil)
+        let today = try AskSales.Window(.init(days: 1, split: .plan), zone: Self.utc, now: Self.now)
+        #expect(result(sales, today) == nil)
+    }
+
     @Test func saysWhenThereIsNoRevenue() throws {
         let quiet = AskToolsTests.project()
         let json = try AskToolsTests.object(AskSales.run([], project: quiet, window: Self.week, split: nil).json.text)

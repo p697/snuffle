@@ -230,7 +230,7 @@ enum AskProjection {
         return value == 0 ? 0 : value
     }
 
-    private static func names(_ list: [String]) -> [String]? {
+    static func names(_ list: [String]) -> [String]? {
         let valid = list.compactMap { clean($0) }
         return valid.count == list.count && Set(valid.map { $0.lowercased() }).count == valid.count ? valid : nil
     }
