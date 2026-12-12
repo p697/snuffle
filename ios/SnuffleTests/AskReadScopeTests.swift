@@ -35,6 +35,9 @@ final class AskReadScopeTests: XCTestCase {
     func testPickerSkipsUnrelatedProjectsUsesFreshDetailAndRetriesOnlyOnNewDemand() async throws {
         try await withModel { model in
             let first = DemoWorld.ferryId
+            var disabled = try XCTUnwrap(model.projects.first { $0.id == DemoWorld.atlasId })
+            disabled.includeInRefresh = false
+            model.save(project: disabled)
             var calls: [UUID] = []
             let read: AppModel.ReadDetail = { project, _ in
                 calls.append(project.id)
@@ -62,10 +65,10 @@ final class AskReadScopeTests: XCTestCase {
     }
 
     func testConcurrentPickerAndTabReadsCoalesceAndExtendTheSamePass() async throws {
-        let ferry = DemoWorld.ferryId, lumen = DemoWorld.lumenId
+        let ferry = DemoWorld.ferryId, lumen = DemoWorld.lumenId, atlas = DemoWorld.atlasId
         let requests: [(UUID?, UUID?, [UUID])] = [
             (ferry, ferry, [ferry]), (ferry, lumen, [ferry, lumen]),
-            (ferry, nil, [ferry, lumen]), (nil, lumen, [lumen, ferry])
+            (ferry, nil, [ferry, lumen, atlas]), (nil, lumen, [lumen, ferry, atlas])
         ]
         for (initial, later, expected) in requests {
             try await withModel { model in
@@ -109,19 +112,19 @@ final class AskReadScopeTests: XCTestCase {
             model.save(project: lumen)
             model.save(project: ferry)
             await model.readRevenueDetails(for: nil, read: read)
-            XCTAssertEqual(calls, [lumen.id, ferry.id])
+            XCTAssertEqual(calls, [lumen.id, ferry.id, DemoWorld.atlasId])
             lumen.posthog?.connectionId = UUID()
             model.save(project: lumen)
             XCTAssertNil(model.revenueDetails[lumen.id])
             XCTAssertNotNil(model.revenueDetails[ferry.id])
             await model.readRevenueDetails(for: nil, read: read)
-            XCTAssertEqual(calls, [lumen.id, ferry.id, lumen.id])
+            XCTAssertEqual(calls, [lumen.id, ferry.id, DemoWorld.atlasId, lumen.id])
             ferry.revenueCat?.projectId = "another"
             model.save(project: ferry)
             XCTAssertNil(model.revenueDetails[ferry.id])
             XCTAssertNotNil(model.revenueDetails[lumen.id])
             await model.readRevenueDetails(for: nil, read: read)
-            XCTAssertEqual(calls, [lumen.id, ferry.id, lumen.id, ferry.id])
+            XCTAssertEqual(calls, [lumen.id, ferry.id, DemoWorld.atlasId, lumen.id, ferry.id])
         }
     }
 
@@ -167,6 +170,36 @@ final class AskReadScopeTests: XCTestCase {
                 }
                 XCTAssertNotNil(model.revenueDetails[id])
             }
+        }
+    }
+
+    func testFreePickerDoesNotReadTheNextRefreshableProjectWhenItsSelectionLosesAccess() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: SharedContainer.appGroup))
+        let previous = defaults.object(forKey: ProStore.sharedFlag)
+        defer { defaults.set(previous, forKey: ProStore.sharedFlag) }
+        defaults.set(false, forKey: ProStore.sharedFlag)
+        let account = Connection(connector: .revenueCat, title: "First", subtitle: "")
+        let other = Connection(connector: .revenueCat, title: "Other", subtitle: "")
+        let disabled = Project(name: "Paused", tint: .ink, includeInRefresh: false, links: [])
+        let selected = Project(name: "Second", tint: .ink, revenueCat: .init(connectionId: account.id, projectId: "a", projectName: "A"))
+        let locked = Project(name: "Third", tint: .ink, revenueCat: .init(connectionId: other.id, projectId: "b", projectName: "B"))
+        await withModel(Workspace(projects: [disabled, selected, locked], connections: [account, other])) { model in
+            XCTAssertTrue(model.isLocked(locked))
+            XCTAssertEqual(model.moneyProjects.map(\.id), [selected.id, locked.id])
+            var calls: [UUID] = []
+            let read: AppModel.ReadDetail = { project, _ in
+                calls.append(project.id)
+                if calls.count == 1 { model.remove(connection: account) }
+                return RevenueDetail(projectId: project.id, days: [])
+            }
+            await model.readRevenueDetails(for: locked.id, read: read)
+            XCTAssertTrue(calls.isEmpty)
+            await model.readRevenueDetails(for: selected.id, read: read)
+            XCTAssertEqual(model.moneyProjects.map(\.id), [locked.id])
+            await model.readRevenueDetails(for: selected.id, read: read)
+            await model.readRevenueDetails(for: locked.id, read: read)
+            XCTAssertEqual(calls, [selected.id])
+            XCTAssertTrue(model.revenueDetails.isEmpty)
         }
     }
 
