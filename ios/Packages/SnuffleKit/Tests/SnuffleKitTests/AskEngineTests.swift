@@ -141,6 +141,17 @@ struct AskEngineTests {
         #expect(answerTool["name"] == "answer" && answerTool["eager_input_streaming"] == true && answerTool["strict"] == true)
         #expect(asking["tools"]?.items?.dropLast().map { $0 } == messages["tools"]?.items)
         #expect(answerTool["input_schema"] == messages["output_config"]?["format"]?["schema"])
+        // The provider validates this tool even on turns that do not change any notes.
+        func checkType(_ schema: JSONValue) {
+            if schema["enum"] != nil { #expect(schema["type"]?.items == nil) }
+            if let fields = schema.fields { for value in fields.values { checkType(value) } }
+            if let children = schema.items { for child in children { checkType(child) } }
+        }
+        checkType(try #require(answerTool["input_schema"]))
+        let definition = try #require(answerTool["input_schema"]?["properties"]?["remember"]?["items"]?["properties"]?["definition"])
+        #expect(definition["type"] == ["string", "null"])
+        let unsupported = #"{"answer":"OK","remember":[{"text":"sample definition","project":null,"definition":"other","quote":"sample definition"}]}"#
+        #expect(AskAnswer.read(unsupported, pages: [:])?.memoryRejected == true)
 
         let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], tools: AskTools.all, final: false)
         #expect(chat["messages"]?.items?.first?["role"] == "system")

@@ -197,7 +197,8 @@ public enum AskPrompt {
                     "properties": [
                         "text": ["type": "string"],
                         "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."],
-                        "definition": ["type": ["string", "null"], "enum": ["event", "revenue", .null], "description": "Only for a lasting project definition of a PostHog event or revenue measure."],
+                        // The strict Messages tool rejects an enum on a union type. AskNote validates the value.
+                        "definition": ["type": ["string", "null"], "description": "event for a lasting PostHog event definition, revenue for a project revenue measure, otherwise null."],
                         "quote": ["type": ["string", "null"], "description": "4–80 characters copied from the current message that support the note."]
                     ],
                     "required": ["text", "project", "definition", "quote"],
