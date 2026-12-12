@@ -1412,8 +1412,7 @@ private struct AskAnswerView: View {
             : nil
         // Preserve an independently focusable button for assistive technologies.
         let citations = AskCitations(answer, assistive: voiceOver || switchControl)
-        let needsTiles = voiceOver || switchControl || answer?.needsNumberTiles == true
-        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: citations.needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
                         onCite: showCard, feedback: feedback, inline: citations.inline) { inserted in
             switch inserted {

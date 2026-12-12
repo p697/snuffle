@@ -554,7 +554,7 @@ private struct AnswerQuote: View {
             }
             if let answer = turn.answer {
                 let citations = AskCitations(answer)
-                AskProse(text: answer.answer, cards: answer.cards.count, tiles: answer.needsNumberTiles,
+                AskProse(text: answer.answer, cards: answer.cards.count, tiles: citations.needsTiles,
                          figures: AskText.figures(in: answer.answer) { answer.figure($0) }, inline: citations.inline) { inserted in
                     switch inserted {
                     case .figures(let shown): charts(shown)
