@@ -73,7 +73,7 @@ struct AskCardSheet: View {
             let base = [read.title, read.detail].compactMap { $0 }.joined(separator: " · ")
             guard let dates = period?.label, !dates.isEmpty, !base.contains(dates) else { return base }
             return [base, dates].joined(separator: " · ")
-        }
+        } ?? period?.label
         return AskSourceDisclosure(
             source: [card.sourceTitle, value.map(card.text)].compactMap { $0 }.joined(separator: " · "),
             platform: card.platform, title: title, readAt: step?.readAt, query: step?.query,

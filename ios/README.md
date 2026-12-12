@@ -260,7 +260,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   local view. The phone reads up to 14 dates, 8 categories or 6 stages per view from the original results.
   Choosing a day or expanding details never makes another model or source request. A shared image keeps
   the selection. The @ on a paired chart attaches both original reads together, subject to their grants and
-  the attachment limit. Inline citations beside a chart avoid repeating the number in a large tile. A missing
+  the attachment limit. The picker loads 12 turns at a time, with at most 60 original charts per page.
+  Search filters the current page and keeps selections when moving to older or newer answers.
+  Inline citations beside a chart avoid repeating the number in a large tile. A missing
   comparison or a verified value without a citation stays accessible in a short row.
   A follow-up may cite a chart or number from a retained earlier turn. Checked
   references resolve locally to the original step, including the original timestamp, without counting as new
