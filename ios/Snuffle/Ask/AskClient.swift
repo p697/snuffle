@@ -65,6 +65,8 @@ nonisolated struct AskFailure: Error, Codable, Hashable, Sendable {
 
     static let offline = AskFailure(code: "offline")
     static let interrupted = AskFailure(code: "interrupted")
+    /// Only the phone knows when an attachment lost its source. A server refusal can still be retried.
+    static let attachment = AskFailure(code: "attachment")
     static let model = AskFailure(code: "model")
 }
 

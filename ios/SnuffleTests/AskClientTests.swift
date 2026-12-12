@@ -98,13 +98,13 @@ final class AskClientTests: XCTestCase {
         XCTAssertNil(ask.ask("Another", about: nil, in: chat.id, attachments: items, from: .followUp))
         XCTAssertEqual(ask.projectIssue?.code, "invalid")
         ask.retry(retry.id)
-        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure?.code, "invalid")
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure, .attachment)
         let end = ContinuousClock.now + .seconds(3)
-        while history.load()?.first?.turns.last?.failure?.code != "invalid" && ContinuousClock.now < end {
+        while history.load()?.first?.turns.last?.failure != .attachment && ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(history.load()?.first?.turns.count, 3)
-        XCTAssertEqual(history.load()?.first?.turns.last?.failure?.code, "invalid")
+        XCTAssertEqual(history.load()?.first?.turns.last?.failure, .attachment)
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -906,13 +906,13 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(ask.projectIssue?.code, "invalid")
         XCTAssertEqual(ask.all.count, 1)
         ask.retry(turn.id)
-        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure?.code, "invalid")
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure, .attachment)
         let deadline = ContinuousClock.now + .seconds(3)
-        while history.load()?.first?.turns.last?.failure?.code != "invalid" && ContinuousClock.now < deadline {
+        while history.load()?.first?.turns.last?.failure != .attachment && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         let saved = try XCTUnwrap(history.load()?.first?.turns.last)
-        XCTAssertEqual(saved.failure?.code, "invalid")
+        XCTAssertEqual(saved.failure, .attachment)
         XCTAssertEqual(saved.attachments?.first?.authorization, item.authorization)
         XCTAssertEqual(saved.questionId, turn.questionId)
         try FileManager.default.removeItem(at: folder)

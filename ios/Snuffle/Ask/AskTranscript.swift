@@ -1767,10 +1767,8 @@ private struct AskFailureView: View {
 
     private var offersPro: Bool { code == "plan" || code == "project_locked" }
 
-    private var needsSelection: Bool { code == "invalid" && turn.attachments?.isEmpty == false }
-
     private var canRetry: Bool {
-        !needsSelection && !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code)
+        turn.failure != .attachment && !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code)
     }
 
     /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
@@ -1785,14 +1783,15 @@ private struct AskFailureView: View {
 
     /// A source the answer needed asked to be signed in to again.
     private var signIn: (platform: ConnectorID, projectId: UUID)? {
-        guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
+        guard turn.failure != .attachment,
+              let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
               let projectId = step.projectId ?? projectId else { return nil }
         return (failure.connector, projectId)
     }
 
     private var title: String {
         if turn.status == .stopped { return String(localized: "已停止") }
-        if needsSelection { return String(localized: "原来的数据已无法访问，请重新选择。") }
+        if turn.failure == .attachment { return String(localized: "原来的数据已无法访问，请重新选择。") }
         switch code {
         case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")

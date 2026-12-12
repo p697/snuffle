@@ -1033,7 +1033,7 @@ final class AskStore {
                                       && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
-                $0.failure = AskFailure(code: "invalid")
+                $0.failure = .attachment
             }
             return
         }
@@ -1208,7 +1208,7 @@ final class AskStore {
         }
         do {
             if let scopeFailure { throw scopeFailure }
-            guard inputs.permits(turn.attachments ?? [], in: self, conversation: conversationId) else { throw AskFailure(code: "invalid") }
+            guard inputs.permits(turn.attachments ?? [], in: self, conversation: conversationId) else { throw AskFailure.attachment }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -1299,7 +1299,9 @@ final class AskStore {
             }
             if ["quota", "plan", "blocked"].contains(failure.code) { await refreshAccount(force: true) }
             if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
+                // Keep the local cause of an invalid attachment out of analytics.
+                let code = failure == .attachment ? "invalid" : failure.code
+                Analytics.askResolved(.failed(code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
                 if turn.fromTask != true { model.reviews.setback() }
             }
         }
