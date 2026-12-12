@@ -322,6 +322,12 @@ final class SnuffleUITests: XCTestCase {
         let body = app.staticTexts["reviewBody-d1"]
         XCTAssertTrue(body.label.contains("dos cuadernos"), body.label)
         XCTAssertTrue(body.label.contains("Pago por la app"), body.label)
+        // On shorter displays the floating tabs can cover the first review's translation control.
+        for _ in 0..<3 where !original.isHittable || original.frame.midY > app.frame.height * 0.78 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(original.isHittable)
         attach(app, name: "es-demo-review")
         original.tap()
         XCTAssertTrue(body.label.contains("two notebooks"), body.label)

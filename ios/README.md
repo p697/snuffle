@@ -357,7 +357,7 @@ safe-area fallback):
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
   - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible hinge-aligned history pane (2-line
     readable titles, `sidebar.left` toggle button aligned to `paneTopPadding`, redundant home unread pill hidden while
-    open); transcript and composer stay centered at `readableWidth(580)`.
+    open). Before the first conversation, this pane offers questions instead. Transcript and composer stay centered at `readableWidth(580)`.
   - **Posters (`WelcomeView`, `PaywallView`)**: 50/50 horizontal split with a floating elevated `CatPanel` when the
     container width is `>= 740 pt` (narrower system page sheets remain single-column; always pass
     `ignoresSafeAreaEdges: []` on inverted perk row backgrounds so they never bleed over headers).
