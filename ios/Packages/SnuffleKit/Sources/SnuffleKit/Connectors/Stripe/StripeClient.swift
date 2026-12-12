@@ -82,7 +82,7 @@ public struct StripeClient: Sendable {
 
     /// An indexed created-time interval on each endpoint, at most 2,000 objects per endpoint. A truncated read
     /// fails as a whole so the refresh can keep the last good totals.
-    func days(project: Project, ending end: Date, count: Int, orders: Bool) async throws -> [RevenueDetail.Day] {
+    func days(project: Project, ending end: Date, count: Int, orders: Bool, byCountry: Bool = false) async throws -> [RevenueDetail.Day] {
         guard (1...AskSpan.maxDays).contains(count) else { throw SourceError.invalidResponse(.stripe, "date range") }
         let last = AskDay(end, in: .gmt).start(in: .gmt)
         let first = last.addingTimeInterval(-Double(count - 1) * 86400)
@@ -124,11 +124,13 @@ public struct StripeClient: Sendable {
                         days[index].orders += 1
                     }
                     days[index].proceeds = days[index].proceeds.flatMap { sum in net.map { sum + $0 } }
-                    if orders {
+                    if orders || byCountry {
                         var slice = days[index].split[.country]?[country] ?? .init(revenue: 0, orders: 0)
                         slice.revenue += amount
                         slice.orders += refunds ? 0 : 1
                         days[index].split[.country, default: [:]][country] = slice
+                    }
+                    if orders {
                         var order = Order(id: payment.id, projectId: project.id, date: Date(timeIntervalSince1970: Double(payment.created)),
                                           amount: amount, product: nil, country: country == "unknown" ? nil : country, store: "stripe", proceeds: net)
                         order.stripeChargeId = refunds ? payment.charge : payment.id

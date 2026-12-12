@@ -52,13 +52,6 @@ struct AskDemo: Sendable {
     ]
 
     /// Lumen's plans as its orders pick them: by orders, and by revenue.
-    static let products: [(name: String, orders: Double, revenue: Double)] = [
-        (PostHogQueries.planName("Max", yearly: false), 0.2, 300.0 / 572),
-        (PostHogQueries.planName("Pro", yearly: true), 0.2, 192.0 / 572),
-        (PostHogQueries.planName("Pro", yearly: false), 0.4, 40.0 / 572),
-        (PostHogQueries.planName("Plus", yearly: false), 0.2, 40.0 / 572)
-    ]
-
     static let visitorsPerDay: [UUID: Double] = [DemoWorld.lumenId: 19_000, DemoWorld.ferryId: 96, DemoWorld.atlasId: 460]
 
     static let referrers: [UUID: [(String, Double)]] = [
@@ -168,9 +161,11 @@ struct AskDemo: Sendable {
         // People stay whole; money and other numbers no card shows keep their own.
         func scaled(_ value: Double, _ by: Double) -> Double { by == 1 ? value : (value * by).rounded() }
         var read = AskOutput.Window(current: scaled(current.total, scale.current), previous: scaled(previous.total, scale.previous))
-        let ranked = current.values.keys.sorted { (current.values[$0]!, $1) > (current.values[$1]!, $0) }
+        let ranked = Set(current.values.keys).union(previous.values.keys).sorted {
+            (current.values[$0] ?? 0, previous.values[$0] ?? 0, $1) > (current.values[$1] ?? 0, previous.values[$1] ?? 0, $0)
+        }
         read.rows = ranked.prefix(AskQueries.windowTop).map {
-            ($0, scaled(current.values[$0]!, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
+            ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
         }
         if measure.includesEventCounts {
             var events = measure
@@ -348,6 +343,23 @@ struct AskDemo: Sendable {
         return Dictionary(board.days.map { (AskDay($0.day, in: zone), $0) }, uniquingKeysWith: { $1 })
     }
 
+    /// Replay the same simulated orders the revenue tab uses. Fixed product proportions and
+    /// dividing revenue by a typical price both lose the signal of a promotion.
+    private func salesDay(_ day: AskDay, project: Project, zone: TimeZone) -> RevenueDetail.Day {
+        guard let book = world.books.first(where: { $0.projectId == project.id }) else { return .init() }
+        let offset = 1 - day.days(through: AskDay(now, in: zone))
+        if offset == 0 { return DemoWorld.day(book.orders) }
+        let date = Calendar.current.date(byAdding: .day, value: offset, to: world.dayStart)!
+        return DemoWorld.day(DemoWorld.history(project.id, day: date, today: world.dayStart, pace: book.pace))
+    }
+
+    private func ordersByPlatform(_ day: ProjectBoard.Day, project: Project, shares: [String: Double]) -> [String: Double] {
+        let zone = AskOutput.zone(project)
+        let date = AskDay(day.day, in: zone)
+        let count = salesDay(date, project: project, zone: zone).orders
+        return whole(Double(count), shares.sorted { $0.key < $1.key }, day: date)
+    }
+
     /// One day of a metric by platform (surface id); on one platform only when asked.
     func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
         guard let day, let pace = pace(project) else { return [:] }
@@ -372,7 +384,7 @@ struct AskDemo: Sendable {
             sent(measure.event, (events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
                 * share(measure.event, measure.filters, project: project))
         case .revenue: spread(day.revenue ?? 0, whole: false)
-        case .orders: spread(pace.averageOrder > 0 ? ((day.revenue ?? 0) / pace.averageOrder).rounded() : 0)
+        case .orders: ordersByPlatform(day, project: project, shares: shares)
         }
         switch platform {
         case "app:mobile": return parts.filter { $0.key == "ios" || $0.key == "android" }
@@ -403,11 +415,21 @@ struct AskDemo: Sendable {
         func by(_ shares: [(String, Double)]) -> [String: Double] {
             Dictionary(shares.map { ($0.0, measure.metric == .revenue ? total * $0.1 : (total * $0.1).rounded()) }, uniquingKeysWith: +)
         }
+        if measure.metric.isRevenue, breakdown == .country || breakdown == .product {
+            let sales = salesDay(day, project: project, zone: AskOutput.zone(project))
+            let source = sales.split[breakdown == .country ? .country : .plan] ?? [:]
+            if measure.metric == .orders {
+                guard sales.orders > 0 else { return [:] }
+                let weights = source.sorted { $0.key < $1.key }.map { ($0.key, Double($0.value.orders) / Double(sales.orders)) }
+                return whole(total.rounded(), weights, day: day)
+            }
+            let factor = sales.revenue == 0 ? 1 : total / sales.revenue
+            return source.mapValues { $0.revenue * factor }
+        }
         switch breakdown {
-        case .none: return [:]
+        case .none, .product: return [:]
         case .platform: return parts
         case .country: return by(Self.countries[project.id] ?? [])
-        case .product: return by(Self.products.map { ($0.name, measure.metric == .revenue ? $0.revenue : $0.orders) })
         case .property: return whole(total, propertyShares(measure, project: project), day: day)
         case .appVersion:
             var values: [String: Double] = [:]
@@ -447,25 +469,26 @@ struct AskDemo: Sendable {
         let days = span.dayList(in: TimeZone(identifier: "UTC")!)
         for (index, day) in days.enumerated() {
             guard let entry = board[day] else { continue }
-            let revenue = entry.revenue ?? 0
+            let sales = salesDay(day, project: project, zone: .gmt)
             let growth = 0.85 + 0.15 * Double(index + 1) / Double(days.count)
-            let refunded = (day.year * 400 + day.month * 31 + day.day) % 11 == 0
             read.days[day.description] = [
-                "revenue": revenue,
-                "transactions": pace.averageOrder > 0 ? (revenue / pace.averageOrder).rounded() : 0,
+                "revenue": sales.revenue,
+                "transactions": Double(sales.orders),
                 "new customers": Double(entry.new.values.reduce(0, +)),
                 "actives": (actives * growth).rounded(),
                 "mrr": (mrr * growth * 100).rounded() / 100,
-                "refunded transactions": refunded ? 1 : 0,
-                "refunded revenue": refunded ? pace.averageOrder : 0
+                "refunded transactions": Double(sales.refunds),
+                "refunded revenue": sales.refunded.revenue
             ]
         }
         return AskOutput.revenue(read, project: project, span: span, chart: chart, query: query)
     }
 
     /// `revenue_breakdown` from the 30 days the demo's 收入 tab shows.
-    func sales(_ days: Int, split: RevenueDetail.Split?, project: Project) -> AskOutcome {
-        AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, range: days, split: split, zone: .current, now: now)
+    func sales(_ input: RevenueBreakdownTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
+        let zone: TimeZone = project.revenueConnector == .posthog ? AskOutput.zone(project) : .gmt
+        let window = try AskSales.Window(input, zone: zone, now: now)
+        return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, window: window, split: input.split)
     }
 
     // MARK: Stores

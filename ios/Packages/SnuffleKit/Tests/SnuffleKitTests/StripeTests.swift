@@ -62,6 +62,12 @@ extension LiveProviderTests {
         let today = try #require(output["rows"]?.items?.last?.items)
         #expect(output["columns"]?.items?.compactMap(\.string) == ["day", "revenue", "grossPayments", "orders", "refunds", "refundedAmount", "proceeds"])
         #expect(today[1].double == -250 && today[2].double == 0 && today[4].int == 1 && today[5].double == 250)
+        let breakdown = await live.ask(AskToolsTests.call("revenue_breakdown", #"{"days":1}"#), projects: [project], cache: RefreshCache())
+        let amounts = try #require(JSONValue.parse(breakdown.output))
+        #expect(amounts["currency"]?.string == "JPY" && amounts["refunds"]?["amount"]?.int == 250)
+        #expect(amounts["total"]?["revenue"]?.int == -250 && amounts["total"]?["revenuePerOrder"] == .null)
+        #expect(amounts["total"]?["ordersBefore"]?.int == 1 && amounts["total"]?["revenuePerOrderBefore"]?.int == 850)
+        #expect(amounts["byCountry"] != nil && !breakdown.output.contains("private"))
         let second = await live.refresh(project, metrics: Set(Metric.sales), previous: snapshot)
         #expect(second.snapshot.values[.revenueWeek] == 600)
         let last = StubProtocol.lock.withLock { StubProtocol.seen.suffix(2).compactMap(\.url) }

@@ -173,17 +173,17 @@ public struct RevenueCatClient: Sendable {
     /// The 收入 tab's `RevenueDetail.span` UTC dates through `today`: revenue split by country, plan length, kind
     /// and store, and proceeds by country, five charts read together, each day's orders worked out from the splits
     /// (`OrderMatching`). The names of the parts are read once per launch.
-    public func salesDays(projectId: String, for project: UUID, today: Date) async throws -> [RevenueDetail.Day] {
+    public func salesDays(projectId: String, for project: UUID, today: Date, breakdownOnly: Bool = false) async throws -> [RevenueDetail.Day] {
         let from = Self.utcDate(today.addingTimeInterval(-Double(RevenueDetail.span - 1) * 86_400)), to = Self.utcDate(today)
         async let names = Self.options.names(for: projectId) { try await revenueOptions(projectId: projectId) }
         async let country = revenue(projectId: projectId, by: "country", from: from, to: to)
         async let plan = revenue(projectId: projectId, by: "product_duration", from: from, to: to)
         async let kind = revenue(projectId: projectId, by: "transaction_type", from: from, to: to)
         async let store = revenue(projectId: projectId, by: "store", from: from, to: to)
-        async let proceeds = revenue(projectId: projectId, by: "country", from: from, to: to, proceeds: true)
+        async let proceeds = breakdownOnly ? [:] : revenue(projectId: projectId, by: "country", from: from, to: to, proceeds: true)
         return Self.days(
             splits: [.country: try await country, .plan: try await plan, .kind: try await kind, .store: try await store],
-            proceeds: try await proceeds, names: try await names, project: project, today: today
+            proceeds: try await proceeds, names: try await names, project: project, today: today, breakdownOnly: breakdownOnly
         )
     }
 
@@ -240,7 +240,7 @@ public struct RevenueCatClient: Sendable {
     /// by the name RevenueCat shows, which `names` turns into option ids), newest first, with each day's orders.
     static func days(
         splits: [RevenueDetail.Split: [String: [String: DaySales]]], proceeds: [String: [String: DaySales]], names: [String: [String: String]],
-        project: UUID, today: Date
+        project: UUID, today: Date, breakdownOnly: Bool = false
     ) -> [RevenueDetail.Day] {
         let filters: [RevenueDetail.Split: String] = [.country: "country", .plan: "product_duration", .kind: "transaction_type", .store: "store"]
         func id(_ name: String, in split: RevenueDetail.Split) -> String {
@@ -272,6 +272,13 @@ public struct RevenueCatClient: Sendable {
                 proceeds: OrderMatching.rounded(net.values.reduce(0, +)),
                 split: split
             )
+            day.ordersKnown = !ways.contains { way in
+                splits[way]?[key]?.values.contains(where: { $0.transactions == nil }) == true
+            }
+            if breakdownOnly {
+                day.proceeds = nil
+                return day
+            }
             if let pieces = OrderMatching.pieces(ways.map { split[$0] ?? [:] }) {
                 day.sales = pieces.map { piece in
                     let country = piece.keys[0], countryRevenue = countries[country]?.revenue ?? 0
