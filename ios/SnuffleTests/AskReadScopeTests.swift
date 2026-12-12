@@ -25,14 +25,14 @@ final class AskReadScopeTests: XCTestCase {
         try await run(model)
     }
 
-    func testPickerSkipsUnrelatedProjectsUsesFreshDetailAndRetriesOnlyOnNewDemand() async {
-        await withModel { model in
+    func testPickerSkipsUnrelatedProjectsUsesFreshDetailAndRetriesOnlyOnNewDemand() async throws {
+        try await withModel { model in
             let first = DemoWorld.ferryId
             var calls: [UUID] = []
             let read: AppModel.ReadDetail = { project, _ in
                 calls.append(project.id)
                 if calls.count == 1 { throw URLError(.timedOut) }
-                return RevenueDetail(projectId: project.id, days: [])
+                return RevenueDetail(projectId: project.id, days: [.init(revenue: 42, orders: 1)])
             }
             await model.readRevenueDetails(for: DemoWorld.atlasId, read: read)
             await model.readRevenueDetails(for: UUID(), read: read)
@@ -45,6 +45,10 @@ final class AskReadScopeTests: XCTestCase {
             XCTAssertEqual(calls, [first, first])
             XCTAssertNil(model.revenueDetailFailures[first])
             XCTAssertEqual(Set(model.revenueDetails.keys), [first])
+            let project = try XCTUnwrap(model.projects.first { $0.id == first })
+            let chart = try XCTUnwrap(AskAttachment.pageCharts(project, model: model).first { $0.id.hasPrefix("screen-revenue-") })
+            XCTAssertEqual(chart.projectId, first)
+            XCTAssertEqual(chart.chart?.points.last?.value, 42)
             await model.readRevenueDetails(for: nil, read: read)
             XCTAssertEqual(calls, [first, first, DemoWorld.lumenId])
         }
