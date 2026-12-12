@@ -510,6 +510,12 @@ final class AskStore {
             conversation.turns[0].answer?.followUps = []
             all.append(conversation)
         }
+        if arguments.contains("-askDuplicateProjects"), model.settings.demoMode {
+            for var project in model.projects.prefix(2) {
+                project.name = "Twin"
+                model.save(project: project)
+            }
+        }
         if arguments.contains("-askAttachedFixture") {
             var conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
             if arguments.contains("-askFailedAttachment") {

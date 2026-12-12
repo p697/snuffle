@@ -634,6 +634,28 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(scopes.allows(two.id))
     }
 
+    func testDeferredCountingKeepsTheWorkspaceThatNamedEachProject() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let memory = MemoryStore(model: model)
+        let before = model.projects
+        let first = memory.scopes
+        var changed = try XCTUnwrap(before.first)
+        XCTAssertEqual(first.label(for: changed.id), changed.name)
+        XCTAssertTrue(memory.scopes === first)
+        changed.name = "Renamed"
+        changed.metrics.activityEvent = "new_event"
+        model.save(project: changed)
+        let next = memory.scopes
+        XCTAssertFalse(first === next)
+        XCTAssertEqual(next.label(for: changed.id), changed.name)
+        XCTAssertEqual(first.counting.stamp, AskCounting(projects: before).stamp)
+        XCTAssertNotEqual(first.counting.stamp, next.counting.stamp)
+        XCTAssertEqual(next.counting.stamp, AskCounting(projects: model.projects).stamp)
+    }
+
     func testReconfirmingASourceOnlyAppliesToTheDisplayedVersion() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
