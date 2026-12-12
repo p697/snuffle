@@ -36,6 +36,8 @@ public struct AskExploration: Codable, Hashable, Sendable {
         public enum Style: String, Codable, Sendable { case days, change, split, stages }
 
         public let style: Style
+        /// A short, inert description of what the chart measures. The step keeps the technical title.
+        public let title: String?
         /// For comparisons these are ordered previous, current. Days may have one or two series.
         public let labels: [String]
         public let rows: [Row]
@@ -45,8 +47,9 @@ public struct AskExploration: Codable, Hashable, Sendable {
         public let caption: String?
 
         public init(style: Style, labels: [String], rows: [Row], money: Bool = false,
-                    currency: String? = nil, partialLast: Bool = false, caption: String? = nil) {
+                    currency: String? = nil, partialLast: Bool = false, caption: String? = nil, title: String? = nil) {
             self.style = style
+            self.title = title
             self.labels = labels
             self.rows = rows
             self.money = money
