@@ -3651,6 +3651,11 @@ final class SnuffleUITests: XCTestCase {
         let plot = app.descendants(matching: .any)["askTrendPlot"].firstMatch
         let reading = app.descendants(matching: .any)["askTrendReading"].firstMatch
         XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        // On short displays the jump button can sit exactly over the middle bar. Start with the
+        // whole plot in view, then drag vertically from the same bar whose tap just changed the date.
+        let jump = app.buttons["askJump"].firstMatch
+        if jump.exists && jump.isHittable { jump.tap() }
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
         XCTAssertTrue(reading.label.contains("1,540"), reading.label)
         XCTAssertTrue(reading.label.contains("今天"), reading.label)
         attach(app, name: "dense-trend")
@@ -3665,7 +3670,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(reading.label.contains("408"), reading.label)
         attach(app, name: "dense-trend-selected")
         let y = plot.frame.midY
-        let start = point(7)
+        let start = point(3)
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
         XCTAssertTrue(!plot.exists || plot.frame.midY > y + 50)
         app.swipeUp()
