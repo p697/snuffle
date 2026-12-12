@@ -20,11 +20,15 @@ public enum AskQueries {
         var function: String
         var argument: String?
 
-        var plain: String { "\(function)(\(argument ?? ""))" }
+        var plain: String {
+            if function == "sum", let argument { return PostHogQueries.checkedSum(argument) }
+            return "\(function)(\(argument ?? ""))"
+        }
 
         /// The same aggregate over the rows where `condition` holds.
         func when(_ condition: String) -> String {
-            argument.map { "\(function)If(\($0), \(condition))" } ?? "\(function)If(\(condition))"
+            if function == "sum", let argument { return PostHogQueries.checkedSum(argument, during: condition) }
+            return argument.map { "\(function)If(\($0), \(condition))" } ?? "\(function)If(\(condition))"
         }
     }
 
@@ -222,7 +226,8 @@ public enum AskQueries {
             return "SELECT day, b, value FROM (\(ranked)) WHERE b = '' OR position <= \(dailyTop + 1) ORDER BY day, b LIMIT \(limit)"
         }
         let folded = "if(b = '' OR position <= \(dailyTop), b, \(PostHogQueries.literal(other)))"
-        return "SELECT day, \(folded) AS v, sum(value) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
+        let total = scan.value.function == "sum" ? PostHogQueries.checkedSum("value") : "sum(value)"
+        return "SELECT day, \(folded) AS v, \(total) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
             + "LIMIT \(limit)"
     }
 

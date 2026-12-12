@@ -128,10 +128,14 @@ extension LiveProvider {
         switch await query(link, sql, name: "snuffle_ask_daily") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
+            let amount = breakdown == .none ? 1 : 2
+            if measure.metric == .revenue, !rows.allSatisfy({ $0.count > amount && PostHogParsing.validAmount($0[amount]) }) {
+                return AskRun.failed(.posthog, PostHogParsing.incompleteRevenue, query: sql)
+            }
             let read = Self.daily(rows, split: breakdown != .none)
-            if !measure.groups.isEmpty {
+            if !measure.groups.isEmpty || (measure.metric == .revenue && breakdown != .none) {
                 let labels = Set(measure.groups.map(\.label) + [AskQueries.other, AskQueries.missing])
-                guard read.values.allSatisfy({ labels.contains($0.key) && $0.value.keys.allSatisfy { read.total[$0] != nil } }) else {
+                guard read.values.allSatisfy({ (measure.groups.isEmpty || labels.contains($0.key)) && $0.value.keys.allSatisfy { read.total[$0] != nil } }) else {
                     return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Missing daily total or unexpected groups."), query: sql)
                 }
             }
@@ -173,6 +177,12 @@ extension LiveProvider {
         switch await query(link, sql, name: "snuffle_ask_window") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
+            let amount = breakdown == .none ? 0 : 1
+            if measure.metric == .revenue, !rows.allSatisfy({
+                $0.count > amount + 1 && PostHogParsing.validAmount($0[amount]) && PostHogParsing.validAmount($0[amount + 1])
+            }) {
+                return AskRun.failed(.posthog, PostHogParsing.incompleteRevenue, query: sql)
+            }
             var read = Self.window(rows, split: breakdown != .none)
             if breakdown != .none, !rows.isEmpty, rows.count(where: { $0.count >= 3 && ($0[0].text == "" || $0[0] == .null) }) != 1 {
                 return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "No independent window total."), query: sql)
@@ -338,7 +348,7 @@ extension LiveProvider {
 
     // MARK: RevenueCat
 
-    /// The 收入 tab's 30 days, read afresh: five RevenueCat charts, or two PostHog queries.
+    /// Read fresh aggregate breakdowns without fetching individual orders.
     func askSales(_ input: RevenueBreakdownTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         let source: ConnectorID
         let zone: TimeZone
@@ -353,7 +363,7 @@ extension LiveProvider {
             return AskSales.unknownSettlementCurrency
         }
         do {
-            let days = try await salesDays(for: project, now: now, breakdownOnly: true)
+            let days = try await salesDays(for: project, now: now, comparing: (window.range, window.before))
             return AskSales.run(days, project: project, window: window, split: input.split)
         } catch {
             return AskRun.failed(source, error)

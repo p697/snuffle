@@ -202,7 +202,8 @@ struct AskToolsTests {
         #expect(!new.contains(try #require(scope.filter)), "a signup counts from any surface")
 
         let revenue = try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings))
-        #expect(revenue.value.plain == "sum(toFloat(properties['value']))" && revenue.filter == "event = 'purchase'")
+        #expect(revenue.value.plain == "if(countIf(isNull(toFloat(properties['value']))) > 0, NULL, sum(toFloat(properties['value'])))")
+        #expect(revenue.filter == "event = 'purchase'")
         #expect(AskQueries.scan(AskMeasure(.revenue), settings: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat)) == nil, "RevenueCat's revenue is not in PostHog")
         let times = try #require(AskQueries.scan(AskMeasure(.event, event: "it's", people: false), settings: Self.settings))
         #expect(times.value.plain == "count()" && times.filter == #"event = 'it\'s'"#, "quoted")

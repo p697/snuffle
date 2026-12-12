@@ -140,6 +140,52 @@ struct AskGroupedMetricsTests {
 }
 
 extension LiveProviderTests {
+    @Test func revenueRanksProductsEvenWhenTheyLaunchedOrDisappeared() async throws {
+        var shop = project
+        shop.metrics.revenue = .posthogEvent(event: "paid", valueProperty: "amount")
+        for order in ["increase", "decrease"] {
+            let up = order == "increase"
+            let rows = up ? #"["launch",70,0],["gone",0,50]"# : #"["gone",0,50],["launch",70,0]"#
+            StubProtocol.reset([Self.query: (200, #"{"results":[["",70,50],\#(rows)]}"#)])
+            let result = await ask("metric_window", #"{"metric":"revenue","breakdown":"product","order_by":"\#(order)"}"#, project: shop)
+            let sql = try #require(result.query)
+            #expect(sql.components(separatedBy: "ifNull(sumIf(toFloat(properties['amount'])").count == 3)
+            #expect(sql.components(separatedBy: "AND isNull(toFloat(properties['amount']))").count == 3)
+            #expect(sql.contains(up ? "toFloat(current) - toFloat(previous)" : "toFloat(previous) - toFloat(current)"))
+            #expect(sql.hasSuffix("LIMIT 17") && StubProtocol.seen.count == 1)
+            let body = try #require(JSONValue.parse(result.output))
+            #expect(body["total"]?["delta"] == 20 && body["currency"] == .null)
+            let expected: JSONValue = up ? ["launch", 70, 0, .null, 70, 350] : ["gone", 0, 50, -100, -50, -250]
+            #expect(body["rows"]?.items?.first == expected)
+        }
+    }
+
+    @Test func invalidPaymentAmountsCannotBecomeZero() async throws {
+        var shop = project
+        shop.metrics.revenue = .posthogEvent(event: "paid", valueProperty: "amount")
+        let cases = [
+            ("metric_window", #"{"metric":"revenue"}"#, #"[null,12]"#),
+            ("metric_window", #"{"metric":"revenue","breakdown":"product"}"#, #"["",3,2],["bad",3,null]"#),
+            ("metric_daily", #"{"metric":"revenue"}"#, #"["2026-11-19",null]"#),
+            ("metric_daily", #"{"metric":"revenue","breakdown":"country"}"#, #"["2026-11-19","",2],["2026-11-19","bad","NaN"]"#),
+            ("revenue_breakdown", #"{"days":1,"to":"2026-11-19"}"#, #"["2026-11-19","DE","Monthly",null,null,null,null,null,null,2,null]"#)
+        ]
+        for (tool, args, row) in cases {
+            StubProtocol.reset([Self.query: (200, #"{"results":[\#(row)]}"#)])
+            let result = await ask(tool, args, project: shop)
+            #expect(result.failure != nil && result.visual == nil)
+            #expect(result.output.contains("Missing or invalid payment amount"))
+        }
+        StubProtocol.reset([Self.query: (200, #"{"results":[]}"#)])
+        let daily = await ask("metric_daily", #"{"metric":"revenue","breakdown":"country","whole_days":1}"#, project: shop)
+        #expect(daily.query?.contains("if(countIf(isNull(value)) > 0, NULL, sum(value))") == true)
+        #expect(JSONValue.parse(daily.output)?["rows"]?.items?.first == ["2026-11-19", 0])
+        let ordinary = PostHogQueries.salesDays(event: "paid", valueProperty: "amount", clock: AskToolsTests.clock, days: 30)
+        let onlyAsked = PostHogQueries.salesDays(event: "paid", valueProperty: "amount", clock: AskToolsTests.clock, comparing: (1..<2, 8..<9))
+        #expect(!ordinary.contains("countIf(") && onlyAsked.contains("countIf(isNull(toFloat(properties['amount'])))"))
+        #expect(onlyAsked.contains(" OR ") && onlyAsked.contains("timestamp >= \(PostHogQueries.at(AskToolsTests.clock.historyStart(days: 9)))"))
+    }
+
     @Test func omittedPeopleAreNeverShownAsAnAddedRemainder() async throws {
         let rows: [[JSONValue]] = [["2026-11-19", "", 10]]
             + (1...9).map { ["2026-11-19", .string("v\($0)"), .number(Double($0))] }

@@ -522,11 +522,35 @@ public enum PostHogQueries {
             + "ORDER BY timestamp DESC LIMIT \(perDay) BY \(day("timestamp", clock: clock)) LIMIT \(perDay * days)"
     }
 
+    /// HogQL can return null when a sumIf has no matching events. A real payment without a usable amount
+    /// must instead invalidate that aggregate, including any independent ROLLUP total.
+    static func checkedSum(_ amount: String, during condition: String? = nil) -> String {
+        let missing = (condition.map { "(\($0)) AND " } ?? "") + "isNull(\(amount))"
+        let total = condition.map { "ifNull(sumIf(\(amount), \($0)), 0)" } ?? "sum(\(amount))"
+        return "if(countIf(\(missing)) > 0, NULL, \(total))"
+    }
+
     /// Each day's orders and money of the last `days` days by country and product (`productFields`), for the 收入
     /// tab's days: `PostHogParsing.salesDays` reads them.
     public static func salesDays(event: String, valueProperty: String, clock: ProjectClock, days: Int) -> String {
-        "SELECT \(day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), sum(toFloat(\(property(valueProperty)))) "
-            + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9\(manyRows)"
+        salesDays(event: event, clock: clock, total: "sum(toFloat(\(property(valueProperty))))",
+                  range: "timestamp >= \(at(clock.historyStart(days: days)))")
+    }
+
+    /// Ask compares exactly two periods. Missing amounts elsewhere in the revenue tab must not affect either.
+    static func salesDays(event: String, valueProperty: String, clock: ProjectClock, comparing: (Range<Int>, Range<Int>)) -> String {
+        func bounds(_ offsets: Range<Int>) -> String {
+            let start = clock.historyStart(days: offsets.upperBound)
+            let end = offsets.lowerBound == 0 ? clock.now : clock.historyStart(days: offsets.lowerBound)
+            return "(timestamp >= \(at(start)) AND timestamp < \(at(end)))"
+        }
+        return salesDays(event: event, clock: clock, total: checkedSum("toFloat(\(property(valueProperty)))"),
+                         range: "(\(bounds(comparing.0)) OR \(bounds(comparing.1)))")
+    }
+
+    private static func salesDays(event: String, clock: ProjectClock, total: String, range: String) -> String {
+        "SELECT \(day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), \(total) "
+            + "FROM events WHERE event = \(literal(event)) AND \(range) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9\(manyRows)"
     }
 
     /// "Pro 月付" / "Pro 年付" in the person's language.
@@ -841,6 +865,18 @@ public enum PostHogParsing {
 
     static func country(_ value: JSONValue) -> String? {
         value.string.flatMap { $0 == "null" || $0.isEmpty ? nil : $0 }
+    }
+
+    static var incompleteRevenue: SourceError {
+        .invalidResponse(.posthog, "Missing or invalid payment amount. Full revenue is unknown.")
+    }
+
+    static func validAmount(_ cell: JSONValue) -> Bool {
+        switch cell {
+        case .number(let value): value.isFinite
+        case .string(let text): Double(text)?.isFinite == true
+        default: false
+        }
     }
 
     /// The 收入 tab's days, today first, from `PostHogQueries.salesDays` rows, with the `orders` listed for each; a day
