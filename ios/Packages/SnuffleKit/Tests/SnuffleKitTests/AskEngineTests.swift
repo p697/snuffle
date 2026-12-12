@@ -690,6 +690,51 @@ struct AskEngineTests {
         #expect(!progress.contains("answer") && thread.steps.map(\.name) == ["metric_window"])
     }
 
+    @Test func aDraftFromARetainedReviewIsPlainTextWithoutAPublishAction() async throws {
+        let project = UUID()
+        let turn = UUID()
+        let raw = #"{"answer":"[[r1.1]]","reviews":[{"review":"r1.1","reply":"Please open the app to refresh the widget."}]}"#
+        let model = ScriptedModel([Messages.answerTool(id: "answer", json: raw)])
+        var thread = AskThread(api: .messages, model: "official", question: "Make it shorter.", context: "{}", history: [],
+                               tools: AskTools.all, locale: nil, timeZone: nil)
+        let code = String(project.uuidString.suffix(8)).lowercased()
+        thread.history = [.init(question: "Find a review", answer: "Found", turnId: turn)]
+        thread.earlier = ["old": #"{"ref":"r1","project":"\#(code)","reviews":[{"n":1,"store":"app_store"}]}"#]
+        thread.origins = ["old": .init(turnId: turn, name: "reviews", ref: "r1", chart: false, source: .appStore, projectId: project)]
+        let first = AskReviewPick(review: "r1.1", reply: "Thanks.")
+        #expect(thread.draftFromHistory(first) == "Thanks.")
+        #expect(thread.draftFromHistory(.init(review: "r1.2", reply: "Thanks.")) == nil)
+        var invalid = thread
+        invalid.origins?["old"]?.projectId = UUID()
+        #expect(invalid.draftFromHistory(first) == nil)
+        invalid = thread
+        invalid.origins?["old"]?.source = .googlePlay
+        #expect(invalid.draftFromHistory(first) == nil)
+        invalid = thread
+        invalid.history = []
+        #expect(invalid.draftFromHistory(first) == nil)
+        let result = try await engine(model).answer(&thread) { _ in }
+        #expect(result.answer == "Please open the app to refresh the widget.")
+        #expect(result.reviews.isEmpty && result.cards.isEmpty && result.forget.isEmpty && result.remember.isEmpty)
+        #expect(thread.steps.isEmpty && thread.retold == nil && model.requests.count == 1)
+    }
+
+    @Test func anInvalidFigureDoesNotReturnABlankBubble() async throws {
+        let reference = #"{"answer":"[[r1.1]]","reviews":[{"review":"r1.1","reply":"Unverified"}]}"#
+        let model = ScriptedModel([Responses.answer([reference]), Responses.answer([#"{"answer":"Here is the draft."}"#])])
+        var thread = AskThread(api: .responses, model: "official", question: "A draft", context: "{}", history: [],
+                               tools: AskTools.all, locale: nil, timeZone: nil)
+        let result = try await engine(model).answer(&thread) { _ in }
+        #expect(result.answer == "Here is the draft." && result.reviews.isEmpty && thread.retold == true)
+        let broken = ScriptedModel([Responses.answer([reference]), Responses.answer([reference])])
+        var retry = AskThread(api: .responses, model: "official", question: "A draft", context: "{}", history: [],
+                              tools: AskTools.all, locale: nil, timeZone: nil)
+        await #expect(throws: AskModelError.self) {
+            _ = try await engine(broken).answer(&retry) { _ in }
+        }
+        #expect(broken.requests.count == 2)
+    }
+
     @Test func anAnswerThatShowsNothingIsAskedForOnceMore() async throws {
         let written = String(repeating: "下个迭代先做留存，再做付费墙。", count: 20)
         let model = ScriptedModel([
@@ -719,8 +764,10 @@ struct AskEngineTests {
             Responses.answer([#"{"answer":"third","cards":[]}"#])
         ])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
-        let answer = try await engine(model).answer(&thread) { _ in }
-        #expect(answer.answer == "placeholder" && model.requests.count == 2)
+        await #expect(throws: AskModelError.self) {
+            _ = try await engine(model).answer(&thread) { _ in }
+        }
+        #expect(model.requests.count == 2)
         // Answered as text, it is asked for again in a message of its own.
         #expect(thread.items[thread.items.count - 2]["role"] == "user")
         #expect(Self.text(thread.items[thread.items.count - 2]) == AskEngine.retell)
