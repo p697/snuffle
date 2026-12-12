@@ -47,16 +47,21 @@ struct AddProjectFlow: View {
     let locked: Bool
     /// Connecting PostHog from the empty 收入 tab turns on its default purchase event automatically.
     let enablePostHogRevenue: Bool
+    /// For an Ask button, report only a save made by this presentation. A nil connector
+    /// identifies a newly created project, never a merge into an existing one.
+    let didSave: ((UUID, ConnectorID?) -> Void)?
     @State private var session: ConnectSession
     @State private var path: [HubRoute]
     @State private var connecting: SourceSetup?
     /// The service just connected to the target, marked on its tile for a moment.
     @State private var justAdded: ConnectorID?
 
-    init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil, enablePostHogRevenue: Bool = false) {
+    init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil,
+         enablePostHogRevenue: Bool = false, didSave: ((UUID, ConnectorID?) -> Void)? = nil) {
         self.offersDemo = offersDemo
         self.locked = locked
         self.enablePostHogRevenue = enablePostHogRevenue
+        self.didSave = didSave
         let session = Self.session(for: target, in: model)
         _session = State(initialValue: session)
         if case .source(let platform) = opening {
@@ -190,6 +195,7 @@ struct AddProjectFlow: View {
         choose(saved.id)
         path.removeAll()
         if saved.links(added) != original.links(added) {
+            didSave?(saved.id, added)
             withAnimation(.snappy) { justAdded = added }
         }
     }
@@ -207,6 +213,7 @@ struct AddProjectFlow: View {
         session.keepIcon()
         let saved = session.finished
         model.save(project: saved)
+        didSave?(saved.id, nil)
         if saved.canAutoAdoptIcon, let source = saved.iconStoreSources.first {
             model.adoptStoreIcon(for: saved.id, from: source, knownURL: source.connector == .appStore ? session.listingIcon : nil)
         }
@@ -644,13 +651,15 @@ private struct ConnectorSetup: View {
 struct ReconnectSheet: View {
     var project: Project
     var platform: ConnectorID
+    let didSignIn: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var draft: Project
     @State private var finished = false
 
-    init(project: Project, platform: ConnectorID) {
+    init(project: Project, platform: ConnectorID, didSignIn: (() -> Void)? = nil) {
         self.project = project
         self.platform = platform
+        self.didSignIn = didSignIn
         _draft = State(initialValue: project)
     }
 
@@ -660,6 +669,7 @@ struct ReconnectSheet: View {
             .onDisappear {
                 guard finished else { return }
                 model.save(project: draft)
+                didSignIn?()
                 Task { await model.reread([draft]) }
             }
     }

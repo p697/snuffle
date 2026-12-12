@@ -293,7 +293,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt
   with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
-  there and in 改动记录. 问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
+  there and in 改动记录. A project question can arrange only that project's card and details. All-project questions
+  can change appearance and home switches. Reordering home or editing its cells requires access to every project.
+  A connection, sign-in, new project or Pro offer resumes the question only after the person completes the
+  requested action from its button. Purchases and restores must grant Pro during that presentation.
+  问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
   only, demo mode apart). Each question carries global notes and notes for the projects it may read (`<memory>`).
   When an answer finishes, additions, removals and corrections each get one undo. The same list opens under the answer or in Ask settings.
   A note can apply to all projects or to a single accessible project. The person can edit either its text or

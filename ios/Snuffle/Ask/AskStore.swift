@@ -523,13 +523,15 @@ final class AskStore {
             turn.answer = AskAnswer(answer: "Took the 14-day bars off.")
             let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
             all.append(conversation)
+            // arrange and update look up this turn before the final fixture index is built.
+            indexTurns(conversation)
             openId = conversation.id
             if let project = model.projects.first(where: { $0.posthog != nil }) {
                 let set = #"{"trend":\#(!project.card.trend)}"#
                 let call = AskToolCall(id: "fixture-card", name: AppTools.change, arguments: .object([
                     "part": "card", "project": .string(AskContext.id(project)), "set": .string(set), "change": "Card without the bars"
                 ]))
-                _ = arrange(call, turnId: turn.id, conversationId: conversation.id, fromTask: false)
+                _ = arrange(call, turnId: turn.id, conversationId: conversation.id, scope: nil, fromTask: false, projects: projects(for: nil))
             }
             update(turn.id) { $0.offers = [AppOffer(id: "fixture-open", kind: .open, screen: .settings, why: "Every change is in Settings", status: .shown)] }
         }
@@ -1344,7 +1346,10 @@ final class AskStore {
                     return await self.changeTool(call, turnId: turnId, conversationId: asked, projects: projects, inputs: inputs)
                 }
                 if AppTools.handles(call.name) {
-                    return await self.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
+                    if call.name == AppTools.offer {
+                        return await self.offerTool(call, turnId: turnId, fromTask: fromTask, projects: projects, inputs: inputs)
+                    }
+                    return self.arrange(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
                 }
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
                 return self.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
@@ -1650,19 +1655,10 @@ final class AskStore {
 
     // MARK: The app
 
-    /// 问问's app tools (`AppTools`): how the app is arranged, read or changed at once with an undo (and kept in
-    /// 改动记录), or a button for what only the person can do, waited on.
-    private func appTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
-        if call.name == AppTools.offer {
-            return await offerTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-        }
-        return arrange(call, turnId: turnId, conversationId: conversationId, fromTask: fromTask)
-    }
-
     /// `app_read` and `app_change` against the app as it is now; a change is made, shown under the answer with its
     /// undo and kept in 改动记录.
-    private func arrange(_ call: AskToolCall, turnId: UUID, conversationId: UUID, fromTask: Bool) -> AskToolResult {
-        var state = model.arrangement(titled: true)
+    private func arrange(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
+        var state = model.askArrangement(projects: projects, scope: scope)
         let run = AppActions.run(call, state: &state, fromTask: fromTask)
         guard let edit = run.edit else { return run.result }
         let summary = call.changeSummary
@@ -1679,84 +1675,97 @@ final class AskStore {
         return run.result
     }
 
-    /// Offers waiting for the person, by offer id: closed without finishing (`offerClosed`).
-    @ObservationIgnored private var closedOffers: Set<String> = []
+    /// Provider call ids may repeat across conversations. Track only offers the current
+    /// question is waiting on. Other buttons are owned by the sheet that opened them.
+    @ObservationIgnored private var waitingOffers: [AskOfferSession.Key: AskOfferSession] = [:]
 
     /// `app_offer`: a button under the answer, and the question waits on it until the person has done it (a service
     /// connected, signed in again, a new project, Pro), closed it, or let 8 minutes pass. Done, the model is told what
     /// is new: the project's services and the tools that came with them.
-    private func offerTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
+    private func offerTool(_ call: AskToolCall, turnId: UUID, fromTask: Bool, projects: [Project], inputs: AskInputs) async -> AskToolResult {
         let title = call.title(in: projects)
         let offer: AppOffer
-        switch AppOffer.step(call, projects: model.projects.filter { !model.isLocked($0) }, fromTask: fromTask) {
+        switch AppOffer.step(call, projects: projects, fromTask: fromTask) {
         case .refused(let result): return result
         case .offer(let found): offer = found
         }
-        let toolsBefore = Set(AskTools.offered(for: projects).map(\.name))
-        let baseline = OfferBaseline(model)
+        let unavailable = AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: title)
+        guard let (c, t) = locate(turnId), all[c].turns[t].offers?.contains(where: { $0.id == offer.id }) != true else { return unavailable }
         update(turnId) { $0.offers = ($0.offers ?? []) + [offer] }
         save()
-        var settled = offer
-        if offer.waits {
-            settled.status = await wait(for: offer, since: baseline)
-            if offer.kind == .newProject, settled.status == .done { settled.projectId = baseline.added(in: model) }
-            setOffer(offer.id, in: turnId) {
-                $0.status = settled.status
-                $0.projectId = settled.projectId
-            }
-            save()
+        guard offer.waits else {
+            Analytics.askOffer(offer.kind, outcome: offer.status)
+            return .offered(offer, title: title, project: nil, tools: [])
         }
+        let session = AskOfferSession(offer, turn: all[c].turns[t], inputs: inputs)
+        waitingOffers[session.key] = session
+        let settled = await session.wait()
+        waitingOffers[session.key] = nil
+        guard currentOffer(session) != nil else { return unavailable }
+        setOffer(offer.id, in: turnId) { $0 = settled }
+        save()
         Analytics.askOffer(offer.kind, outcome: settled.status)
         guard settled.status == .done else { return .offered(settled, title: title, project: nil, tools: []) }
-        let now = self.projects(for: scope)
+        guard canSendToModel, session.accept(in: self) else { return unavailable }
+        let now = self.projects(for: inputs.scope)
+        let toolsBefore = Set(AskTools.offered(for: projects).map(\.name))
         let added = AskTools.offered(for: now).map(\.name).filter { !toolsBefore.contains($0) }
-        return .offered(settled, title: title, project: model.projects.first { $0.id == settled.projectId }, tools: added)
+        return .offered(settled, title: title, project: now.first { $0.id == settled.projectId }, tools: added)
     }
 
     /// How long a waiting offer holds the answer before the person opens it. A button they leave alone (or that only
     /// filled a gap) lets the answer go on; done later from it, the question is asked again (`offerClosed`).
     static let offerUnopenedWait: Duration = .seconds(60)
 
-    /// Waits for the person to do what `offer` asks: done once it shows (looked at twice a second), closed when they
-    /// close its sheet without it, expired when they have not opened it within `offerUnopenedWait`, after
-    /// `approvalWait`, or when the question stops.
-    private func wait(for offer: AppOffer, since baseline: OfferBaseline) async -> AppOffer.Status {
-        let start = ContinuousClock.now
-        while ContinuousClock.now < start + Self.approvalWait, !Task.isCancelled {
-            if baseline.done(offer, in: model) { return .done }
-            if closedOffers.remove(offer.id) != nil { return .closed }
-            if openedOffers[offer.id] == nil, ContinuousClock.now > start + Self.offerUnopenedWait { return .expired }
-            try? await Task.sleep(for: .milliseconds(500))
-        }
-        return baseline.done(offer, in: model) ? .done : .expired
+    private func currentOffer(_ session: AskOfferSession) -> AppOffer? {
+        guard let (c, t) = locate(session.turnId), all[c].demo == model.settings.demoMode,
+              all[c].turns[t].questionId == session.key.question else { return nil }
+        return all[c].turns[t].offers?.first { $0.id == session.key.call }
     }
 
-    /// The app as each offer's sheet found it when it opened, to tell on closing whether the person did it.
-    @ObservationIgnored private var openedOffers: [String: OfferBaseline] = [:]
-
-    /// An offer's sheet opens.
-    func offerOpened(_ offer: AppOffer) {
-        openedOffers[offer.id] = OfferBaseline(model)
+    /// Old buttons can outlive access to their project. Check on tap before opening a sheet.
+    func offerOpened(_ offer: AppOffer, in turnId: UUID) -> AskOfferSession? {
+        guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode,
+              offer.status != .done, all[c].turns[t].offers?.contains(offer) == true else { return nil }
+        if let id = offer.projectId {
+            guard let project = projects(for: all[c].projectId).first(where: { $0.id == id }) else {
+                projectIssue = accessFailure(for: id) ?? AskFailure(code: "invalid")
+                return nil
+            }
+            if let connector = offer.connector, project.connectors.contains(connector) != (offer.kind == .signIn) {
+                projectIssue = AskFailure(code: "invalid")
+                return nil
+            }
+        }
+        let turn = all[c].turns[t]
+        let key = AskOfferSession.Key(question: turn.questionId, call: offer.id)
+        let session: AskOfferSession
+        if let waiting = waitingOffers[key] {
+            session = waiting
+        } else {
+            let followUp = offer.kind != .open && consented && !all[c].demo && turn.askedAt > revokedAt
+            session = AskOfferSession(offer, turn: turn, inputs: followUp ? AskInputs(self, scope: all[c].projectId) : nil)
+        }
+        let expands = offer.kind == .pro || offer.kind == .newProject
+        guard session.open(existing: expands ? Set(model.workspace.projects.map(\.id)) : []) else { return nil }
+        return session
     }
 
     /// An offer's sheet closed. A question waiting on it goes on, done or not. Done from a button the answer did not
     /// wait for (or no longer waits for), it is marked done and asked about again, so the answer catches up.
-    func offerClosed(_ offer: AppOffer, in turnId: UUID) {
-        let baseline = openedOffers.removeValue(forKey: offer.id)
-        if offer.status == .waiting {
-            closedOffers.insert(offer.id)
-            return
-        }
-        guard offer.kind != .open, offer.status != .done, let baseline, baseline.done(offer, in: model) else { return }
-        let projectId = offer.kind == .newProject ? baseline.added(in: model) : offer.projectId
-        setOffer(offer.id, in: turnId) {
-            $0.status = .done
-            $0.projectId = projectId
-        }
+    func offerClosed(_ session: AskOfferSession) {
+        session.close()
+        guard waitingOffers[session.key] !== session, session.offer.status == .done,
+              let old = currentOffer(session), old.status != .done,
+              let (c, t) = locate(session.turnId) else { return }
+        let offer = session.offer
+        setOffer(offer.id, in: session.turnId) { $0 = offer }
         save()
         Analytics.askOffer(offer.kind, outcome: .done)
-        guard consented, let question = Self.done(offer), let conversation = all.first(where: { $0.turns.contains { $0.id == turnId } }),
-              !conversation.isRunning else { return }
+        let conversation = all[c]
+        guard canSendToModel, conversation.turns[t].status == .done, conversation.turns[t].askedAt > revokedAt,
+              !conversation.isRunning, canReadTurn(session.turnId), session.accept(in: self),
+              let question = Self.done(offer) else { return }
         ask(question, about: conversation.projectId, in: conversation.id, from: .offer)
     }
 
@@ -2325,30 +2334,85 @@ final class AskStore {
     }
 }
 
-/// The app as an offer found it, to tell when the person has done what it asks.
-private struct OfferBaseline {
-    var projects: Set<UUID>
-    var signIns: Int
+/// Only the sheet the person opened may complete an offer. A background sign-in or a
+/// project added elsewhere never approves another question's use of the new connection.
+@MainActor
+final class AskOfferSession {
+    struct Key: Hashable {
+        let question: UUID
+        let call: String
+    }
+    let key: Key
+    let turnId: UUID
+    private(set) var offer: AppOffer
+    private var opened = false
+    private let inputs: AskInputs?
+    private var existing = Set<UUID>()
 
-    init(_ model: AppModel) {
-        projects = Set(model.workspace.projects.map(\.id))
-        signIns = model.signIns
+    init(_ offer: AppOffer, turn: AskTurn, inputs: AskInputs? = nil) {
+        key = Key(question: turn.questionId, call: offer.id)
+        turnId = turn.id
+        self.offer = offer
+        self.inputs = inputs
     }
 
-    func done(_ offer: AppOffer, in model: AppModel) -> Bool {
+    @discardableResult
+    func open(existing: Set<UUID> = []) -> Bool {
+        guard !opened, offer.status != .done else { return false }
+        opened = true
+        self.existing = existing
+        return true
+    }
+
+    func close() {
+        opened = false
+        if offer.status == .waiting { offer.status = .closed }
+    }
+
+    func saved(_ project: UUID, _ connector: ConnectorID?) {
+        guard opened, offer.status != .done else { return }
+        if offer.kind == .newProject, connector == nil {
+            offer.projectId = project
+        } else {
+            guard offer.kind == .connect, offer.projectId == project, connector != nil, offer.connector == connector else { return }
+        }
+        offer.status = .done
+    }
+
+    func signedIn() {
+        if opened, offer.kind == .signIn { offer.status = .done }
+    }
+
+    func upgraded() {
+        if opened, offer.kind == .pro { offer.status = .done }
+    }
+
+    /// The same admission check applies to a waiting question and to a follow-up
+    /// from a previously shown button. No other changes may ride along.
+    func accept(in store: AskStore) -> Bool {
+        guard let inputs, offer.status == .done else { return false }
         switch offer.kind {
         case .connect:
-            guard let connector = offer.connector else { return false }
-            return model.projects.first { $0.id == offer.projectId }?.connectors.contains(connector) == true
-        case .signIn: return model.signIns > signIns
-        case .newProject: return added(in: model) != nil
-        case .pro: return model.pro.isPro
-        case .open: return true
+            guard let id = offer.projectId, let connector = offer.connector,
+                  inputs.acceptApprovedConnection(in: store, project: id, connector: connector) else { return false }
+        case .newProject, .pro:
+            guard inputs.acceptApprovedExpansion(in: store, newProject: offer.projectId, existing: existing) else { return false }
+        case .signIn: break
+        case .open: return false
         }
+        return (try? inputs.validate(in: store)) != nil
     }
 
-    /// A project made since.
-    func added(in model: AppModel) -> UUID? {
-        model.workspace.projects.first { !projects.contains($0.id) }?.id
+    func wait() async -> AppOffer {
+        let start = ContinuousClock.now
+        while offer.status == .waiting {
+            let limit = opened ? AskStore.approvalWait : AskStore.offerUnopenedWait
+            guard !Task.isCancelled, ContinuousClock.now < start + limit else {
+                offer.status = .expired
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return offer
     }
 }
