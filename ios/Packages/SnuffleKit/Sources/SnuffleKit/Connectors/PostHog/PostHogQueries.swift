@@ -113,7 +113,9 @@ public enum PostHogQueries {
 
     // MARK: Surfaces
 
-    static let mobileLibraries = ["posthog-ios", "posthog-android", "posthog-react-native", "posthog-flutter"]
+    static let nativeLibraries = ["posthog-ios", "posthog-android"]
+    static let sharedLibraries = ["posthog-react-native", "posthog-flutter"]
+    static let mobileLibraries = nativeLibraries + sharedLibraries
     static let serverLibraries = ["posthog-node", "posthog-python", "posthog-ruby", "posthog-go", "posthog-java", "posthog-php", "posthog-dotnet", "posthog-elixir", "posthog-rs"]
 
     // The properties PostHog's SDKs set themselves, never null.
