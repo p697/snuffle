@@ -165,7 +165,10 @@ public enum AskContext {
             var fields: [String: JSONValue] = ["store": .string(platform.rawValue)]
             if let rating = listing?.rating { fields["rating"] = .number(rounded(rating)) }
             if let count = listing?.ratingCount { fields["ratings"] = .number(Double(count)) }
-            if let version = listing?.version { fields["version"] = .string(version) }
+            if let listing, let version = listing.version {
+                fields["version"] = .string(version)
+                if platform == .appStore, !listing.hasFreshVersion(at: now) { fields["versionStale"] = .bool(true) }
+            }
             let mine = reviews.filter { $0.platform == platform }
             fields["toAnswer"] = .number(Double(mine.count { cache.waitsForReply($0, at: now) }))
             let week = mine.filter { now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
