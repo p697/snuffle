@@ -4,7 +4,7 @@ import Foundation
 /// run on the person's own PostHog bill, so each reads only its time range, caps what it returns, and makes one query
 /// per tool call; first-seen people look back no further than the card's own first-seen numbers.
 public enum AskQueries {
-    /// Values of a breakdown past those shown, added together.
+    /// Unmatched events in a grouped query, or the tail of an additive breakdown.
     public static let other = "(other)"
     /// A breakdown value the event does not carry.
     public static let missing = "(none)"
@@ -39,6 +39,7 @@ public enum AskQueries {
         var property: String?
         var groups: [AskGroup] = []
         var order: AskWindowOrder = .current
+        var isAdditive = false
     }
 
     /// The counting a question kept to `platform` reads: the project's, with that surface counted when it is watched
@@ -86,6 +87,7 @@ public enum AskQueries {
         var scan = aggregate(measure, settings: settings)
         scan?.groups = measure.groups
         scan?.order = measure.order
+        scan?.isAdditive = measure.isAdditive
         return scan
     }
 
@@ -196,7 +198,7 @@ public enum AskQueries {
     }
 
     /// `metric_daily`: one row per day of `span` (and, with a breakdown, per value: the `dailyTop` values over the
-    /// whole span, the rest as `(other)`, each day's total as an empty value). The total is read in the same scan
+    /// whole span, the rest combined only for additive measures). The total is read in the same scan
     /// (ROLLUP), so a day's people are counted once however many values they had.
     static func daily(_ scan: Scan, settings: MetricSettings, span: AskSpan, breakdown: AskBreakdown, platform: String?, clock: ProjectClock) -> String {
         let read = source(scan, settings: settings, breakdown: breakdown, platform: platform, start: span.start, end: span.end)
@@ -214,9 +216,14 @@ public enum AskQueries {
         // Values ranked by their sum over the span; rolled-up rows (empty value) last.
         let ranked = "SELECT day, b, value, dense_rank() OVER (ORDER BY b = '', total DESC, b) AS position FROM "
             + "(SELECT day, b, value, sum(value) OVER (PARTITION BY b) AS total FROM (\(grouped)) WHERE day != '')"
+        let limit = (AskSpan.maxDays + 1) * (dailyTop + 2)
+        if !scan.isAdditive {
+            // A ninth distinct value signals truncation. Adding up that tail would double-count people.
+            return "SELECT day, b, value FROM (\(ranked)) WHERE b = '' OR position <= \(dailyTop + 1) ORDER BY day, b LIMIT \(limit)"
+        }
         let folded = "if(b = '' OR position <= \(dailyTop), b, \(PostHogQueries.literal(other)))"
         return "SELECT day, \(folded) AS v, sum(value) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
-            + "LIMIT \((AskSpan.maxDays + 1) * (dailyTop + 2))"
+            + "LIMIT \(limit)"
     }
 
     /// `metric_window`: the count over `pair.current` and over `pair.previous` in one scan; with a breakdown, the

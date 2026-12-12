@@ -196,9 +196,10 @@ enum AskOutput {
         let names: [String]
         if measure.groups.isEmpty {
             let totals = read.values.mapValues { $0.values.reduce(0, +) }
-            names = totals.keys.filter { $0 != AskQueries.other }
+            let ranked = totals.keys.filter { $0 != AskQueries.other }
                 .sorted { (totals[$0]!, $1) > (totals[$1]!, $0) }
-                + (totals[AskQueries.other] == nil ? [] : [AskQueries.other])
+            names = Array(ranked.prefix(AskQueries.dailyTop))
+                + (measure.isAdditive && totals[AskQueries.other] != nil ? [AskQueries.other] : [])
         } else {
             names = measure.groups.map(\.label) + [AskQueries.missing, AskQueries.other].filter { read.values[$0] != nil }
         }
@@ -222,6 +223,7 @@ enum AskOutput {
         }
         fields.append(AskJSON.Field(key: "rows", value: .array(rows)))
         if breakdown != .none, !measure.isAdditive {
+            if names.count < read.values.count { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
             fields.append(AskJSON.Field(key: "note", value: "A day's total counts each person once; the values can add up to more."))
         }
         // Whole days only: today is not over.
@@ -293,6 +295,29 @@ enum AskOutput {
         var eventCounts: [String: (current: Int, previous: Int)] = [:]
         /// More values than `rows` holds.
         var more = false
+
+        /// All groups fit inside one query. Restore requested groups with no matching events, then use the
+        /// same ranking as HogQL. Demo supplies its complete set here before limiting too.
+        mutating func rank(_ measure: AskMeasure) {
+            for group in measure.groups where !rows.contains(where: { $0.value == group.label }) {
+                rows.append((group.label, 0, 0))
+                if measure.includesEventCounts { eventCounts[group.label] = (0, 0) }
+            }
+            let counts = eventCounts
+            func key(_ row: Row) -> (Int, Int, Double, Double, Double) {
+                let score = measure.order.score(current: row.current, previous: row.previous, events: counts[row.value]?.current ?? 0)
+                let known = measure.order == .current || ![AskQueries.missing, AskQueries.other].contains(row.value)
+                return (score.isFinite ? 1 : 0, known ? 1 : 0, score, row.current, row.previous)
+            }
+            rows.sort { lhs, rhs in
+                let a = key(lhs), b = key(rhs)
+                return a == b ? lhs.value < rhs.value : a > b
+            }
+            if rows.count > AskQueries.windowTop {
+                more = true
+                rows.removeLast(rows.count - AskQueries.windowTop)
+            }
+        }
     }
 
     static func window(_ read: Window, measure: AskMeasure, project: Project, window: AskWindow, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?, now: Date, query: String?) -> AskOutcome {

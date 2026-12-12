@@ -174,10 +174,19 @@ extension LiveProvider {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
             var read = Self.window(rows, split: breakdown != .none)
-            if breakdown != .none, !rows.isEmpty, !rows.contains(where: { $0.count >= 3 && ($0[0].text == "" || $0[0] == .null) }) {
+            if breakdown != .none, !rows.isEmpty, rows.count(where: { $0.count >= 3 && ($0[0].text == "" || $0[0] == .null) }) != 1 {
                 return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "No independent window total."), query: sql)
             }
             if rows.isEmpty && measure.includesEventCounts { read.eventCounts[""] = (0, 0) }
+            if !measure.groups.isEmpty {
+                let labels = Set(measure.groups.map(\.label) + [AskQueries.other, AskQueries.missing])
+                let returned = Set(read.rows.map(\.value))
+                guard returned.count == read.rows.count, returned.isSubset(of: labels), !read.more,
+                      rows.allSatisfy({ $0.count >= (measure.includesEventCounts ? 5 : 3) }) else {
+                    return AskRun.failed(.posthog, SourceError.invalidResponse(.posthog, "Unexpected window groups."), query: sql)
+                }
+                read.rank(measure)
+            }
             return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: sql)
         }
     }

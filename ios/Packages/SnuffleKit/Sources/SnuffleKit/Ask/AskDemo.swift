@@ -114,11 +114,15 @@ struct AskDemo: Sendable {
             read.total[day] = parts.values.reduce(0, +)
             for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: [:]][day] = value }
         }
-        // The biggest values over the span, the rest added up, like the query.
-        let ranked = values.keys.sorted { (values[$0]!.values.reduce(0, +), $1) > (values[$1]!.values.reduce(0, +), $0) }
-        for name in ranked.prefix(AskQueries.dailyTop) { read.values[name] = values[name] }
-        for name in ranked.dropFirst(AskQueries.dailyTop) {
-            read.values[AskQueries.other, default: [:]].merge(values[name]!, uniquingKeysWith: +)
+        if measure.isAdditive && values.count > AskQueries.dailyTop {
+            let totals = values.mapValues { $0.values.reduce(0, +) }
+            let ranked = values.keys.sorted { (totals[$0]!, $1) > (totals[$1]!, $0) }
+            for name in ranked.prefix(AskQueries.dailyTop) { read.values[name] = values[name] }
+            for name in ranked.dropFirst(AskQueries.dailyTop) {
+                read.values[AskQueries.other, default: [:]].merge(values[name]!, uniquingKeysWith: +)
+            }
+        } else {
+            read.values = values
         }
         let scan = AskQueries.scan(measure, settings: project.metrics)
         let query = scan.map { AskQueries.daily($0, settings: project.metrics, span: span, breakdown: breakdown, platform: platform, clock: clock) }
@@ -171,21 +175,10 @@ struct AskDemo: Sendable {
                 read.eventCounts[name] = (Int(eventsNow.values[name] ?? 0), Int(eventsBefore.values[name] ?? 0))
             }
         }
-        func rank(_ name: String) -> (Int, Double, Double, Double) {
-            let current = scaled(current.values[name] ?? 0, scale.current)
-            let previous = scaled(previous.values[name] ?? 0, scale.previous)
-            let score = measure.order.score(current: current, previous: previous, events: read.eventCounts[name]?.current ?? 0)
-            let known = measure.order == .current || ![AskQueries.missing, AskQueries.other].contains(name)
-            return (known ? 1 : 0, score, current, previous)
-        }
-        let ranked = names.sorted { lhs, rhs in
-            let a = rank(lhs), b = rank(rhs)
-            return a == b ? lhs < rhs : a > b
-        }
-        read.rows = ranked.prefix(AskQueries.windowTop).map {
+        read.rows = names.map {
             ($0, scaled(current.values[$0] ?? 0, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
         }
-        read.more = ranked.count > AskQueries.windowTop
+        read.rank(measure)
         let scan = AskQueries.scan(measure, settings: project.metrics)
         let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform, includeEventCounts: measure.includesEventCounts) }
         return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: query)

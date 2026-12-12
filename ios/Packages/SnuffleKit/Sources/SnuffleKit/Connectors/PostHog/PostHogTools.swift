@@ -169,7 +169,7 @@ struct MetricDailyTool: PostHogTool {
     }
 
     let name = "metric_daily"
-    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Returns whole-day statistics (for the total column); filter to the requested population for its average. Default: the last 14 days. Use groups for version families. Never sum distinct people across days or versions."
+    let summary = "A metric per day, optionally by group or top 8 values. Whole-day statistics for the total, plus averages for named groups. Default: the last 14 days. Use groups for version families. Never sum distinct people across days or versions."
     let parameters = MetricArguments.measure + [
         ToolParameter("whole_days", ToolParameter.integer("For a typical daily level over the last N complete days (1–92), ending yesterday in the project's time zone. Use instead of from/to.")),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
@@ -178,7 +178,7 @@ struct MetricDailyTool: PostHogTool {
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
         arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication)",
-        result: "One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`)."
+        result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {

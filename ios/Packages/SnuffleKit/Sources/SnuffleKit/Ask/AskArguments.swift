@@ -94,12 +94,13 @@ enum AskWindowOrder: String, CaseIterable, Sendable {
         case .current, .share: ""
         case .increase: "toFloat(current) - toFloat(previous) DESC, "
         case .decrease: "toFloat(previous) - toFloat(current) DESC, "
-        case .growth: "previous > 0 DESC, current / nullIf(previous, 0) DESC, "
+        case .growth: "current / nullIf(previous, 0) DESC, "
         case .events: "current_events DESC, "
-        case .perPerson: "current > 0 DESC, current_events / nullIf(current, 0) DESC, "
+        case .perPerson: "current_events / nullIf(current, 0) DESC, "
         }
+        let defined = self == .growth ? "previous > 0 DESC, " : self == .perPerson ? "current > 0 DESC, " : ""
         let unranked = self == .current ? "" : "b IN ('(none)', '(other)') ASC, "
-        return unranked + rank + "current DESC, previous DESC, b"
+        return defined + unranked + rank + "current DESC, previous DESC, b"
     }
 
     func score(current: Double, previous: Double, events: Int) -> Double {

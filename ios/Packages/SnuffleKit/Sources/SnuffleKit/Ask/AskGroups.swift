@@ -24,14 +24,14 @@ struct AskGroup: Equatable, Sendable {
         var groups: [Self] = [], seen: [String] = []
         var labels: Set<String> = ["day", "total", AskQueries.other, AskQueries.missing]
         for row in rows {
-            guard row.fields?.count == 2, let label = row["label"]?.string, safe(label),
+            guard row.fields?.count == 2, let label = row["label"]?.text, safe(label),
                   labels.insert(label.lowercased()).inserted, let raw = row["values"]?.items, !raw.isEmpty,
                   seen.count + raw.count <= 12 else {
                 throw ToolInvalid(detail: "Give each group a unique label and at least one value (12 values total, 64 bytes each).")
             }
             var values: [String] = []
             for value in raw {
-                guard let text = value.string, safe(text), text != "*", !text.dropLast().contains("*"),
+                guard let text = value.text, safe(text), text != "*", !text.dropLast().contains("*"),
                       text != AskQueries.missing, text != AskQueries.other,
                       !seen.contains(where: { matches($0, text) || matches(text, $0) }) else {
                     throw ToolInvalid(detail: "Group values must be disjoint. Only a trailing * denotes a prefix.")
@@ -45,7 +45,7 @@ struct AskGroup: Equatable, Sendable {
     }
 
     private static func safe(_ value: String) -> Bool {
-        value.utf8.count <= 64 && value.trimmingCharacters(in: .whitespacesAndNewlines) == value
+        !value.isEmpty && value.utf8.count <= 64 && value.trimmingCharacters(in: .whitespacesAndNewlines) == value
             && !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
 

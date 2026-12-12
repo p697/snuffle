@@ -188,7 +188,10 @@ struct AskToolsTests {
 
         let split = AskQueries.daily(active, settings: Self.settings, span: span, breakdown: .appVersion, platform: "android", clock: Self.clock)
         #expect(split.contains("properties.$app_version") && split.contains("GROUP BY ROLLUP(day, b)"))
-        #expect(split.contains("position <= 8, b, '(other)'"), "the top 8, the rest added up")
+        #expect(split.contains("position <= 9") && !split.contains("'(other)'"), "one extra signals more, never sum people")
+        let sends = try #require(AskQueries.scan(AskMeasure(.event, event: "sent", people: false), settings: Self.settings))
+        let events = AskQueries.daily(sends, settings: Self.settings, span: span, breakdown: .appVersion, platform: nil, clock: Self.clock)
+        #expect(events.contains("position <= 8, b, '(other)'"), "the top 8, the rest added up")
         #expect(split.contains("= 'android'"), "one platform")
         #expect(split.contains(AskQueries.named(scope.platform)))
         #expect(split.hasSuffix("LIMIT 930"))

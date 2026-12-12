@@ -14,11 +14,14 @@ struct AskGroupedMetricsTests {
             ]
             return args.json
         }
-        for values in [[], ["*"], ["a*b"], ["1.*", "1.2.*"], ["1.2", "1.*"], Array(repeating: "x", count: 13)] {
+        for values in [[], [""], [" "], ["*"], ["a*b"], ["1.*", "1.2.*"], ["1.2", "1.*"], Array(repeating: "x", count: 13)] {
             #expect(AskToolsTests.refusal("metric_daily", call(values)) != nil)
         }
         #expect(AskToolsTests.refusal("metric_window", call(["3.*"], dimension: "platform")) != nil)
-        #expect(AskToolsTests.refusal("metric_daily", call(["3.*"], label: "total")) != nil)
+        for label in ["", " ", "total", "(none)", "(other)"] {
+            #expect(AskToolsTests.refusal("metric_daily", call(["3.*"], label: label)) != nil)
+        }
+        #expect(AskToolsTests.refusal("metric_daily", #"{"metric":"active_users","breakdown":"app_version","groups":[{"label":"v","values":[3]}]}"#) != nil)
         let grouped = try AskToolsTests.read(MetricDailyTool(), call(["1.*", "2.1"], label: "L'été")).measure.groups
         #expect(AskGroup.name("1.23", groups: grouped) == "L'été")
         #expect(AskGroup.name("2.1", groups: grouped) == "L'été")
@@ -67,7 +70,7 @@ struct AskGroupedMetricsTests {
         let pair = try AskWindowPair.resolve(.last7, range: AskRange(), clock: AskToolsTests.clock)
         let query = AskQueries.window(scan, settings: project.metrics, pair: pair, breakdown: args.breakdown, platform: nil, includeEventCounts: true)
         #expect(query.contains("multiIf(") && query.contains("'social/'") && query.contains("uniqExactIf(person_id"))
-        #expect(query.contains("previous > 0 DESC, current / nullIf(previous, 0) DESC"))
+        #expect(query.contains("previous > 0 DESC") && query.contains("current / nullIf(previous, 0) DESC"))
         #expect(!query.contains("sum(current)") && query.hasSuffix("LIMIT 17"))
     }
 
@@ -137,6 +140,45 @@ struct AskGroupedMetricsTests {
 }
 
 extension LiveProviderTests {
+    @Test func omittedPeopleAreNeverShownAsAnAddedRemainder() async throws {
+        let rows: [[JSONValue]] = [["2026-11-19", "", 10]]
+            + (1...9).map { ["2026-11-19", .string("v\($0)"), .number(Double($0))] }
+        let response: JSONValue = ["results": .array(rows.map(JSONValue.array))]
+        StubProtocol.reset([Self.query: (200, response.json)])
+        let result = await ask("metric_daily", #"{"metric":"active_users","breakdown":"app_version","whole_days":1}"#)
+        let body = try #require(JSONValue.parse(result.output))
+        #expect(body["more"] == true)
+        #expect(body["columns"] == ["day", "total", "v9", "v8", "v7", "v6", "v5", "v4", "v3", "v2"])
+        #expect(body["rows"]?.items?.first == ["2026-11-19", 10, 9, 8, 7, 6, 5, 4, 3, 2])
+        #expect(result.query?.contains("sum(value) AS value") == false)
+        #expect(StubProtocol.seen.count == 1)
+    }
+
+    @Test func groupedWindowsPreserveEmptyGroupsWithoutRankingUndefinedGrowthFirst() async throws {
+        let groups = #""groups":[{"label":"old","values":["1.*"]},{"label":"new","values":["2.*"]},{"label":"beta","values":["3.*"]}]"#
+        func request(_ order: String) async -> AskToolResult {
+            await ask("metric_window", #"{"metric":"active_users","breakdown":"app_version","order_by":"\#(order)",\#(groups)}"#)
+        }
+        let response = #"{"results":[["",101,4],["new",100,0],["old",3,2],["(none)",1,2]]}"#
+        for order in ["current", "growth", "share"] {
+            StubProtocol.reset([Self.query: (200, response)])
+            let result = await request(order)
+            let body = try #require(JSONValue.parse(result.output))
+            #expect(body["total"]?["current"] == 101)
+            let rows = try #require(body["rows"]?.items)
+            #expect(rows.first?.items?.first?.string == (order == "growth" ? "old" : "new"))
+            let empty = try #require(rows.first { $0.items?.first == "beta" }?.items)
+            #expect(Array(empty.prefix(4)) == ["beta", 0, 0, .null])
+            #expect(rows.contains { $0.items?.first == "(none)" })
+            if order == "share" { #expect(rows.first?.items?.suffix(2) == [99, 0]) }
+        }
+        for invalid in [#"{"results":[["",6,0],["stray",6,0]]}"#, #"{"results":[["",6,0],["",6,0]]}"#] {
+            StubProtocol.reset([Self.query: (200, invalid)])
+            let result = await request("current")
+            #expect(result.failure != nil && result.visual == nil)
+        }
+    }
+
     @Test func groupsVersionsBeforeDistinctCountingInOneQuery() async throws {
         StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","",8],["2026-11-19","new",5],["2026-11-19","old",4],["2026-11-19","(none)",1]]}"#)])
         let result = await ask("metric_daily", #"{"metric":"active_users","breakdown":"app_version","whole_days":1,"groups":[{"label":"old","values":["1.*","2.*"]},{"label":"new","values":["3.*"]},{"label":"beta","values":["4.*"]}]}"#)
