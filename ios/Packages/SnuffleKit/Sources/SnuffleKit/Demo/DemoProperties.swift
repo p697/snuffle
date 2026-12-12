@@ -147,8 +147,7 @@ extension AskDemo {
         }
         properties.sort { ($0.sends, $1.name) > ($1.sends, $0.name) }
         let surface = DemoWorld.onlyOn[project.id]?[event]
-        let sdk = ["server": "posthog-node", "ios": "posthog-ios"]
-        let reported = surface.flatMap { sdk[$0] }.map { [EventProperty.Value(value: $0, sends: sampled)] } ?? []
+        let reported = surface.flatMap { Self.sdk[$0] }.map { [EventProperty.Value(value: $0, sends: sampled)] } ?? []
         return EventCatalog(event: event, sampled: sampled, properties: properties, reportingSDKs: reported)
     }
 

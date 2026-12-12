@@ -42,6 +42,7 @@ public enum AskQueries {
         /// The event property breakdown `property` splits by.
         var property: String?
         var groups: [AskGroup] = []
+        var groupsOnly = false
         var order: AskWindowOrder = .current
         var isAdditive = false
     }
@@ -90,6 +91,7 @@ public enum AskQueries {
     static func scan(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
         var scan = aggregate(measure, settings: settings)
         scan?.groups = measure.groups
+        scan?.groupsOnly = measure.groupsOnly
         scan?.order = measure.order
         scan?.isAdditive = measure.isAdditive
         return scan
@@ -171,12 +173,20 @@ public enum AskQueries {
         let scope = PeopleScope(settings)
         let dimension = dimension(breakdown, scope: scope, property: scan.property).map { AskGroup.expression($0, groups: scan.groups) }
         let expression = platform.map { platformExpression(settings, asked: $0) }
+        func selected(_ column: String?) -> String? {
+            guard scan.groupsOnly, let column else { return nil }
+            let labels = scan.groups.map { PostHogQueries.literal($0.label) }.joined(separator: ", ")
+            return "\(column) IN (\(labels))"
+        }
         if let people = scan.firstSeen {
+            // Filter the original first event after the lookback. Upgrading to a selected version never
+            // makes a returning person new again.
             let table = firstUse(people, from: start, until: end, dimension: dimension, platform: expression)
-            return (table, "first", platform.map { "p = \(PostHogQueries.literal($0))" }, dimension == nil ? nil : "dim")
+            let filter = [platform.map { "p = \(PostHogQueries.literal($0))" }, selected("dim")].compactMap { $0 }
+            return (table, "first", filter.isEmpty ? nil : filter.joined(separator: " AND "), dimension == nil ? nil : "dim")
         }
         let onPlatform = platform.map { "\(named(platformExpression(settings, asked: $0))) = \(PostHogQueries.literal($0))" }
-        let filter = [scan.filter, onPlatform].compactMap { $0 }
+        let filter = [scan.filter, onPlatform, selected(dimension)].compactMap { $0 }
         return ("events", "timestamp", filter.isEmpty ? nil : filter.joined(separator: " AND "), dimension)
     }
 
