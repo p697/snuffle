@@ -271,6 +271,7 @@ enum AskParagraphs {
     }
 
     private struct Line {
+        var index: Int
         var text: String
         var item: Bool
         var figures: [Int]
@@ -280,7 +281,23 @@ enum AskParagraphs {
     /// Lines with text or figure markers, trimmed, with whether each is a "- " item, its text without the dash or
     /// markers, and its markers.
     private static func lines(_ text: String) -> [Line] {
+        lines(text.components(separatedBy: "\n"))
+    }
+
+    /// Only a report's explicit opening paragraphs. Keep the original citation markers, including a
+    /// standalone chart immediately following the conclusion. Never shorten a line or cut a list.
+    static func summary(_ text: String, paragraphs: Int) -> String? {
+        guard (1...2).contains(paragraphs) else { return nil }
         let raw = text.components(separatedBy: "\n")
+        let body = lines(raw).filter { !$0.text.isEmpty }
+        guard body.count >= paragraphs + 2 else { return nil }
+        for line in body.prefix(paragraphs) {
+            guard !line.item, !line.text.hasPrefix("#"), !line.text.hasSuffix(":"), !line.text.hasSuffix("：") else { return nil }
+        }
+        return raw.prefix(body[paragraphs].index).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func lines(_ raw: [String]) -> [Line] {
         var markers = 0
         return raw.enumerated().compactMap { index, raw in
             let hasMarker = raw.contains("[[")
@@ -296,7 +313,7 @@ enum AskParagraphs {
                 break
             }
             guard !line.isEmpty || !figures.isEmpty else { return nil }
-            return Line(text: line, item: item, figures: figures, closed: index < raw.count - 1)
+            return Line(index: index, text: line, item: item, figures: figures, closed: index < raw.count - 1)
         }
     }
 

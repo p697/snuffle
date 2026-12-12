@@ -172,19 +172,34 @@ struct MetricDailyTool: PostHogTool {
     let summary = "A metric per day, optionally by group or top 8 values. Whole-day statistics for the total, plus averages for named groups. Default: the last 14 days. Use groups for version families. Never sum distinct people across days or versions."
     let parameters = MetricArguments.measure + [
         ToolParameter("whole_days", ToolParameter.integer("For a typical daily level over the last N complete days (1–92), ending yesterday in the project's time zone. Use instead of from/to.")),
+        ToolParameter("anchor_day", ToolParameter.string("Known change date (YYYY-MM-DD, project time). Compare daily averages over equal complete days before and after, excluding this date. Optional from/to bound both sides. Omit whole_days.")),
+        ToolParameter("side_days", ToolParameter.integer("With anchor_day, up to this many days each side (1–\(AskRange.Anchor.maxSideDays), default 7). Both sides shorten together.")),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("breakdown", ToolParameter.string(MetricArguments.breakdownNote, values: MetricArguments.breakdowns)), MetricArguments.platform
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union). " + AskGroup.scope,
-        result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures."
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), optionally bounding `anchor_day` with `side_days` (1–\(AskRange.Anchor.maxSideDays), default 7), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union). " + AskGroup.scope,
+        result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures. With an anchor, `summary.comparison` compares total daily averages over equal complete days on either side. The anchor stays in the daily rows."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
         let metric = try MetricArguments(read, daily: true)
         var range = try read.range()
-        if read.has("whole_days") {
+        if let day = try read.day("anchor_day") {
+            guard !read.has("whole_days") else { throw ToolInvalid(detail: "Use anchor_day or whole_days, never both.") }
+            guard range.from.map({ $0 < day }) ?? true, range.to.map({ $0 > day }) ?? true else {
+                throw ToolInvalid(detail: "anchor_day must fall strictly after from and before to.")
+            }
+            let limit = AskRange.Anchor.maxSideDays
+            let value = read.has("side_days") ? read.values["side_days"] : .number(7)
+            guard let number = value?.string.flatMap(Double.init), let days = Int(exactly: number), (1...limit).contains(days) else {
+                throw ToolInvalid(detail: "side_days must be a whole number from 1 to \(limit).")
+            }
+            range.anchor = .init(day: day, sideDays: days)
+        } else if read.has("side_days") {
+            throw ToolInvalid(detail: "side_days requires anchor_day.")
+        } else if read.has("whole_days") {
             guard range.from == nil, range.to == nil else { throw ToolInvalid(detail: "Use whole_days or from/to for one date range.") }
             guard let number = read.values["whole_days"]?.double, let days = Int(exactly: number), (1...AskSpan.maxDays).contains(days) else {
                 throw ToolInvalid(detail: "whole_days must be a whole number from 1 to \(AskSpan.maxDays).")
@@ -229,7 +244,7 @@ struct MetricWindowTool: PostHogTool {
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union), `order_by` (current, share, increase, decrease, growth, events or events_per_person). " + AskGroup.scope,
-        result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others)."
+        result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others). For distinct counts `groupCheck` compares the sum of displayed groups with each independent total."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
