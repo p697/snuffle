@@ -524,6 +524,12 @@ private struct AskStagesPanel: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(highlighted ? accent : Palette.pill, in: Capsule())
                         .fixedSize()
+                } else if i == 0 {
+                    Text("较上一步")
+                        .font(.caption2).foregroundStyle(Palette.ink2)
+                        .multilineTextAlignment(vertical ? .trailing : .center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 } else if !vertical {
                     Text(verbatim: "–").font(.footnote).foregroundStyle(Palette.mute)
                 }
