@@ -3560,6 +3560,36 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-evidence-\(language)")
     }
 
+    func testAskRetentionFollowUpKeepsItsChosenDayWhenReopened() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askEvidenceFixture", "-tab", "ask"])
+        let first = app.buttons["askRetentionDay-1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 7))
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        first.tap()
+        let plot = app.descendants(matching: .any)["askRetentionReading"].firstMatch
+        XCTAssertTrue(plot.label.contains("512"), plot.label)
+        let follow = app.buttons["askAttachChart"].firstMatch
+        if !follow.isHittable { app.swipeDown() }
+        follow.tap()
+        let choice = app.buttons["askRemoveSelection"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 4))
+        XCTAssertTrue(choice.label.contains("1"), choice.label)
+        let value = app.staticTexts["askAttachmentValue"].firstMatch
+        XCTAssertTrue(value.waitForExistence(timeout: 4))
+        XCTAssertTrue(value.label.contains("32"), value.label)
+        attach(app, name: "follow-up-retention")
+        app.buttons["askSend"].tap()
+        let match = NSPredicate(format: "identifier BEGINSWITH 'askAttached-step-' AND identifier ENDSWITH '-ret'")
+        let sent = app.descendants(matching: .any).matching(match).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 7))
+        if !sent.isHittable { app.swipeDown() }
+        sent.tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        XCTAssertTrue(plot.label.contains("512"), plot.label)
+        attach(app, name: "follow-up-retention-reopened")
+    }
+
     func testAskDateRequiresAnExplicitFollowUpAndCanBeRemoved() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askTrendFixture", "-tab", "ask"])
         app.buttons["askAll"].tap()
