@@ -28,6 +28,15 @@ struct AdaptiveMetrics: Equatable, Sendable {
     /// True when the system reserves a vertical side strip (camera/clock/status ring) on either horizontal edge,
     /// including iPhone Duo's outer display and unfolded inner landscape display.
     var hasHorizontalSafeAreaStrip = false
+    var topInset: CGFloat = 0
+
+    /// On a wide, open portrait canvas the clock and status ring only occupy the upper right corner
+    /// of the tall top inset. Leave space for both, plus a gap before the last app control.
+    var overviewStatusRow: (top: CGFloat, clearance: CGFloat)? {
+        guard usesWideSingleColumn, !isPartiallyFolded, !usesSideRail, sceneHeight > contentWidth,
+              topInset >= 64, topInset <= 104 else { return nil }
+        return (max(12, topInset - 56), max(124, topInset * 1.6))
+    }
 
     /// True when content has room for a hinge-aligned two-pane workspace (e.g., iPhone Duo inner landscape ~867pt).
     var usesDualPane: Bool { isRegularWidth && contentWidth >= 680 }
@@ -147,7 +156,8 @@ struct AdaptiveMetrics: Equatable, Sendable {
             isRegularWidth: regularWidth,
             isPartiallyFolded: hingePartiallyOpen,
             verticalRailWidth: 0,
-            hasHorizontalSafeAreaStrip: false
+            hasHorizontalSafeAreaStrip: false,
+            topInset: safeAreaInsets.top
         )
     }
 }

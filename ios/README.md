@@ -43,7 +43,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
   service limits. Identical reads share an in-flight request and small successful responses can be reused during
   the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
-  refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
+  refresh. The overview releases the pull indicator immediately and keeps progress on the cards and refresh button.
+  Pulling on a project page lets go once its project lands. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
   Holding the button plays with the cat instead (`CatPlay`): past 0.45 s it peeks and the lift no longer refreshes;

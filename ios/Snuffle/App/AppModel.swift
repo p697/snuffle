@@ -506,6 +506,13 @@ final class AppModel {
         }
     }
 
+    /// Release the native pull control as soon as the model owns the work. The cards and the
+    /// yellow button already show progress and allow stopping, including after a posture change.
+    func pullOverview() {
+        if let activeRefresh, case .all = activeRefresh.selection { return }
+        _ = requestFullRefresh(first: nil, trigger: .manual)
+    }
+
     func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
         await requestFullRefresh(first: first, trigger: trigger).wait(until: until)
     }

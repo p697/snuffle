@@ -36,6 +36,27 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertEqual(order, [1, 0])
     }
 
+    func testOverviewPullHandsOffOneRoundAndDoesNotQueueDuringFinale() async {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let before = model.refreshCountToday
+        model.pullOverview()
+        XCTAssertTrue(model.canStopRefresh)
+        model.pullOverview()
+        await model.refreshAll(until: DemoWorld.atlasId)
+        XCTAssertTrue(model.isRefreshing)
+        XCTAssertFalse(model.canStopRefresh)
+        model.pullOverview()
+        let deadline = ContinuousClock.now + .seconds(6)
+        while model.isRefreshing && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(model.isRefreshing)
+        XCTAssertEqual(model.refreshCountToday, before + 1)
+    }
+
     func testStopPreservesOnlyLandedProjectsAndRestartReadsAll() async throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode

@@ -250,6 +250,26 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertEqual(mirrored.leadingPaneWidth + mirrored.verticalRailWidth + (mirrored.paneGap + 1) / 2, 951 / 2.0)
     }
 
+    func testOverviewOnlySharesTheTallStatusCornerOnOpenPortraitDisplays() throws {
+        func resolve(_ top: CGFloat, partial: Bool = false, rail: HorizontalEdge? = nil) -> AdaptiveMetrics {
+            AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular,
+                windowSize: CGSize(width: 669, height: 951),
+                safeAreaInsets: EdgeInsets(top: top, leading: 0, bottom: 20, trailing: 0),
+                verticalToolbarEdge: rail, hingePartiallyOpen: partial
+            )
+        }
+
+        let row = try XCTUnwrap(resolve(82).overviewStatusRow)
+        XCTAssertEqual(row.top + 22, 48, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(row.clearance, 124)
+        XCTAssertNil(resolve(24).overviewStatusRow)
+        XCTAssertNil(resolve(82, partial: true).overviewStatusRow)
+        XCTAssertNil(resolve(82, rail: .leading).overviewStatusRow)
+        XCTAssertNil(resolve(82, rail: .trailing).overviewStatusRow)
+        XCTAssertNil(AdaptiveMetrics(topInset: 82).overviewStatusRow)
+    }
+
     func testDuoInnerPortraitUsesBottomBarAndFullWidthSingleColumn() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .regular,
