@@ -27,6 +27,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     /// no scratchpad, where a tool called mid-answer was one.
     public var remember: [AskNote]
     public var forget: [String]
+    /// The local receipt must not imply that an invalid proposal took effect.
+    public private(set) var memoryRejected = false
 
     public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], choices: [AskChoice] = [], links: [AskLink] = [], mood: AskMood = .calm, remember: [AskNote] = [], forget: [String] = []) {
         self.answer = answer
@@ -139,6 +141,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             links.append(AskLink(title: title, url: url))
         }
         let (remember, forget) = AskNote.changes(in: raw)
+        let requested = raw["remember"]?.items?.isEmpty == false || raw["forget"]?.items?.isEmpty == false
         var result = AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
@@ -146,6 +149,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
             remember: remember, forget: forget
         )
+        result.memoryRejected = requested && remember.isEmpty && forget.isEmpty
         if case .number(let n) = raw["summaryParagraphs"], n == 1 || n == 2 {
             result.summaryParagraphs = Int(n)
         }
@@ -369,9 +373,31 @@ public struct AskNote: Codable, Hashable, Sendable {
     public var text: String
     public var project: String?
 
-    public init(text: String, project: String? = nil) {
+    public var definition: AskCounting.Kind?
+    /// The current user message is the only source of an automatic write. Drop the temporary
+    /// excerpt before encoding an answer or saving any notes.
+    var quote: String? = nil
+    enum CodingKeys: String, CodingKey { case text, project, definition }
+
+    public init(text: String, project: String? = nil, definition: AskCounting.Kind? = nil, quote: String? = nil) {
         self.text = text
         self.project = project
+        self.definition = definition
+        self.quote = quote
+    }
+
+    /// No word lists. Require the user's own words and enough text to identify the claim. A short
+    /// assent or coincidental fragment is not evidence for a fact found in a tool or prior turn.
+    func isAnchored(in question: String) -> Bool {
+        guard let quote, quote.count <= 80, !quote.isEmpty else { return false }
+        func normalized(_ text: String) -> String {
+            text.split(whereSeparator: \.isWhitespace).joined(separator: " ").precomposedStringWithCanonicalMapping
+        }
+        let anchor = normalized(quote)
+        let note = normalized(text)
+        let letters = anchor.filter { $0.isLetter || $0.isNumber }
+        guard letters.count >= 5, Set(letters).count >= 3, normalized(question).contains(anchor) else { return false }
+        return note.filter { $0.isLetter || $0.isNumber }.count >= 4 && anchor.contains(note)
     }
 
     /// At most this many from one answer.
@@ -409,7 +435,16 @@ public struct AskNote: Codable, Hashable, Sendable {
             default: return ([], [])
             }
             guard !text.isEmpty else { return ([], []) }
-            let note = AskNote(text: text, project: project)
+            let kind: AskCounting.Kind?
+            switch item["definition"] {
+            case nil, .null: kind = nil
+            case .string(let value):
+                guard let parsed = AskCounting.Kind(rawValue: value) else { return ([], []) }
+                kind = parsed
+            default: return ([], [])
+            }
+            guard item["quote"] == nil || item["quote"] == .null || item["quote"]?.text != nil else { return ([], []) }
+            let note = AskNote(text: text, project: project, definition: kind, quote: item["quote"]?.text)
             // Identical replacements can inherit different projects. Collapse only repeated pairs.
             if ids.indices.contains(index) {
                 if let earlier = forget.firstIndex(of: ids[index]) {

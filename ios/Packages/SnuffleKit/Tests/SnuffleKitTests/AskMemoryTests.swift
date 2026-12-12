@@ -9,7 +9,11 @@ struct AskMemoryTests {
     static let now = Date(timeIntervalSince1970: 1_796_000_000)
 
     static func apply(_ book: inout MemoryBook, remember: [AskNote] = [], forget: [String] = [], scope: UUID? = nil) -> [MemoryBook.Change] {
-        book.apply(AskAnswer(answer: "OK", remember: remember, forget: forget), projects: [ferry, lumen], scope: scope, now: now)
+        let words = remember.map { note in
+            AskNote(text: note.text, project: note.project, quote: "Remember " + note.text)
+        }
+        return book.apply(AskAnswer(answer: "OK", remember: words, forget: forget), projects: [ferry, lumen],
+                          scope: scope, question: words.compactMap(\.quote).joined(separator: " "), now: now) ?? []
     }
 
     @Test func keepsANoteForTheProjectNamedOrInScope() throws {
@@ -128,14 +132,14 @@ struct AskMemoryTests {
         let two = MemoryNote(id: DemoWorld.lumenId, text: "Old two", projectId: Self.lumen.id, fromChat: true)
         let first = MemoryBook.shortId(one), second = MemoryBook.shortId(two)
         let answer = try #require(AskAnswer.read(#"""
-        {"answer":"OK","remember":[{"text":"New","project":null},{"text":"New","project":null}],
+        {"answer":"OK","remember":[{"text":"New rule","project":null},{"text":"New rule","project":null}],
          "forget":["\#(first)","\#(second)"]}
         """#, pages: [:]))
         var book = MemoryBook(notes: [one, two])
         let changes = Self.apply(&book, remember: answer.remember, forget: answer.forget)
         #expect(changes.map(\.previous) == [one, two])
         #expect(book.notes.map(\.projectId) == [Self.ferry.id, Self.lumen.id])
-        #expect(book.notes.map(\.text) == ["New", "New"])
+        #expect(book.notes.map(\.text) == ["New rule", "New rule"])
         let invalid = try #require(AskAnswer.read(#"""
         {"answer":"OK","remember":[{"text":"One","project":null},{"text":"Two","project":null}],
          "forget":["\#(first)","\#(first)"]}
