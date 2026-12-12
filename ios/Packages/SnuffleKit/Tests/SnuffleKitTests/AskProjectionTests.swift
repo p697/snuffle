@@ -37,6 +37,26 @@ struct AskProjectionTests {
         return read.verified(in: AskEvidenceTests.thread(steps))
     }
 
+    @Test func captionsDescribeMeasuresWithoutIntroducingClaimsOrChangingGroups() throws {
+        var selection = Self.selection
+        selection.set("title", "People who sent a message")
+        #expect(try answer([selection]).exploration?.panel.title == "People who sent a message")
+        for bad: JSONValue in ["2 people", "https://site.invalid", "open_app", "Hi\nHello", "[[r3]]", .null] {
+            selection.set("title", bad)
+            let panel = try #require(answer([selection]).exploration?.panel)
+            #expect(panel.title == nil && panel.rows.last?.values == [7, 16])
+        }
+        let body: JSONValue = ["columns": ["key", "count"], "rows": [["record_saved", 16], ["record_discarded", 7]]]
+        var split: JSONValue = ["view": "split", "columns": [1], "labels": ["Saved", "Discarded"]]
+        let rows = try #require(AskProjection.panel(split, tool: "sql", body: body)?.rows)
+        #expect(rows.map(\.label) == ["Saved", "Discarded"] && rows.map(\.values) == [[16], [7]])
+        split.set("labels", ["record_discarded", "record_saved"])
+        #expect(AskProjection.panel(split, tool: "sql", body: body) == nil)
+        let funnel: JSONValue = ["steps": ["Visit", "Activate"], "total": ["people": [30, 21]]]
+        let inverted: JSONValue = ["view": "stages", "columns": [], "labels": ["Activate", "Visit"]]
+        #expect(AskProjection.panel(inverted, tool: "funnel", body: funnel) == nil)
+    }
+
     @Test func groupedDaysRemainSeparateThroughPersistence() throws {
         let answer = try answer([Self.selection, Self.note])
         let display = try #require(answer.exploration)
