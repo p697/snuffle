@@ -1892,7 +1892,10 @@ final class AskStore {
             AskStep(id: "a", title: "Nov 23", source: .posthog, projectId: project, query: "SELECT 5", name: "r2", done: true),
             AskStep(id: "b", title: "Nov 16", source: .posthog, projectId: project, query: "SELECT 4", name: "r3", done: true)
         ]
-        let card = AskCard(label: title, value: 5, format: "percent", previous: 4, previousLabel: "Nov 16", source: "posthog", callId: "a", previousCallId: "b")
+        var card = AskCard(label: title, value: 5, format: "percent", previous: 4, previousLabel: String(localized: "上期"),
+                           source: "posthog", callId: "a", previousCallId: "b")
+        card.field = "averagePercent.day30"
+        card.previousField = "averagePercent.day30"
         let summary = AxisText.period(30, "Day") + " · " + card.text(card.value)
         let answer = AskAnswer(answer: "\(summary)[1]\n[[chart1]]", cards: [card], charts: ["ret"])
         var latest = AskTurn(question: title, status: .done, answer: answer)

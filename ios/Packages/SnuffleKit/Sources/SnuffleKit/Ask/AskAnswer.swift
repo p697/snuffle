@@ -270,11 +270,16 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     /// the answer would otherwise lose a comparison. Older cards have no resolved field.
     public var needsNumberTiles: Bool {
         guard cards.count == 1, let card = cards.first, card.field != nil else { return !cards.isEmpty }
+        guard card.previous != nil else { return false }
+        return card.previousCallId != card.callId || !showsComparison(card)
+    }
+
+    /// Keep an independently read prior value next to a chart if the prose does not mention it.
+    public func showsComparison(_ card: AskCard) -> Bool {
         guard let previous = card.previous else { return false }
-        guard card.previousCallId == card.callId else { return true }
         let before = card.text(previous)
-        guard before != card.text(card.value) else { return true }
-        return !answer.ranges(of: before).contains { range in
+        guard before != card.text(card.value) else { return false }
+        return answer.ranges(of: before).contains { range in
             let left = answer[..<range.lowerBound].last
             let right = answer[range.upperBound...].first
             return left?.isNumber != true && right?.isNumber != true && right != "%"

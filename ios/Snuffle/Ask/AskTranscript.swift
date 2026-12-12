@@ -186,7 +186,7 @@ struct AskTranscript: View {
                 let card = cards[shown.index - 1]
                 let step = turn.step(for: card)
                 let comparison = card.previousCallId == card.callId ? nil : turn.step(card.previousCallId)
-                AskCardSheet(card: card, number: shown.index, step: step, comparison: comparison,
+                AskCardSheet(card: card, step: step, comparison: comparison,
                              links: (turn.answer?.links ?? []).filter(\.isWeb)) {
                     var values: [String: JSONValue] = [
                         "value": .number(card.value),
@@ -1411,13 +1411,14 @@ private struct AskAnswerView: View {
             }
             : nil
         // Preserve an independently focusable button for assistive technologies.
+        let citations = AskCitations(answer, assistive: voiceOver || switchControl)
         let needsTiles = voiceOver || switchControl || answer?.needsNumberTiles == true
         return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
-                        onCite: showCard, feedback: feedback) { inserted in
+                        onCite: showCard, feedback: feedback, inline: citations.inline) { inserted in
             switch inserted {
             case .figures(let shown): self.figures(shown, at: 0)
-            case .cards(let numbers): tiles(numbers)
+            case .cards(let numbers): tiles(numbers, comparisons: citations.comparisons)
             }
         }
         .tint(Palette.ink)
@@ -1461,8 +1462,8 @@ private struct AskAnswerView: View {
     // MARK: Figures
 
     /// Cited numbers' tiles; while the answer streams, their places.
-    private func tiles(_ numbers: [Int]) -> some View {
-        AskCardRow(numbers: numbers, card: { number in
+    private func tiles(_ numbers: [Int], comparisons: Set<Int> = []) -> some View {
+        AskCardRow(numbers: numbers, comparisons: comparisons, card: { number in
             answer.flatMap { $0.cards.indices.contains(number - 1) ? $0.cards[number - 1] : nil }
         }, days: { card in
             turn.step(for: card)?.visual?.days(behind: card)

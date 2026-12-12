@@ -4,6 +4,25 @@ import XCTest
 
 @MainActor
 final class AskExplorationTests: XCTestCase {
+    func testChartLeavesCheckedValuesInTheTextAndOnlyAddsAnOtherwiseMissingComparison() {
+        var current = AskCard(label: "Users", value: 38, source: "posthog", callId: "a")
+        var other = AskCard(label: "Orders", value: 27, previous: 32, source: "posthog", callId: "b", previousCallId: "c")
+        let legacy = AskCard(label: "Legacy", value: 9, source: "posthog")
+        current.field = "total.current"
+        other.field = "total.orders"
+        other.previousField = "total.orders"
+        var answer = AskAnswer(answer: "38[1], 27[2], 9[3]", cards: [current, other, legacy], charts: ["a"])
+        XCTAssertEqual(AskCitations(answer).inline, [1])
+        XCTAssertEqual(AskCitations(answer).comparisons, [2])
+        XCTAssertTrue(AskCitations(answer, assistive: true).inline.isEmpty)
+        XCTAssertTrue(AskCitations(answer, assistive: true).comparisons.isEmpty)
+        answer.answer = "38[1], 27[2] down from 32, 9[3]"
+        XCTAssertEqual(AskCitations(answer).inline, [1, 2])
+        XCTAssertTrue(AskCitations(answer).comparisons.isEmpty)
+        answer.charts = []
+        XCTAssertTrue(AskCitations(answer).inline.isEmpty)
+    }
+
     func testPairedReadKeepsBothOriginalChartsInTheSameOrderAndNeverAttachesJustOne() throws {
         let sample = AskPanelFixture.conversation("days", demo: true, project: UUID())
         let stored = try JSONEncoder().encode(sample)
