@@ -30,6 +30,26 @@ final class AskOfferTests: XCTestCase {
         second.saved(project, .linear)
         let closed = await second.wait()
         XCTAssertEqual(closed.status, .closed)
+        let result = AskToolResult.offered(closed, title: "Connect", project: nil, tools: [])
+        XCTAssertEqual(JSONValue.parse(result.output)?["done"], false)
+        XCTAssertNil(JSONValue.parse(result.output)?["error"])
+        XCTAssertNil(result.addsTools)
+    }
+
+    func testExpiredButtonsCanFinishOnlyAfterAnExplicitReopen() {
+        let project = UUID()
+        let offer = AppOffer(id: "call", kind: .connect, projectId: project, connector: .linear, why: "", status: .expired, waits: true)
+        let session = AskOfferSession(offer, turn: AskTurn(question: "Connect", status: .done))
+        session.saved(project, .linear)
+        XCTAssertEqual(session.offer.status, .expired)
+        let result = AskToolResult.offered(session.offer, title: "Connect", project: nil, tools: [])
+        XCTAssertEqual(JSONValue.parse(result.output)?["done"], false)
+        XCTAssertNil(JSONValue.parse(result.output)?["error"])
+        session.open()
+        session.saved(project, .linear)
+        session.close()
+        XCTAssertEqual(session.offer.status, .done)
+        XCTAssertFalse(session.open())
     }
 
     func testCompletionsAreSpecificToThePresentedAction() {
