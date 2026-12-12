@@ -172,12 +172,14 @@ final class AskClientTests: XCTestCase {
         }
         var stopped = AskTurn(question: "q")
         stopped.status = .stopped
+        kept.attemptedAt = stopped.askedAt
         XCTAssertTrue(fresh(stopped))
         XCTAssertTrue(AskStore.tracksRetryStart(for: stopped))
 
         var interrupted = AskTurn(question: "q")
         interrupted.status = .failed
         interrupted.failure = .interrupted
+        kept.attemptedAt = interrupted.askedAt
         XCTAssertFalse(fresh(interrupted))
         XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", access: access,
                                                   memory: nil, after: interrupted.askedAt))
@@ -196,11 +198,54 @@ final class AskClientTests: XCTestCase {
         var failed = AskTurn(question: "q")
         failed.status = .failed
         failed.failure = .offline
+        kept.attemptedAt = failed.askedAt
         XCTAssertFalse(fresh(failed))
         XCTAssertTrue(AskStore.tracksRetryStart(for: failed))
         XCTAssertTrue(fresh(failed, model: "other"))
         failed.failure = AskFailure(code: "state")
         XCTAssertTrue(fresh(failed))
+    }
+
+    func testAutomaticResumeRequiresTheSameUnfinishedReadOnlyAttempt() throws {
+        let access = AskAccess(projects: [DemoWorld.projects[0]])
+        var turn = AskTurn(question: "q", access: access.stamp, status: .failed, failure: .interrupted)
+        var thread = AskThread(api: .responses, model: "official", question: "q", context: "{}", history: [],
+                               tools: [], locale: nil, timeZone: nil, access: access)
+        thread.attemptedAt = turn.askedAt
+        func resume(_ kept: AskThread?, memory: String? = nil) -> Bool {
+            let fresh = AskStore.startsFreshOnRetry(turn, kept: kept, currentModel: "official", access: access, memory: memory)
+            return AskStore.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: access.stamp)
+        }
+        XCTAssertTrue(resume(thread), "A known first call can resume even before it received its first token.")
+        XCTAssertFalse(resume(nil))
+        XCTAssertFalse(resume(thread, memory: "Changed while away"))
+        thread.attemptedAt = turn.askedAt.addingTimeInterval(-1)
+        XCTAssertFalse(resume(thread))
+        thread.attemptedAt = turn.askedAt
+        turn.access = nil
+        XCTAssertFalse(resume(thread))
+        turn.access = access.stamp
+        turn.tasks = [UUID()]
+        XCTAssertFalse(resume(thread))
+        turn.tasks = nil
+        turn.memory = [MemoryChange(.init(note: MemoryNote(text: "Saved", fromChat: true), kind: .saved))]
+        XCTAssertFalse(resume(thread))
+        turn.memory = nil
+        turn.changes = [AskChange(id: "a", projectId: nil, verb: .update, object: .card, name: "Test", summary: "Test", confirm: false)]
+        XCTAssertFalse(resume(thread))
+        turn.changes = nil
+        turn.steps = [AskStep(id: "call", title: "Read")]
+        XCTAssertFalse(resume(thread), "An unrecorded step might be a partially completed write.")
+        for name in [TaskTools.list, TaskTools.create, TaskTools.update, TaskTools.delete, "app_change", "unknown"] {
+            let step = #"{"callId":"call","name":"\#(name)","arguments":{},"output":"{}"}"#
+            thread.steps = [try JSONDecoder().decode(AskThread.Step.self, from: Data(step.utf8))]
+            XCTAssertEqual(resume(thread), name == TaskTools.list, name)
+            XCTAssertEqual(AskStore.onlyRead(turn, thread: thread), name == TaskTools.list, name)
+        }
+        thread.steps = []
+        turn.steps = []
+        thread.items.append(["type": "message", "role": "assistant"])
+        XCTAssertFalse(resume(thread), "A completed answer might already have saved notes.")
     }
 
     func testHistoryDoesNotReplayOldScopeOrUnverifiedPhotos() {
