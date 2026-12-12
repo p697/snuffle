@@ -68,6 +68,12 @@ struct AskTranscript: View {
         var below = false
         /// The end of the conversation is out of sight below.
         var far = false
+
+        /// Near the end of a report, a few lines and its actions can be all that is left. Give the
+        /// conclusion room before offering a jump. The keyboard and composer reduce the reading area.
+        nonisolated static func wantsJump(remaining: CGFloat, visible: CGFloat, report: Bool) -> Bool {
+            remaining > (report ? max(80, visible / 2) : 80)
+        }
     }
 
     private var last: AskTurn? { conversation.turns.last }
@@ -84,6 +90,7 @@ struct AskTranscript: View {
 
     var body: some View {
         let firstQuestion = conversation.turns.count == 1
+        let report = last?.status == .done && last?.answer?.summaryParagraphs != nil
         ScrollView {
             // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
             VStack(alignment: .leading, spacing: 26) {
@@ -148,7 +155,8 @@ struct AskTranscript: View {
         // edge ends at the content's end, so neither the safe area nor any inset counts here.
         .onScrollGeometryChange(for: Geometry.self) { scroll in
             let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
-            return Geometry(container: scroll.containerSize.height, inset: bottomInset, below: under > 1, far: under > 80)
+            let far = Geometry.wantsJump(remaining: under, visible: scroll.containerSize.height - bottomInset, report: report)
+            return Geometry(container: scroll.containerSize.height, inset: bottomInset, below: under > 1, far: far)
         } action: { old, value in
             if value.container == old.container, value.inset == old.inset { endInView = !value.below }
             geometry = value
