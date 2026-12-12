@@ -97,6 +97,10 @@ public struct MemoryBook: Sendable {
             guard let matches = byId[id], matches.count == 1, !removed.contains(matches[0]) else { return nil }
             removed.append(matches[0])
         }
+        if answer.remember.isEmpty {
+            let latest = removed.count == 1 && removed.first?.id == visible.last?.id
+            guard AskNote.isSubstantive(question, allowShortReference: latest) else { return nil }
+        }
         var writes: [MemoryNote] = []
         for (index, asked) in answer.remember.enumerated() {
             guard asked.isAnchored(in: question) else { return nil }

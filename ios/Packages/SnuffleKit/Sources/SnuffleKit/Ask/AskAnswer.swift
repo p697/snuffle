@@ -141,7 +141,10 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             links.append(AskLink(title: title, url: url))
         }
         let (remember, forget) = AskNote.changes(in: raw)
-        let requested = raw["remember"]?.items?.isEmpty == false || raw["forget"]?.items?.isEmpty == false
+        let requested = ["remember", "forget"].contains { key in
+            guard let field = raw[key], field != .null else { return false }
+            return field.items?.isEmpty != true
+        }
         var result = AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
@@ -395,9 +398,16 @@ public struct AskNote: Codable, Hashable, Sendable {
         }
         let anchor = normalized(quote)
         let note = normalized(text)
-        let letters = anchor.filter { $0.isLetter || $0.isNumber }
-        guard letters.count >= 4, Set(letters).count >= 3, normalized(question).contains(anchor) else { return false }
+        guard Self.isSubstantive(anchor), normalized(question).contains(anchor) else { return false }
         return note.filter { $0.isLetter || $0.isNumber }.count >= 4 && anchor.contains(note)
+    }
+
+    static func isSubstantive(_ text: String, allowShortReference: Bool = false) -> Bool {
+        let letters = text.filter { $0.isLetter || $0.isNumber }
+        guard Set(letters).count >= 3 else { return false }
+        // A three-ideograph instruction can refer to the last note. Limit this exception to
+        // one exact, visible target. It cannot create a note or authorize a batch of deletions.
+        return letters.count >= 4 || (allowShortReference && letters.unicodeScalars.allSatisfy { $0.properties.isIdeographic })
     }
 
     /// At most this many from one answer.

@@ -2662,8 +2662,10 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(keys.waitForExistence(timeout: 5))
         // An external keyboard leaves an accessibility frame below the screen. Check the visible viewport
         // after the editor settles, including when the software keyboard actually covers the bottom.
-        var previous: [CGRect] = []
-        XCTAssertTrue(waitUntil(5) {
+        // The first accessibility read can itself take several seconds after a keyboard switch.
+        // Always take a second measurement before deciding whether the layout has settled.
+        var previous = [field.frame, scope.frame, save.frame]
+        XCTAssertTrue(waitUntil(8) {
             let viewport = app.frame
             let top = min(keys.frame.minY, viewport.maxY)
             let frames = [field.frame, scope.frame, save.frame]

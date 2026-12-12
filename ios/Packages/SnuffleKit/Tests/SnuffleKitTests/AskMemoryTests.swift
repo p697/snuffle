@@ -12,8 +12,9 @@ struct AskMemoryTests {
         let words = remember.map { note in
             AskNote(text: note.text, project: note.project, quote: "Remember " + note.text)
         }
+        let question = words.isEmpty ? "Forget this note" : words.compactMap(\.quote).joined(separator: " ")
         return book.apply(AskAnswer(answer: "OK", remember: words, forget: forget), projects: [ferry, lumen],
-                          scope: scope, question: words.compactMap(\.quote).joined(separator: " "), now: now) ?? []
+                          scope: scope, question: question, now: now) ?? []
     }
 
     @Test func keepsANoteForTheProjectNamedOrInScope() throws {

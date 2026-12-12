@@ -633,7 +633,9 @@ whole object:
   `project` is a readable project id, `"all"` for personal or shared notes, or null to inherit the question's
   scope. `forget` holds exact, unique ids from the visible `<memory>` list. A correction pairs an old id and its
   replacement in order, before any standalone changes. A null project on a correction keeps the old scope.
-  Unknown projects, ambiguous or hidden ids and malformed scopes invalidate the changes together. Once the
+  A short assent alone cannot remove a note. A three-ideograph reference may only target one exact id,
+  the most recent visible note. Unknown projects, ambiguous or hidden ids and malformed scopes invalidate
+  the changes together. Once the
   answer finishes, the phone checks the visible notes again and applies each correction as one undoable change,
   even at capacity. The same text can be kept once per scope. A full book declines additions. One-off overrides
   apply only through direct follow-ups and a scheduled task's own question changes no notes.

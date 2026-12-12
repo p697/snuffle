@@ -177,6 +177,39 @@ struct AskCountingTests {
             let changes = book.apply(answer, projects: [], scope: nil, question: words)
             #expect(changes == nil && book.notes.isEmpty)
         }
+        let old = MemoryNote(text: "Use local time", fromChat: true)
+        let latest = MemoryNote(text: "Always show both dates", fromChat: true)
+        book.notes = [old, latest]
+        let forget = AskAnswer(answer: "OK", forget: [MemoryBook.shortId(old)])
+        let deletion = book.apply(forget, projects: [], scope: nil, question: words)
+        #expect(deletion == nil && book.notes == [old, latest])
+    }
+
+    @Test func aShortRequestCanRemoveOnlyTheLastVisibleNote() throws {
+        let old = MemoryNote(text: "Show both dates", fromChat: true)
+        let last = MemoryNote(text: "Use local time", fromChat: true)
+        var book = MemoryBook(notes: [old, last])
+        let forget = AskAnswer(answer: "OK", forget: [MemoryBook.shortId(last)])
+        for words in ["好", "对", "OK", "yes"] {
+            let result = book.apply(forget, projects: [], scope: nil, question: words)
+            #expect(result == nil && book.notes == [old, last])
+        }
+        let both = AskAnswer(answer: "OK", forget: [MemoryBook.shortId(last), MemoryBook.shortId(old)])
+        let rejected = book.apply(both, projects: [], scope: nil, question: "忘掉它")
+        #expect(rejected == nil && book.notes == [old, last])
+        let saved = book.apply(forget, projects: [], scope: nil, question: "忘掉它")
+        let change = try #require(saved?.first)
+        #expect(change.note == last && book.notes == [old])
+        let undone = book.undo(change)
+        #expect(undone && book.notes == [old, last])
+    }
+
+    @Test func anInvalidNoteShapeCannotLookLikeASuccess() throws {
+        let raw = #"{"answer":"OK","remember":{"text":"Wrong shape","quote":"Wrong shape"}}"#
+        let rejected = try #require(AskAnswer.read(raw, pages: [:]))
+        #expect(rejected.memoryRejected)
+        let empty = try #require(AskAnswer.read(#"{"answer":"OK","remember":[],"forget":[]}"#, pages: [:]))
+        #expect(!empty.memoryRejected)
     }
 
     @Test(arguments: [AskAPI.messages, .responses, .chat])
