@@ -355,7 +355,10 @@ private struct AskChangePanel: View {
     }
 
     private func signed(_ value: Double) -> String {
-        (value > 0 ? "+" : "") + panel.text(value)
+        if value == 0 { return panel.text(value) }
+        if panel.money, let currency = panel.currency { return Format.delta(money: value, currency: currency) }
+        if let count = Int(exactly: value) { return Format.delta(users: count) }
+        return (value > 0 ? "+" : "") + panel.text(value)
     }
 
     @ViewBuilder private func delta(_ row: AskExploration.Row) -> some View {
