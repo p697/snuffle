@@ -55,7 +55,7 @@ enum AskRun {
             projectId: project.id, query: outcome.query,
             failure: outcome.failure, visual: outcome.visual, items: outcome.items
         )
-        if AskInvestigation.metrics.contains(call.name), outcome.json["error"] == nil {
+        if AskInvestigation.metrics.contains(call.name) || AskInvestigation.store.contains(call.name), outcome.json["error"] == nil {
             result.canCheckChanges = project.links.contains { $0.connector == .github || $0.connector == .linear }
         }
         return result

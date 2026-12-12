@@ -596,7 +596,7 @@ struct IssuesTool: SourceTool {
     }
 
     let name = "issues"
-    let summary = "Issues and pull requests in the project's GitHub repositories and Linear teams, or issues assigned to the connected account. For questions about my issues, use mine. Without search, open ones, the most urgent first. For what is known about a bug, complaint or feature, and whether it is being worked on."
+    let summary = "Start here for urgent work, incidents or a reported bug and its affected versions. GitHub issues and pull requests, Linear issues. Project scope without search lists open work by priority. Search by symptom for a known problem. Use mine for my issues."
     let parameters = [
         AskWork.searchParameter,
         ToolParameter("source", ToolParameter.string("Only the named service; omit to read both.", values: ["github", "linear"])),
