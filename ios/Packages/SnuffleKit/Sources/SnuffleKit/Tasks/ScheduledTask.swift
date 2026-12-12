@@ -52,6 +52,16 @@ public struct ScheduledTask: Codable, Hashable, Sendable, Identifiable {
         self.runs = runs
     }
 
+    /// The project's conversation, or the all-project conversation.
+    public var conversationProject: UUID? { projects.count == 1 ? projects.first : nil }
+
+    /// The brief and its saved access record must use the same projects.
+    public func selectedProjects(from available: [Project]) -> [Project] {
+        guard !projects.isEmpty else { return available }
+        let ids = Set(projects)
+        return available.filter { ids.contains($0.id) }
+    }
+
     /// The sections a brief shows.
     public var shownSections: [Section] { sections.isEmpty ? Section.allCases : Section.allCases.filter(sections.contains) }
 

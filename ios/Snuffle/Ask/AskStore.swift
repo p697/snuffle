@@ -1721,7 +1721,7 @@ final class AskStore {
     @discardableResult
     func deliver(_ brief: Brief.Result, question: String, seconds: Double, for task: ScheduledTask, projects: [Project]) -> (conversation: UUID, turn: UUID) {
         var turn = AskTurn(question: question)
-        let readable = task.projects.count == 1 ? projects.filter { $0.id == task.projects[0] } : projects
+        let readable = task.selectedProjects(from: projects)
         turn.access = AskAccess(projects: readable).stamp
         turn.counting = AskCounting(projects: readable).stamp
         turn.status = .done
@@ -1741,7 +1741,10 @@ final class AskStore {
 
     /// Asks a task's question in its conversation, without bringing 问问 to the front. Nil when it cannot be asked.
     func ask(for task: ScheduledTask) -> (conversation: UUID, turn: UUID)? {
-        guard canSend, let text = task.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        // The picker and task tools save one project or all. Never interpret an
+        // unrepresentable subset from storage as permission to ask about everything.
+        guard canSend, task.projects.count <= 1,
+              let text = task.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         var turn = AskTurn(question: String(text.prefix(Self.maxQuestion)))
         turn.fromTask = true
         let id = append(turn, toTaskConversationOf: task)
@@ -1749,13 +1752,19 @@ final class AskStore {
         return (id, turn.id)
     }
 
+    /// An edited task keeps its id. A run can share history only with runs for
+    /// the same scope in the same mode. The old conversation stays readable.
+    private func taskConversationIndex(_ task: ScheduledTask) -> Int? {
+        all.firstIndex { $0.taskId == task.id && $0.demo == model.settings.demoMode && $0.projectId == task.conversationProject }
+    }
+
     /// Adds a turn to the task's conversation, starting one if it has none, and marks it unread unless it is open.
     private func append(_ turn: AskTurn, toTaskConversationOf task: ScheduledTask) -> UUID {
         let index: Int
-        if let found = all.firstIndex(where: { $0.taskId == task.id && $0.demo == model.settings.demoMode }) {
+        if let found = taskConversationIndex(task) {
             index = found
         } else {
-            all.append(AskConversation(projectId: task.projects.count == 1 ? task.projects[0] : nil, demo: model.settings.demoMode, taskId: task.id))
+            all.append(AskConversation(projectId: task.conversationProject, demo: model.settings.demoMode, taskId: task.id))
             index = all.count - 1
         }
         turnOffsets[turn.id] = all[index].turns.count
@@ -1780,7 +1789,7 @@ final class AskStore {
     }
 
     /// The conversation a task's results go to, if it has one yet.
-    func conversation(ofTask taskId: UUID) -> AskConversation? { conversations.first { $0.taskId == taskId } }
+    func conversation(ofTask task: ScheduledTask) -> AskConversation? { taskConversationIndex(task).map { all[$0] } }
 
     // MARK: Account
 

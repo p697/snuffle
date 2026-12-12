@@ -575,16 +575,24 @@ final class AskClientTests: XCTestCase {
         model.update { $0.demoMode = true }
         let store = AskStore(model: model, directory: folder)
         let project = try XCTUnwrap(model.projects.first)
-        let task = ScheduledTask(kind: .brief, schedule: .morning, projects: [project.id])
+        var task = ScheduledTask(kind: .brief, schedule: .morning)
+        let all = await Brief.make(task, projects: model.projects) { call in
+            AskToolResult(callId: call.id, output: "{}", title: "Local")
+        }
+        let original = store.deliver(all, question: "All", seconds: 0, for: task, projects: model.projects)
+        task.projects = [project.id]
         let brief = await Brief.make(task, projects: model.projects) { call in
             AskToolResult(callId: call.id, output: "{}", title: "Local")
         }
         let delivered = store.deliver(brief, question: "Brief", seconds: 0, for: task, projects: model.projects)
+        XCTAssertNotEqual(delivered.conversation, original.conversation)
+        XCTAssertEqual(store.conversation(ofTask: task)?.projectId, project.id)
         let deadline = ContinuousClock.now + .seconds(3)
-        while history.load()?.first?.turns.last?.id != delivered.turn && ContinuousClock.now < deadline {
+        while history.load()?.count != 2 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        let saved = try XCTUnwrap(history.load()?.first?.turns.last)
+        let saved = try XCTUnwrap(history.load()?.first(where: { $0.id == delivered.conversation })?.turns.last)
+        XCTAssertEqual(saved.id, delivered.turn)
         XCTAssertEqual(saved.counting, AskCounting(projects: [project]).stamp)
         XCTAssertNotEqual(saved.counting, AskCounting(projects: model.projects).stamp)
         XCTAssertEqual(saved.access, AskAccess(projects: [project]).stamp)

@@ -228,10 +228,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   notifications (`TaskNotifications`: 8 per task, 60 in all, redone when tasks change and when the app comes back).
   Nothing wakes the app yet: a brief or a question runs when its notification is opened or the app is next opened
   (`TaskStore.catchUp`, only the latest missed time; within half an hour of it counts as on time) and lands in the
-  task's own conversation in 问问, which keeps its last 30 runs. The brief (`Brief`) is written on the phone from 问问's
+  task's conversation for its current project selection in 问问. Each conversation keeps its last 30 runs.
+  Changing the project leaves the earlier conversation on the phone. Returning to that scope reuses it if it
+  is still available. The brief (`Brief`) is written on the phone from 问问's
   own tools, without a model: yesterday against the same weekday a week before, led by one finding (a drop of 20% or
   more, a 30-day high, new 1–2 star reviews, a rise of 30% or more, Google Play past its bad-behavior thresholds).
-  问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
+  问问 can list and manage tasks within the question's scope (`TaskTools`). A scheduled question can only list
+  them. An all-project question can also manage all-project tasks and move a task between accessible projects. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
   Demo questions, including follow-ups, retries and scheduled questions, get a fixed localized reply on the phone.

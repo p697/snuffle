@@ -34,7 +34,7 @@ public enum Brief {
     static let crashLine = 1.09, anrLine = 0.47
 
     public static func make(_ task: ScheduledTask, projects all: [Project], now: Date = .now, run: @escaping Run) async -> Result {
-        let projects = task.projects.isEmpty ? all : all.filter { task.projects.contains($0.id) }
+        let projects = task.selectedProjects(from: all)
         let sections = task.shownSections
         var calls: [(project: Project, section: ScheduledTask.Section, call: AskToolCall)] = []
         for project in projects {
