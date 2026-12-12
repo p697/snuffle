@@ -31,7 +31,7 @@ public struct RevenueCatClient: Sendable {
         return page.items.map { RevenueCatProject(id: $0.id, name: $0.name) }
     }
 
-    /// Gross revenue and transactions on one UTC calendar date, in USD.
+    /// The default Revenue chart measure and transactions on one UTC calendar date, in USD.
     public struct DaySales: Equatable, Sendable {
         public var revenue: Double = 0
         /// Nil when the chart has no transactions measure.

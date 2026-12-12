@@ -365,7 +365,7 @@ struct AskDemo: Sendable {
 
     /// Replay the same simulated orders the revenue tab uses. Fixed product proportions and
     /// dividing revenue by a typical price both lose the signal of a promotion.
-    private func salesDay(_ day: AskDay, project: Project, zone: TimeZone) -> RevenueDetail.Day {
+    func salesDay(_ day: AskDay, project: Project, zone: TimeZone) -> RevenueDetail.Day {
         guard let book = world.books.first(where: { $0.projectId == project.id }) else { return .init() }
         let offset = 1 - day.days(through: AskDay(now, in: zone))
         if offset == 0 { return DemoWorld.day(book.orders) }

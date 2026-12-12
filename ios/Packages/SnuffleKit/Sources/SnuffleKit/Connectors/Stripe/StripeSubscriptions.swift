@@ -93,7 +93,12 @@ struct StripeSubscriptionsTool: SourceTool {
     }
 
     private func output(_ status: StripeClient.Status, count: Int) -> AskOutcome {
-        AskOutcome(json: .obj(["status": .string(status.rawValue), "count": .int(count), "countCap": .int(StripeSubscriptions.limit)]), source: .stripe)
+        AskOutcome(json: .obj([
+            "status": .string(status.rawValue), "count": .int(count), "countCap": .int(StripeSubscriptions.limit),
+            "definition": status == .pastDue
+                ? "Overdue payment snapshot. Recovery is possible. Retry settings, final status and churn are unknown from this count."
+                : nil
+        ]), source: .stripe)
     }
 
     private func output(_ counts: StripeSubscriptions) -> AskOutcome {

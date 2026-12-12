@@ -62,6 +62,9 @@ extension LiveProviderTests {
         let today = try #require(output["rows"]?.items?.last?.items)
         #expect(output["columns"]?.items?.compactMap(\.string) == ["day", "revenue", "grossPayments", "orders", "refunds", "refundedAmount", "proceeds"])
         #expect(today[1].double == -250 && today[2].double == 0 && today[4].int == 1 && today[5].double == 250)
+        #expect(output["days"] == 28 && output["partialDay"] == "2026-11-20")
+        #expect(output["sums"] == ["grossPayments": 850, "orders": 1, "refunds": 1, "refundedAmount": 250,
+                                    "revenue": 600, "proceeds": 568])
         let breakdown = await live.ask(AskToolsTests.call("revenue_breakdown", #"{"days":1}"#), projects: [project], cache: RefreshCache())
         let amounts = try #require(JSONValue.parse(breakdown.output))
         #expect(amounts["currency"]?.string == "JPY" && amounts["refunds"]?["amount"]?.int == 250)
@@ -77,6 +80,23 @@ extension LiveProviderTests {
         })
         project.unlink(.stripe)
         #expect(project.metrics.revenue == .none && !Metric.revenue.isAvailable(in: project))
+    }
+
+    @Test func stripeSumsKeepUnknownFeesAndHonorTheReadWindow() async throws {
+        let live = provider(store: MemoryCredentialStore([posthogAccount: .token(APIToken(value: "fixture"))]))
+        let now = Int(live.now().timeIntervalSince1970)
+        let payment = #"{"id":"private","created":\#(now - 6 * 86400),"currency":"usd","status":"succeeded","captured":true,"amount":825}"#
+        StubProtocol.reset(["api.stripe.com/v1/charges": (200, #"{"data":[\#(payment)],"has_more":false}"#),
+                            "api.stripe.com/v1/refunds": (200, #"{"data":[],"has_more":false}"#)])
+        var shop = Project(name: "Shop", tint: .ink)
+        shop.setLink(.stripe, SourceLink(connector: .stripe, connectionId: posthogAccount, resourceId: "test", name: "Demo", details: ["currency": .string("USD")]))
+        let call = AskToolsTests.call("stripe_revenue", #"{"from":"2026-11-14","to":"2026-11-20"}"#)
+        let result = await live.ask(call, projects: [shop], cache: RefreshCache())
+        let output = try #require(JSONValue.parse(result.output))
+        #expect(output["days"] == 7 && output["rows"]?.items?.count == 7)
+        #expect(output["sums"] == ["grossPayments": 8.25, "orders": 1, "refunds": 0, "refundedAmount": 0,
+                                    "revenue": 8.25, "proceeds": .null])
+        #expect(StubProtocol.seen.count == 2 && !result.output.contains("private"))
     }
 
     @Test func stripeRejectsTruncatedPagesAndUnrestrictedKeys() async throws {

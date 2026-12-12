@@ -6,6 +6,11 @@ enum AskSales {
     static let maxDays = RevenueDetail.span / 2
     static let maxParts = 8
 
+    // The daily and breakdown tools read the same revenue sources.
+    static let revenueCatBasis = "RevenueCat USD by UTC date. Revenue can include one-time sales, reflects refunds and precedes store deductions. Do not subtract refunds again or treat revenue as a payout."
+    static let stripeBasis = "Stripe only, by UTC date. Revenue is captured payments less successful refunds on their refund dates. Bank deposits require payout reconciliation."
+    static let eventBasis = "Client prices and currencies support estimates only. Verify charges and refunds with billing records and deposits with payout statements."
+
     /// Subtract the amounts that the two visible periods actually show. Rounding a
     /// raw difference instead can disagree by a minor unit or make a zero net nonzero.
     static func difference(_ current: Double, _ previous: Double, currency: String?) -> Double {
@@ -40,6 +45,28 @@ enum AskSales {
         }
     }
 
+    /// RevenueCat's transaction types must reconcile on each date. Opposing errors on different
+    /// days cannot cancel out, and unclassified amounts cannot silently become subscriptions.
+    private static func subscriptionRevenue(_ days: ArraySlice<RevenueDetail.Day>) -> AskJSON {
+        var subscriptions = 0.0
+        for day in days {
+            var total = 0.0
+            var orders = 0
+            for (key, part) in day.split[.kind] ?? [:] {
+                switch Order.Kind(rawValue: key) {
+                case .new, .renewal, .change, .comeback: subscriptions += part.revenue
+                case .purchase: break
+                case .other, nil: return .null
+                }
+                total += part.revenue
+                orders += part.orders
+            }
+            guard difference(total, day.revenue, currency: "USD") == 0,
+                  !day.ordersKnown || orders == day.orders else { return .null }
+        }
+        return .amount(subscriptions)
+    }
+
     static var unknownSettlementCurrency: AskOutcome {
         AskOutcome(json: .obj(["error": "not_available", "source": "stripe",
                                "detail": "Stripe settlement currency unknown. Cannot combine payments and refunds."]), source: .stripe)
@@ -59,9 +86,9 @@ enum AskSales {
         func money(_ value: Double) -> AskJSON { .number(value, digits: currency.map(Format.moneyDigits) ?? 2) }
         let dated = zone.identifier == "UTC" || zone.identifier == "GMT" ? "UTC date" : "day in \(zone.identifier)"
         let source = switch project.metrics.revenue {
-        case .posthogEvent(let event, let property): "PostHog event \(event), value \(property), in \(unit) by \(dated)"
-        case .stripe: "Stripe captured payments less successful refunds in \(unit) by \(dated)"
-        default: "RevenueCat, gross revenue in USD by \(dated)"
+        case .posthogEvent(let event, let property): "PostHog event \(event), value \(property), in \(unit) by \(dated). \(eventBasis)"
+        case .stripe: stripeBasis
+        default: "\(revenueCatBasis) byKind.purchase is one-time. Other or unknown kinds are unclassified. Country and kind are separate splits."
         }
         func perOrder(_ day: RevenueDetail.Day) -> AskJSON {
             day.ordersKnown && day.orders > 0 ? money(day.revenue / Double(day.orders)) : .null
@@ -71,7 +98,7 @@ enum AskSales {
         var fields: [AskJSON.Field] = [
             .init(key: "project", value: .string(AskRun.id(of: project))),
             .init(key: "currency", value: currency.map(AskJSON.string) ?? .null),
-            .init(key: "definition", value: .string("\(source). Revenue per order is an average, not a price.\(caution)")),
+            .init(key: "definition", value: .string("\(source) Revenue per order is an average, not a price.\(caution)")),
             .init(key: "range", value: window.period(window.range)),
             .init(key: "before", value: window.period(window.before)),
             .init(key: "total", value: .obj([
@@ -84,6 +111,14 @@ enum AskSales {
             ]))
         ]
         if partial { fields.append(.init(key: "partialDay", value: .string(window.today.description))) }
+        let purchase = Order.Kind.purchase.rawValue
+        if revenueCat, current.split[.kind]?[purchase] != nil || before.split[.kind]?[purchase] != nil {
+            // byKind already carries one-time revenue. Add only the subscription subtotal.
+            fields.append(.init(key: "subscriptions", value: .obj([
+                "revenue": subscriptionRevenue(days[window.range]),
+                "revenueBefore": subscriptionRevenue(days[window.before])
+            ])))
+        }
         if project.metrics.revenue == .stripe {
             fields.append(.init(key: "refunds", value: .obj([
                 "count": .int(current.refunded.orders), "amount": money(current.refunded.revenue),

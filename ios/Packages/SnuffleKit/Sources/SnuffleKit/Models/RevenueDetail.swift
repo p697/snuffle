@@ -28,7 +28,7 @@ public struct RevenueDetail: Hashable, Sendable {
     public struct Day: Hashable, Sendable {
         public var revenue: Double
         public var orders: Int
-        /// Left after the store's fees and taxes; RevenueCat only.
+        /// RevenueCat's estimated proceeds or the net of Stripe balance transactions, when available.
         public var proceeds: Double?
         /// Each split's parts, keyed by an id: a country code, a plan length, an `Order.Kind`, a store, or "unknown".
         public var split: [Split: [String: Slice]]

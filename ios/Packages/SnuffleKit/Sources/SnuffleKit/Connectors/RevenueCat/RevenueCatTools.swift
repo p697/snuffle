@@ -21,7 +21,7 @@ struct RevenueTool: SourceTool {
     let shapes: [ToolResultShape] = [.numbers, .trend]
     let doc = ToolDoc(
         arguments: "`project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`)",
-        result: "RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `\"unavailable\"`. Draws `chart`'s line a day."
+        result: "RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `\"unavailable\"`. Sums and the daily trend require reported values on every date. `incompleteSums` names measures with missing days."
     )
 
     func offered(to project: Project) -> Bool { project.revenueCat != nil }
@@ -71,7 +71,7 @@ struct RevenueBreakdownTool: SourceTool {
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`)",
-        result: "Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, signed total deltas for complete periods, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial."
+        result: "Two equal, non-overlapping periods within 30 days (Stripe and RevenueCat UTC, PostHog project time). Revenue, orders, signed deltas for complete periods, revenue per order when known and independent splits (top 8 and other). Stripe includes successful refunds. With one-time sales, RevenueCat includes subscription revenue only where daily sale kinds reconcile. Today is partial."
     )
 
     func offered(to project: Project) -> Bool { project.metrics.revenue != .none }
@@ -174,7 +174,7 @@ struct SubscriptionHealthTool: SourceTool {
             cancelling.flatMap { count in total > 0 && (0...total).contains(count) ? AskJSON.percent(Double(count) / Double(total)) : nil }
         }
         return AskOutcome(json: .obj([
-            "definition": "Counts of subscriptions now. Cancelling and renewing are still active, with auto-renew off or on. Either setting may change. No switch dates, future transactions or revenue loss can be inferred. Movement alone records actual starts and churn.",
+            "definition": "Current snapshot. Cancelling and renewing subscriptions remain active with auto-renew off and on respectively. This read has no switch dates. Movement counts starts and churn across the project, without linking them to current settings.",
             "cancellingPercent": share,
             "active": active.map(AskJSON.int) ?? .null, "renewing": renewing.map(AskJSON.int) ?? .null,
             "cancelling": cancelling.map(AskJSON.int) ?? .null, "billingIssue": billing.map(AskJSON.int) ?? .null, "movement": movement
