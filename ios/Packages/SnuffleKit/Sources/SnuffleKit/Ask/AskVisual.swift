@@ -46,15 +46,16 @@ public struct AskVisual: Codable, Hashable, Sendable {
         }
     }
 
-    /// Decimal amounts and durations retain their tool's precision in the chart, card and attachment.
+    /// Amounts, percentages and durations retain their tool's precision in the chart, card and attachment.
     public enum Unit: String, Codable, Sendable {
-        case amount, minutes
+        case amount, minutes, percent
 
-        var digits: Int { self == .minutes ? 1 : 2 }
+        var digits: Int { self == .amount ? 2 : 1 }
 
         func text(_ value: Double) -> String {
             switch self {
             case .amount: Format.decimal(value)
+            case .percent: Format.percent(value / 100)
             case .minutes: String(localized: "\(Format.decimal(value, digits: 1)) 分钟", bundle: .module)
             }
         }
@@ -171,8 +172,9 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// Bars worth drawing: at least two values, not all zero.
     static func bars(_ points: [Point], money: Bool, currency: String? = nil, unit: Unit? = nil, split: String? = nil) -> AskVisual? {
-        let shown = rounded(points, money: money, currency: currency, unit: unit).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
-        guard shown.count >= 2 else { return nil }
+        let shown = rounded(points, money: money, currency: currency, unit: unit)
+            .filter { unit == .percent || $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
+        guard shown.count >= 2, shown.contains(where: { $0.value > 0 || ($0.previous ?? 0) > 0 }) else { return nil }
         return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, unit: unit, split: split)
     }
 

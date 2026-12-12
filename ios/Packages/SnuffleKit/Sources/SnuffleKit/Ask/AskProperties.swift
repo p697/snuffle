@@ -309,6 +309,21 @@ actor EventCatalogs {
 
 /// What `property_stats` read: each group's (bucket's, value's) sends, people and the property's spread, and the total.
 struct PropertyStats: Sendable, Equatable {
+    enum Order: String, CaseIterable, Sendable {
+        case sends, rate = "true_percent"
+
+        func precedes(_ a: Row, _ b: Row) -> Bool {
+            if self == .rate {
+                if a.value == AskQueries.missing || b.value == AskQueries.missing {
+                    return a.value != AskQueries.missing
+                }
+                let first = a.rate ?? -1, second = b.rate ?? -1
+                if first != second { return first > second }
+            }
+            return (a.sends, b.value) > (b.sends, a.value)
+        }
+    }
+
     struct Row: Sendable, Equatable {
         var value: String
         var sends: Int
@@ -320,6 +335,7 @@ struct PropertyStats: Sendable, Equatable {
         var max: Double = 0
         /// Sends whose value is true.
         var yes: Int = 0
+        var rate: Double? { sends > 0 ? Double(yes) / Double(sends) : nil }
     }
 
     var total = Row(value: "", sends: 0, people: 0)
@@ -327,6 +343,7 @@ struct PropertyStats: Sendable, Equatable {
     /// The width of a number's buckets, which start at multiples of it.
     var width: Double?
     var more = false
+    var order: Order = .sends
 
     /// The round width `AskQueries.propertyStats` buckets a number by: about ten buckets of 1, 2 or 5 times a power of
     /// ten; whole numbers up to 20 apart get one bucket each.
@@ -340,8 +357,8 @@ struct PropertyStats: Sendable, Equatable {
 
     /// The rows of `AskQueries.propertyStats`: group (empty or null for the total), sends, people, mean, median, p90,
     /// min, max, true and bucket width. Buckets come in order; groups and values most sends first.
-    static func read(_ rows: [[JSONValue]], buckets: Bool) -> PropertyStats {
-        var read = PropertyStats()
+    static func read(_ rows: [[JSONValue]], buckets: Bool, order: Order = .sends) -> PropertyStats {
+        var read = PropertyStats(order: order)
         var groups: [Row] = []
         for row in rows where row.count >= 10 {
             let value = row[0].string ?? ""
@@ -359,7 +376,7 @@ struct PropertyStats: Sendable, Equatable {
         if buckets {
             read.rows = groups.sorted { (Double($0.value) ?? 0) < (Double($1.value) ?? 0) }
         } else {
-            groups.sort { ($0.sends, $1.value) > ($1.sends, $0.value) }
+            groups.sort(by: order.precedes)
             read.rows = Array(groups.prefix(AskQueries.windowTop))
             read.more = groups.count > AskQueries.windowTop
         }
@@ -414,7 +431,7 @@ extension AskQueries {
     /// its mean, median, p90, min and max in total and, split by `by`, per value (the `windowTop` with most sends),
     /// or else per bucket of a round width (whole numbers up to 20 apart one bucket each). True/false: how many are
     /// true. Text: its values with most sends.
-    static func propertyStats(event: String, property: EventProperty, filters: [AskFilter], by: String?, span: AskSpan) -> String {
+    static func propertyStats(event: String, property: EventProperty, filters: [AskFilter], by: String?, span: AskSpan, order: PropertyStats.Order = .sends) -> String {
         let field = PostHogQueries.property(property.name)
         let value = switch property.kind {
         case .number: "toFloat(\(field))"
@@ -426,7 +443,8 @@ extension AskQueries {
             + "WHERE \(between("timestamp", span.start, span.end)) AND \(sends(of: event, filters))"
         let kept = property.kind == .boolean ? "v IN ('true', 'false')" : "isNotNull(v)"
         let spread = "avg(v), quantile(0.5)(v), quantile(0.9)(v), min(v), max(v)"
-        let groups = "ORDER BY sends DESC, g LIMIT \(windowTop + 2)"
+        let rank = order == .rate ? "g = '' DESC, g = \(PostHogQueries.literal(missing)) ASC, countIf(v = 'true') / nullIf(count(), 0) DESC, " : ""
+        let groups = "ORDER BY \(rank)sends DESC, g LIMIT \(windowTop + 2)"
         switch (property.kind, by) {
         case (.number, nil):
             let sized = "SELECT u, v, min(v) OVER () AS lo, max(v) OVER () AS hi, max(v - floor(v)) OVER () = 0 AS whole FROM (\(rows)) WHERE \(kept)"
@@ -490,6 +508,7 @@ extension AskOutput {
         var definition = "sends of '\(event)' in the range that carry '\(property.name)' (\(kind.rawValue)), each send counted once; people are distinct person_id"
         if let filters = filterText(filters) { definition += "; \(filters)" }
         if let by { definition += "; split by '\(by)', \(AskQueries.missing) for sends without it" }
+        if read.order == .rate { definition += "; ranked by true / sends with a boolean value. Check sample sizes before comparing" }
         definition += "; days in \(zone(project).identifier)"
         var fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
@@ -503,7 +522,7 @@ extension AskOutput {
             [.number(row.mean, digits: 2), .number(row.median, digits: 2), .number(row.p90, digits: 2)]
         }
         func truth(_ row: PropertyStats.Row) -> [AskJSON] {
-            [.int(row.yes), row.sends > 0 ? .percent(Double(row.yes) / Double(row.sends)) : .null]
+            [.int(row.yes), row.rate.map(AskJSON.percent) ?? .null]
         }
         let total = read.total
         switch kind {
@@ -531,7 +550,11 @@ extension AskOutput {
             fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { row in
                 .array([.string(row.value), .int(row.sends), .int(row.people)] + (kind == .number ? spread(row) : truth(row)))
             })))
-            points = kind == .number ? read.rows.filter { $0.value != AskQueries.missing }.map { AskVisual.Point(label: $0.value, value: $0.mean) } : []
+            points = read.rows.compactMap { row in
+                guard row.value != AskQueries.missing else { return nil }
+                if kind == .number { return AskVisual.Point(label: row.value, value: row.mean) }
+                return row.rate.map { AskVisual.Point(label: row.value, value: $0 * 100) }
+            }
             detail = kind == .number
                 ? String(localized: "平均 \(Format.decimal(total.mean))", bundle: .module)
                 : total.sends > 0 ? String(localized: "\(Format.percent(Double(total.yes) / Double(total.sends))) 为真", bundle: .module) : nil
@@ -556,7 +579,7 @@ extension AskOutput {
         // Buckets keep their order, so they are drawn as they are rather than largest first.
         let visual = by == nil && kind == .number
             ? (points.count >= 2 ? AskVisual(kind: .bars, points: points) : nil)
-            : AskVisual.bars(points, money: false)
+            : AskVisual.bars(points, money: false, unit: kind == .boolean ? .percent : kind == .number ? .amount : nil)
         return AskOutcome(json: .object(fields), detail: detail?.isEmpty == true ? nil : detail, source: .posthog, query: query, visual: visual)
     }
 

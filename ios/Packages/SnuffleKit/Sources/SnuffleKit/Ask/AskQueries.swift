@@ -4,7 +4,7 @@ import Foundation
 /// run on the person's own PostHog bill, so each reads only its time range, caps what it returns, and makes one query
 /// per tool call; first-seen people look back no further than the card's own first-seen numbers.
 public enum AskQueries {
-    /// Values of a breakdown past those shown, added together.
+    /// Unmatched events in a grouped query, or the tail of an additive breakdown.
     public static let other = "(other)"
     /// A breakdown value the event does not carry.
     public static let missing = "(none)"
@@ -20,11 +20,15 @@ public enum AskQueries {
         var function: String
         var argument: String?
 
-        var plain: String { "\(function)(\(argument ?? ""))" }
+        var plain: String {
+            if function == "sum", let argument { return PostHogQueries.checkedSum(argument) }
+            return "\(function)(\(argument ?? ""))"
+        }
 
         /// The same aggregate over the rows where `condition` holds.
         func when(_ condition: String) -> String {
-            argument.map { "\(function)If(\($0), \(condition))" } ?? "\(function)If(\(condition))"
+            if function == "sum", let argument { return PostHogQueries.checkedSum(argument, during: condition) }
+            return argument.map { "\(function)If(\($0), \(condition))" } ?? "\(function)If(\(condition))"
         }
     }
 
@@ -37,6 +41,9 @@ public enum AskQueries {
         var firstSeen: PeopleScope?
         /// The event property breakdown `property` splits by.
         var property: String?
+        var groups: [AskGroup] = []
+        var order: AskWindowOrder = .current
+        var isAdditive = false
     }
 
     /// The counting a question kept to `platform` reads: the project's, with that surface counted when it is watched
@@ -81,6 +88,14 @@ public enum AskQueries {
 
     /// The count `measure` makes for a project counted under `settings`; nil for revenue that no PostHog event carries.
     static func scan(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
+        var scan = aggregate(measure, settings: settings)
+        scan?.groups = measure.groups
+        scan?.order = measure.order
+        scan?.isAdditive = measure.isAdditive
+        return scan
+    }
+
+    private static func aggregate(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
         let scope = PeopleScope(settings)
         switch measure.metric {
         case .activeUsers:
@@ -154,7 +169,7 @@ public enum AskQueries {
     private static func source(_ scan: Scan, settings: MetricSettings, breakdown: AskBreakdown, platform: String?, start: Date, end: Date)
         -> (table: String, time: String, filter: String?, dimension: String?) {
         let scope = PeopleScope(settings)
-        let dimension = dimension(breakdown, scope: scope, property: scan.property)
+        let dimension = dimension(breakdown, scope: scope, property: scan.property).map { AskGroup.expression($0, groups: scan.groups) }
         let expression = platform.map { platformExpression(settings, asked: $0) }
         if let people = scan.firstSeen {
             let table = firstUse(people, from: start, until: end, dimension: dimension, platform: expression)
@@ -187,7 +202,7 @@ public enum AskQueries {
     }
 
     /// `metric_daily`: one row per day of `span` (and, with a breakdown, per value: the `dailyTop` values over the
-    /// whole span, the rest as `(other)`, each day's total as an empty value). The total is read in the same scan
+    /// whole span, the rest combined only for additive measures). The total is read in the same scan
     /// (ROLLUP), so a day's people are counted once however many values they had.
     static func daily(_ scan: Scan, settings: MetricSettings, span: AskSpan, breakdown: AskBreakdown, platform: String?, clock: ProjectClock) -> String {
         let read = source(scan, settings: settings, breakdown: breakdown, platform: platform, start: span.start, end: span.end)
@@ -198,12 +213,22 @@ public enum AskQueries {
             return "SELECT \(day) AS day, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY day ORDER BY day LIMIT \(AskSpan.maxDays + 1)"
         }
         let grouped = "SELECT \(day) AS day, \(dimension) AS b, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY ROLLUP(day, b)"
+        // At most five explicit groups plus missing, unmatched and the independent total. No post-count folding.
+        if !scan.groups.isEmpty {
+            return "SELECT day, b, value FROM (\(grouped)) WHERE day != '' ORDER BY day, b LIMIT \(AskSpan.maxDays * (scan.groups.count + 3))"
+        }
         // Values ranked by their sum over the span; rolled-up rows (empty value) last.
         let ranked = "SELECT day, b, value, dense_rank() OVER (ORDER BY b = '', total DESC, b) AS position FROM "
             + "(SELECT day, b, value, sum(value) OVER (PARTITION BY b) AS total FROM (\(grouped)) WHERE day != '')"
+        let limit = (AskSpan.maxDays + 1) * (dailyTop + 2)
+        if !scan.isAdditive {
+            // A ninth distinct value signals truncation. Adding up that tail would double-count people.
+            return "SELECT day, b, value FROM (\(ranked)) WHERE b = '' OR position <= \(dailyTop + 1) ORDER BY day, b LIMIT \(limit)"
+        }
         let folded = "if(b = '' OR position <= \(dailyTop), b, \(PostHogQueries.literal(other)))"
-        return "SELECT day, \(folded) AS v, sum(value) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
-            + "LIMIT \((AskSpan.maxDays + 1) * (dailyTop + 2))"
+        let total = scan.value.function == "sum" ? PostHogQueries.checkedSum("value") : "sum(value)"
+        return "SELECT day, \(folded) AS v, \(total) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
+            + "LIMIT \(limit)"
     }
 
     /// `metric_window`: the count over `pair.current` and over `pair.previous` in one scan; with a breakdown, the
@@ -228,7 +253,7 @@ public enum AskQueries {
             return "SELECT \(columns.joined(separator: ", ")) FROM \(read.table) WHERE \(range)"
         }
         return "SELECT \(dimension) AS b, \(columns.joined(separator: ", ")) FROM \(read.table) WHERE \(range) "
-            + "GROUP BY ROLLUP(b) ORDER BY b = '' DESC, current DESC, previous DESC, b LIMIT \(windowTop + 2)"
+            + "GROUP BY ROLLUP(b) ORDER BY b = '' DESC, \(scan.order.sql) LIMIT \(windowTop + 2)"
     }
 
     /// The days after someone's first day that `retention` by day reads: each of the first two weeks, then day 30.
@@ -310,7 +335,7 @@ public enum AskQueries {
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
         let entry = "\(sends(of: steps[0].event, steps[0].filters)) AND timestamp < \(PostHogQueries.at(span.end))"
         let conditions = [entry] + steps.dropFirst().map { sends(of: $0.event, $0.filters) }
-        let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), max(clock.now, span.end))
+        let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), clock.now)
         let reached = (1...steps.count).map { "countIf(level >= \($0)) AS step\($0)" }
         let names = Array(Set(steps.map(\.event))).sorted().map(PostHogQueries.literal).joined(separator: ", ")
         return "SELECT toString(week) AS week, \(reached.joined(separator: ", ")) FROM "
