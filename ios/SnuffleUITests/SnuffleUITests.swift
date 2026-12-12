@@ -4248,6 +4248,21 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "attached-opened")
     }
 
+    func testAskLegacyAttachmentNeedsReselection() {
+        let app = launch(["-askConsented", "-askAttachedFixture", "-askFailedAttachment", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "A regular invalid request still offers retry.")
+        retry.tap()
+        let reason = app.staticTexts["原来的数据已无法访问，请重新选择。"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
+        attach(app, name: "attachment-needs-selection")
+        let old = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
+        old.tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5), "The original chart is still readable on this phone.")
+    }
+
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.
     func testEveryTabScrollsClearOfTheTabBar() {
         let app = launch()

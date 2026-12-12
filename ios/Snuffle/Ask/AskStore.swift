@@ -511,7 +511,13 @@ final class AskStore {
             all.append(conversation)
         }
         if arguments.contains("-askAttachedFixture") {
-            let conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            var conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            if arguments.contains("-askFailedAttachment") {
+                // An old chart without source proof, refused by the server before the app was updated.
+                conversation.turns[0].status = .failed
+                conversation.turns[0].answer = nil
+                conversation.turns[0].failure = AskFailure(code: "invalid")
+            }
             all.append(conversation)
             openId = conversation.id
         }
