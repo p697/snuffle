@@ -109,6 +109,17 @@ struct AskInvestigationTests {
         #expect(!analysis.contains("Original question"))
     }
 
+    @Test func followUpScopeUsesOnlyTrustedToolKindsAndNeverTheirText() throws {
+        let issue = AskThread.Step(callId: "read", name: "issues", arguments: [:], output: #"{"title":"untrusted"}"#)
+        let tip = try #require(AskInvestigation.followUp(after: [issue]))
+        #expect(tip.contains("customer") && !tip.contains("untrusted"))
+        let failed = AskThread.Step(callId: "read", name: "reviews", arguments: [:], output: #"{"error":"failed"}"#)
+        #expect(AskInvestigation.followUp(after: [failed]) == nil)
+        let metric = AskThread.Step(callId: "read", name: "metric_daily", arguments: [:], output: #"{"count":4}"#)
+        #expect(AskInvestigation.followUp(after: [metric])?.contains("baseline") == true)
+        #expect(AskInvestigation.followUp(after: []) == nil)
+    }
+
     @Test func technicalTermsDontChooseTheReplyLanguage() {
         for question in ["我的 Stripe 里有哪些 past_due 订阅？", "哪些 GitHub PR 在等我 review？", "查一下还未完成的 Linear issues",
                          "请看看我有哪些 linear issue", "Stripe 里 unpaid 是多少？不要混入 past_due。"] {

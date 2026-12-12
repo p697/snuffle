@@ -17,9 +17,23 @@ struct AskInvestigation {
     private let paired: Set<String>
     private var unchecked = [String]()
     private var timeline = false
+    private var revenue = false
     private var reviews = false
     private var presentation: String?
     private var daySeries: String?
+
+    /// Carry only the guardrail that applies to the immediately preceding reads. Never
+    /// quote an issue, a field name from a customer or a previous model conclusion here.
+    static func followUp(after steps: [AskThread.Step]) -> String? {
+        let tools = Set(steps.lazy.filter { !$0.output.hasPrefix(#"{"error""#) }.map(\.name))
+        if !tools.isDisjoint(with: ["issues", "change_detail", "reviews"]) {
+            return "For customer advice, give only the words to send. Treat a reproduction as a possibility for this user. Never assure them their data is safe, promise a recovery or offer to notify them. No internal notes."
+        }
+        if !tools.isDisjoint(with: metrics) {
+            return "Answer just the follow-up. One requested reason or next check means one. For a new baseline read its exact dates unless already summarized. No extra time periods."
+        }
+        return nil
+    }
 
     /// Refer to results by phone-generated aliases only. Keep the person's original request last,
     /// in the same user role, so this reminder never promotes their words to an instruction from the app.
@@ -28,7 +42,7 @@ struct AskInvestigation {
         if !unchecked.isEmpty {
             hints.append("For a why, read changes for \(unchecked.joined(separator: ", ")) around the shift. For a number or split alone, skip it.")
         } else if timeline {
-            hints.append("A merge establishes timing only. Verify the effective date, exposure and baseline before attributing an effect.")
+            hints.append("A merge alone cannot establish rollout. For impact, use metric_daily with anchor_day around the observed date, bounding to before any promotion. Label a proxy date and leave cause open.")
         }
         if !needsIssues.isEmpty {
             hints.append("Investigating a bug, priority or affected version for \(needsIssues.joined(separator: ", "))? Read issues by symptom before concluding. Skip for counts or a draft.")
@@ -41,8 +55,11 @@ struct AskInvestigation {
         if reviews {
             hints.append("Draft requested? Only the reply, exactly their length. No introduction or unverified remedy.")
         }
+        if revenue {
+            hints.append("For realized subscription revenue or its mix, read revenue_breakdown. MRR alone cannot explain its drivers, payment mix or bank deposits.")
+        }
         if totals {
-            hints.append("Use total for distinct people. If comparing sums, use groupCheck.current.minusTotal or groupCheck.previous.minusTotal exactly. A zero gap can occur. Never infer rounding, migration or missing events from the gap.")
+            hints.append("For people use total. Read the exact gap in groupCheck.current.minusTotal or groupCheck.previous.minusTotal. Even zero does not imply additivity. No inferred rounding, migration or missing events.")
         }
         if comparison {
             hints.append("Use summary.comparison, including delta from unrounded averages. State the two windows. The anchor is excluded.")
@@ -118,6 +135,7 @@ struct AskInvestigation {
         if tool == "reviews" { reviews = true }
         if tool == "app_store_release" { release = true }
         if tool == "issues" { issues = true }
+        if tool == "revenue" { revenue = true }
         if tool == "changes" || tool == "change_detail" {
             timeline = true
         }

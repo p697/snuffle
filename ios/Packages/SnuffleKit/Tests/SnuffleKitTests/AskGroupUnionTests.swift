@@ -35,6 +35,25 @@ struct AskGroupUnionTests {
         #expect(ios.contains("iPadOS") && !ios.contains("client_os"))
     }
 
+    @Test func aPrefixAndItsOwnLiteralMeanOneFamilyInEitherOrder() throws {
+        func input(_ values: [String]) -> String {
+            let call: JSONValue = [
+                "metric": "active_users", "breakdown": "app_version",
+                "groups": [["label": "a", "values": .array(values.map(JSONValue.string))],
+                           ["label": "b", "values": ["2.*"]]]
+            ]
+            return call.json
+        }
+        for values in [["1.*", "1.2", "1.2.*"], ["1.2", "1.2.*", "1.*"]] {
+            let groups = try AskToolsTests.read(MetricDailyTool(), input(values)).measure.groups
+            #expect(groups.first?.values == ["1.*"])
+            #expect(AskGroup.name("1.2", groups: groups) == "a")
+            #expect(AskGroup.name("12.3", groups: groups) == AskQueries.other)
+        }
+        #expect(AskToolsTests.refusal("metric_daily", input(["2.0", "2.*"])) != nil)
+        #expect(AskToolsTests.refusal("metric_daily", input(Array(repeating: "1.*", count: 12))) != nil)
+    }
+
     @Test func onlyOverlappingEventPredicatesConflict() throws {
         func input(_ sdk: JSONValue) -> String {
             let call: JSONValue = [
