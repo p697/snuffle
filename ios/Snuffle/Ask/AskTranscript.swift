@@ -186,7 +186,7 @@ struct AskTranscript: View {
                 let card = cards[shown.index - 1]
                 let step = turn.step(for: card)
                 let comparison = card.previousCallId == card.callId ? nil : turn.step(card.previousCallId)
-                AskCardSheet(card: card, number: shown.index, step: step, comparison: comparison,
+                AskCardSheet(card: card, step: step, comparison: comparison,
                              links: (turn.answer?.links ?? []).filter(\.isWeb)) {
                     var values: [String: JSONValue] = [
                         "value": .number(card.value),
@@ -1357,6 +1357,8 @@ private struct AskAnswerView: View {
     @State private var shown: String?
     @State private var arrivals = AskArrivals()
     @State private var replying: ShownReview?
+    /// This answer's displayed figures, attachments and share image use the same choice
+    /// even when a chart is recreated after scrolling. Never invalidate other turns.
     @State private var selections: [String: AskChartSelection] = [:]
     @State private var copied = false
 
@@ -1412,13 +1414,13 @@ private struct AskAnswerView: View {
             }
             : nil
         // Preserve an independently focusable button for assistive technologies.
-        let needsTiles = voiceOver || switchControl || answer?.needsNumberTiles == true
-        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
+        let citations = AskCitations(answer, assistive: voiceOver || switchControl)
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: citations.needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
-                        onCite: showCard, feedback: feedback) { inserted in
+                        onCite: showCard, feedback: feedback, inline: citations.inline) { inserted in
             switch inserted {
             case .figures(let shown): self.figures(shown, at: 0)
-            case .cards(let numbers): tiles(numbers)
+            case .cards(let numbers): tiles(numbers, comparisons: citations.comparisons)
             }
         }
         .tint(Palette.ink)
@@ -1445,7 +1447,10 @@ private struct AskAnswerView: View {
         let cardsAt = unplaced.isEmpty ? 1 : 2
         let linksAt = cardsAt + (loose.isEmpty ? 0 : 1)
         if !unplaced.isEmpty { figures(unplaced, at: 1) }
-        if !loose.isEmpty { tiles(loose).arrives(cardsAt, live: arrivedHere) }
+        if !loose.isEmpty {
+            tiles(loose, compact: !answer.charts.isEmpty && !voiceOver && !switchControl)
+                .arrives(cardsAt, live: arrivedHere)
+        }
         if !answer.links.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(answer.links, id: \.url) { link in
@@ -1462,8 +1467,8 @@ private struct AskAnswerView: View {
     // MARK: Figures
 
     /// Cited numbers' tiles; while the answer streams, their places.
-    private func tiles(_ numbers: [Int]) -> some View {
-        AskCardRow(numbers: numbers, card: { number in
+    private func tiles(_ numbers: [Int], comparisons: Set<Int> = [], compact: Bool = false) -> some View {
+        AskCardRow(numbers: numbers, comparisons: comparisons, compact: compact, card: { number in
             answer.flatMap { $0.cards.indices.contains(number - 1) ? $0.cards[number - 1] : nil }
         }, days: { card in
             turn.step(for: card)?.visual?.days(behind: card)
@@ -1517,11 +1522,15 @@ private struct AskAnswerView: View {
     private func chart(_ id: String) -> some View {
         if let step = turn.step(id), let visual = step.visual {
             let attachment = turn.chartAttachment(id)
-            if visual.kind == .insight {
+            if let exploration = turn.exploration(for: id) {
+                AskExplorationView(exploration: exploration, step: step, companion: turn.step(exploration.companionCallId),
+                                   detailSource: turn.step(exploration.detail?.callId), attachments: turn.chartAttachments(exploration),
+                                   snapshot: selections[id], onSelection: { selections[id] = $0 })
+            } else if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
-                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment,
-                             onSelection: { selections[id] = $0 })
+                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment, evidence: step,
+                             snapshot: selections[id], onSelection: { selections[id] = $0 })
             }
         }
     }

@@ -25,7 +25,7 @@ extension AskThread {
 
     /// Duplicate provider ids cannot establish which step to show. Nor can a stale origin without the
     /// corresponding tool result and turn in the retained history.
-    fileprivate var reads: [String: Origin] {
+    var reads: [String: Origin] {
         let turns = Set(history.compactMap(\.turnId))
         var result = (origins ?? [:]).filter { id, origin in
             earlier?[id] != nil && origin.turnId.map(turns.contains) == true
@@ -69,7 +69,11 @@ extension AskThread {
     /// Only steps explicitly cited by a verified answer, never every result of the conversation.
     public func citedEarlier(by answer: AskAnswer) -> [String: Origin] {
         guard origins != nil else { return [:] }
-        let ids = Set(answer.charts + answer.cards.flatMap { [$0.callId, $0.previousCallId].compactMap { $0 } })
+        var ids = Set(answer.charts + answer.cards.flatMap { [$0.callId, $0.previousCallId].compactMap { $0 } })
+        if let display = answer.exploration, ids.contains(display.callId) {
+            if let id = display.companionCallId { ids.insert(id) }
+            if let id = display.detail?.callId { ids.insert(id) }
+        }
         return reads.filter { ids.contains($0.key) && $0.value.turnId != nil }
     }
 
@@ -254,14 +258,23 @@ struct AskEvidence {
 
         switch tool {
         case "metric_daily":
+            let all = AskCard.Period(body)
+            let whole = AskCard.Period(body["summary"]?["wholeDays"]) ?? all
+            let recent: AskCard.Period? = whole.flatMap { period in
+                guard let last = AskDay(period.to) else { return nil }
+                let first = last.adding(days: -6, in: .gmt).description
+                guard first >= period.from else { return nil }
+                return AskCard.Period(["from": .string(first), "to": .string(period.to)])
+            }
             for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay"] {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
-                append(body["summary"]?[name], "summary.\(name)", name, unit)
+                let period = name == "sum" ? all : name == "last7WholeDaysAverage" ? recent : whole
+                append(body["summary"]?[name], "summary.\(name)", name, unit, period: period)
             }
             for (index, row) in (body["summary"]?["groups"]?.items ?? []).enumerated() {
                 guard let label = row["label"]?.string else { continue }
                 append(row["averageWholeDay"], "summary.groups.\(index).averageWholeDay", "averageWholeDay",
-                       measured == "money" ? measured : "number", group: label)
+                       measured == "money" ? measured : "number", group: label, period: whole)
             }
             // High and low are already present as dated rows, with the same values.
         case "metric_window":
@@ -368,7 +381,7 @@ extension AskCard {
 
     /// A citation may round in the sentence ("3,762" for 3761.7) but must not make a different number
     /// tappable. This checks presentation only. It cannot create a fact or choose a source.
-    func agrees(with text: String) -> Bool {
+    func agrees(with text: String, exact: Bool = false) -> Bool {
         if text.contains(where: { "%٪％".contains($0) }) && format != "percent" { return false }
         for (symbol, codes) in Self.currencySymbols where text.contains(symbol) {
             guard format == "money", currency.map(codes.contains) != false else { return false }
@@ -401,8 +414,72 @@ extension AskCard {
             let fraction = parts.count == 2 ? String(parts[1]) : ""
             guard let number = Double(groups.joined() + "." + fraction) else { continue }
             let factor = pow(10, Double(fraction.count))
-            if (expected * factor).rounded() / factor == number { return true }
+            if (exact ? expected : (expected * factor).rounded() / factor) == number { return true }
         }
         return false
+    }
+}
+
+extension AskText {
+    private static var amount: Regex<Substring> {
+        /[+\-−]?(?:[$¥€£₩₹][ \u{00A0}]?)?\d+(?:[.,٫٬\u{00A0}\u{202F}\u{2009}]\d+)*(?:[ \u{00A0}]?[%٪％$¥€£₩₹])?/
+    }
+
+    /// An internal [1], chart number, date, or part of a larger number cannot stand in
+    /// for a previous value. Scan once for all comparisons. On ambiguity, keep the tile.
+    static func comparisonAmounts(in text: String) -> Set<String> {
+        guard text.utf8.count <= 8_192, !text.contains("://") else { return [] }
+        let tokens = text.matches(of: amount)
+        guard tokens.count <= 32 else { return [] }
+        return Set(tokens.compactMap { token in
+            let before = text[..<token.range.lowerBound].last
+            let after = text[token.range.upperBound...].first
+            guard token.output.utf8.count <= 64,
+                  before != "/", before != "[", before != "#",
+                  after != "/", after != "]", after != "-", after != ":",
+                  !(before?.isASCII == true && before?.isLetter == true),
+                  !(after?.isASCII == true && after?.isLetter == true),
+                  citedNumber(in: text[..<token.range.upperBound]).startIndex == token.range.lowerBound else { return nil }
+            return String(token.output)
+        })
+    }
+
+    /// A model sometimes omits all [n] markers. Restore only explicit, unique amounts or
+    /// percentages on the same verified read. Never infer the role of a bare number, date or ID.
+    /// This runs once at completion, bounded to 6 cards and 32 unit-bearing tokens.
+    static func locating(_ cards: [AskCard], in original: String) -> String {
+        guard (1...6).contains(cards.count), let read = cards.first?.callId, !read.isEmpty,
+              cards.allSatisfy({ $0.field != nil && $0.callId == read }),
+              original.utf8.count <= 8_192, !original.contains("://") else { return original }
+        let text: String
+        if original.contains(marker) {
+            guard cited(original).isEmpty else { return original }
+            text = original.replacing(marker, with: "")
+        } else {
+            text = original
+        }
+        let tokens = text.matches(of: amount)
+        guard tokens.count <= 32 else { return text }
+        var matches: [Int: [String.Index]] = [:]
+        for token in tokens {
+            let value = String(token.output)
+            let percent = value.contains { "%٪％".contains($0) }
+            let money = value.contains { "$¥€£₩₹".contains($0) }
+            guard percent != money, value.utf8.count <= 64,
+                  citedNumber(in: text[..<token.range.upperBound]).startIndex == token.range.lowerBound else { continue }
+            let choices = cards.indices.filter { index in
+                let card = cards[index]
+                return card.format == (percent ? "percent" : "money") && (percent || card.currency != nil)
+                    && card.agrees(with: value, exact: true)
+            }
+            if choices.count == 1 { matches[choices[0], default: []].append(token.range.upperBound) }
+        }
+        var rest = text[...]
+        var result = ""
+        for (index, positions) in matches.filter({ $0.value.count == 1 }).sorted(by: { $0.value[0] < $1.value[0] }) {
+            result += rest[..<positions[0]] + "[\(index + 1)]"
+            rest = rest[positions[0]...]
+        }
+        return result + rest
     }
 }

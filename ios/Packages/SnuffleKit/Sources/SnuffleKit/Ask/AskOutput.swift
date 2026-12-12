@@ -251,6 +251,11 @@ enum AskOutput {
                 scale.value(value, average: true)
             }
             let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+            if (whole.count > 7 || span.partialDay != nil), let first = whole.first, let last = whole.last {
+                summary.append(.init(key: "wholeDays", value: .obj([
+                    "from": .string(first.day.description), "to": .string(last.day.description), "days": .int(whole.count)
+                ])))
+            }
             if !measure.groups.isEmpty {
                 let groups = measure.groups.map { group -> AskJSON in
                     let sum = whole.reduce(0.0) { $0 + (read.values[group.label]?[$1.day] ?? 0) }

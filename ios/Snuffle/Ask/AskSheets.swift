@@ -5,7 +5,6 @@ import SwiftUI
 /// A cited number's 口径: where it came from and what was run to get it.
 struct AskCardSheet: View {
     var card: AskCard
-    var number: Int
     var step: AskStep?
     var comparison: AskStep?
     var links: [AskLink]
@@ -18,16 +17,16 @@ struct AskCardSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text(verbatim: "[\(number)]").font(.system(size: 13, weight: .heavy)).foregroundStyle(Palette.mute)
+                    Text(verbatim: card.label).font(.headline).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(card.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
                     Text(card.text(card.value)).font(Typeface.number(56)).foregroundStyle(Palette.ink)
                         .lineLimit(1).minimumScaleFactor(0.5)
-                    if let previous = card.previous {
-                        Text(verbatim: [card.comparisonLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
+                    if comparison == nil, let previous = card.previous {
+                        Text(verbatim: [card.priorTitle, card.text(previous)].joined(separator: " · "))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Palette.ink2)
                     }
@@ -68,34 +67,55 @@ struct AskCardSheet: View {
     }
 
     /// A second read can have its own built-in comparison. Show only the value the answer actually used.
-    @ViewBuilder private func evidence(_ step: AskStep?, value: Double?, period: AskCard.Period?) -> some View {
+    private func evidence(_ step: AskStep?, value: Double?, period: AskCard.Period?) -> some View {
+        let title = step.map { read in
+            if value != nil { return period?.label ?? read.title }
+            let base = [read.title, read.detail].compactMap { $0 }.joined(separator: " · ")
+            guard let dates = period?.label, !dates.isEmpty, !base.contains(dates) else { return base }
+            return [base, dates].joined(separator: " · ")
+        } ?? period?.label
+        return AskSourceDisclosure(
+            source: [card.sourceTitle, value.map(card.text)].compactMap { $0 }.joined(separator: " · "),
+            platform: card.platform, title: title, readAt: step?.readAt, query: step?.query,
+            symbol: card.source == "web" ? "globe" : "arrow.clockwise"
+        )
+    }
+}
+
+/// The exact read behind a number or chart, with its source timestamp and optional query.
+struct AskSourceDisclosure: View {
+    let source: String
+    let platform: ConnectorID?
+    var title: String?
+    var readAt: Date?
+    var query: String?
+    var symbol = "arrow.clockwise"
+
+    var body: some View {
         let row = HStack(spacing: 12) {
-            if let platform = card.platform {
+            if let platform {
                 PlatformLogo(platform: platform, size: 32)
             } else {
-                RowIcon(symbol: card.source == "web" ? "globe" : "arrow.clockwise")
+                RowIcon(symbol: symbol)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: [source, value.map(card.text)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                if let step {
-                    let title = value == nil ? step.title : period?.label ?? step.title
-                    Text(verbatim: [title, value == nil ? step.detail : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 13)).foregroundStyle(Palette.ink2)
-                    if let date = step.readAt {
-                        Text(verbatim: [String(localized: "上次读到"), Format.date(date, now: .now), Format.clock(date)].joined(separator: " "))
-                            .font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                    }
+                Text(verbatim: source).font(.subheadline.bold()).foregroundStyle(Palette.ink)
+                if let title {
+                    Text(verbatim: title).font(.footnote).foregroundStyle(Palette.ink2)
+                }
+                if let date = readAt {
+                    Text(verbatim: [String(localized: "上次读到"), Format.date(date, now: .now), Format.clock(date)].joined(separator: " "))
+                        .font(.caption).foregroundStyle(Palette.ink2)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
-        if let query = step?.query {
+        if let query {
             DisclosureGroup {
                 Text(verbatim: query)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
                     .padding(.bottom, 12)
@@ -104,14 +124,6 @@ struct AskCardSheet: View {
             .tint(Palette.ink)
         } else {
             row
-        }
-    }
-
-    private var source: String {
-        if let platform = card.platform { return platform.displayName }
-        switch card.source {
-        case "web": return String(localized: "网上的公开资料")
-        default: return String(localized: "上次刷新的数字")
         }
     }
 }

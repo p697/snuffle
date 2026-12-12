@@ -116,6 +116,9 @@ enum AskSales {
             return AskVisual.bars(shown.prefix(maxParts).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) },
                                   money: true, currency: currency, split: way.rawValue)
         }
+        if let (way, _) = charted, visual != nil {
+            fields.append(.init(key: "chartGroup", value: .string(key(way, revenueCat: revenueCat))))
+        }
         let amount = currency.map { Format.money(current.revenue, currency: $0) } ?? Format.decimal(current.revenue)
         let detail = current.ordersKnown ? String(localized: "\(amount) · \(current.orders) 笔", bundle: .module) : amount
         return AskOutcome(json: .object(fields), detail: detail, source: project.revenueConnector, visual: visual)

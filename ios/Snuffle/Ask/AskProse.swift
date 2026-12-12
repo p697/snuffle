@@ -18,6 +18,7 @@ struct AskProse<Insert: View>: View {
     /// Each cited number's tile follows the paragraph, or the list, that first cites it; while the answer streams, its
     /// place is held so the text below does not move when it comes.
     var tiles = false
+    var inline: Set<Int> = []
     /// When each stretch of the text arrived, while it streams (`AskArrivals`).
     var arrivals: [AskArrivals.Stretch] = []
     var streaming = false
@@ -42,10 +43,11 @@ struct AskProse<Insert: View>: View {
 
     init(text: String, cards: Int = 0, tiles: Bool = false, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
          selectable: Bool = false, figures: [AskFigure?] = [], onCite: ((Int) -> Void)? = nil,
-         feedback: AskSelectionFeedback? = nil, @ViewBuilder insert: @escaping (AskInsert) -> Insert) {
+         feedback: AskSelectionFeedback? = nil, inline: Set<Int> = [], @ViewBuilder insert: @escaping (AskInsert) -> Insert) {
         self.text = text
         self.cards = cards
         self.tiles = tiles
+        self.inline = inline
         self.arrivals = arrivals
         self.streaming = streaming
         self.paused = paused
@@ -138,7 +140,7 @@ struct AskProse<Insert: View>: View {
             }
             guard !streaming || block.closed else { continue }
             if tiles {
-                for card in block.cards where (streaming || card <= cards) && cited.insert(card).inserted { waiting.append(card) }
+                for card in block.cards where (streaming || card <= cards) && !inline.contains(card) && cited.insert(card).inserted { waiting.append(card) }
                 if !(block.item && blocks.indices.contains(index + 1) && blocks[index + 1].item) { tile() }
             }
             let shown = block.figures.compactMap { figures.indices.contains($0) ? figures[$0] : nil }
