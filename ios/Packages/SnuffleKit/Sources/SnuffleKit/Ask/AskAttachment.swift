@@ -82,7 +82,10 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
 
     /// A chart under an earlier answer: the step that read it, its title and what it ran.
     public static func answerChart(step: String, title: String, visual: AskVisual, query: String?, project: UUID, at: Date, originTurn: UUID? = nil) -> AskAttachment {
-        AskAttachment(id: "step-\(step)", kind: .answerChart, projectId: project, title: title, chart: visual, query: query, readAt: at, originTurn: originTurn)
+        // Two providers or two independent turns can choose the same call id. A reused chart
+        // keeps its original identity across follow-ups. Neither local id is sent with the query.
+        let key = originTurn.map { "\($0.uuidString)-\(step)" } ?? step
+        return AskAttachment(id: "step-\(key)", kind: .answerChart, projectId: project, title: title, chart: visual, query: query, readAt: at, originTurn: originTurn)
     }
 
     /// A number on `project`'s card from its last refresh; nil when the refresh has none.

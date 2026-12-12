@@ -335,12 +335,18 @@ extension AskCard {
     /// A citation may round in the sentence ("3,762" for 3761.7) but must not make a different number
     /// tappable. This checks presentation only. It cannot create a fact or choose a source.
     func agrees(with text: String) -> Bool {
-        if text.contains("%") && format != "percent" { return false }
+        if text.contains(where: { "%٪％".contains($0) }) && format != "percent" { return false }
         for (symbol, codes) in Self.currencySymbols where text.contains(symbol) {
             guard format == "money", currency.map(codes.contains) != false else { return false }
         }
         let negative = text.contains("-") || text.contains("−")
-        let raw = text.filter { $0.isNumber || $0 == "." || $0 == "," }
+        let raw = text.reduce(into: "") { result, mark in
+            switch mark {
+            case ".", "٫": result.append(".")
+            case ",", "٬": result.append(",")
+            default: if mark.unicodeScalars.first?.properties.generalCategory == .decimalNumber, let digit = mark.wholeNumberValue { result.append(String(digit)) }
+            }
+        }
         guard !raw.isEmpty, raw.count <= 32 else { return false }
         let scale: Double
         switch text.last {

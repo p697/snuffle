@@ -172,20 +172,30 @@ private struct AskRetentionDays: View {
                 if still, snapshot?.expanded == true {
                     cohorts
                 } else if !still, retention.rows.count > 1 {
-                    DisclosureGroup(isExpanded: $expanded) {
-                        if expanded { cohorts }
+                    // Keep the accessible grid a sibling of its toggle. A DisclosureGroup folds
+                    // its content into one button in the transcript's selectable text container.
+                    Button {
+                        expanded.toggle()
+                        onSelection?(.init(day: selection, expanded: expanded))
+                        if expanded && !trackedExpansion {
+                            trackedExpansion = true
+                            Analytics.askEvidence(.expandCohorts)
+                        }
                     } label: {
-                        Text("按周查看").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
-                            .frame(minHeight: 38)
+                        HStack {
+                            Text("按周查看")
+                            Spacer()
+                            Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .tint(Palette.ink2)
+                    .buttonStyle(.plain)
+                    .accessibilityHint(expanded ? Text("收起") : Text("展开"))
                     .accessibilityIdentifier("askRetentionWeeks")
-                    .onChange(of: expanded) { _, open in
-                        onSelection?(.init(day: selected.day, expanded: open))
-                        guard open, !trackedExpansion else { return }
-                        trackedExpansion = true
-                        Analytics.askEvidence(.expandCohorts)
-                    }
+                    if expanded { cohorts }
                 }
             }
         }
@@ -194,7 +204,8 @@ private struct AskRetentionDays: View {
     private var cohorts: some View {
         let periods = retention.mean.indices.dropFirst().filter { retention.mean[$0] != nil }
         return RetentionView(retention: retention, gridPeriods: periods)
-            .padding(.top, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("askRetentionCohorts")
     }
 
     private func count(_ label: String, _ value: Int) -> some View {

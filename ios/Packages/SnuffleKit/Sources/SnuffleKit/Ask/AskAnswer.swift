@@ -533,7 +533,7 @@ public enum AskText {
         return runs
     }
 
-    /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces;
+    /// The number written just before a marker: digits with their localized separators, sign, currency and unit;
     /// or such a number and a word of at most two letters after it ("21 人[1]", "9,572 美元[1]"), which is where a
     /// sentence in Chinese tends to put the marker.
     static func citedNumber(in text: Substring) -> Substring {
@@ -548,22 +548,45 @@ public enum AskText {
         }
         guard unit < text.endIndex, text.distance(from: unit, to: text.endIndex) <= 2 else { return none }
         var end = unit
-        if end > text.startIndex, text[text.index(before: end)] == " " { end = text.index(before: end) }
+        if end > text.startIndex, text[text.index(before: end)].isWhitespace { end = text.index(before: end) }
         let before = trailingNumber(text[..<end])
         return before.isEmpty ? none : text[before.startIndex...]
     }
 
-    private static let allowedNumberCharacters = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
+    private static let numberMarks = Set(".,٫٬+−-万千亿kKmMbB×x\u{200e}\u{200f}\u{061c}\u{2066}\u{2069}") // l10n-ignore
+    private static func decimalDigit(_ character: Character) -> Bool {
+        character.unicodeScalars.first?.properties.generalCategory == .decimalNumber
+    }
+
+    private static let units = Set("%٪％$¥€£₩₹")
+    private static let separators = Set("\u{a0}\u{202f}\u{2009}")
 
     private static func trailingNumber(_ text: Substring) -> Substring {
         var start = text.endIndex
+        var sawDigit = false
         while start > text.startIndex {
             let previous = text.index(before: start)
-            guard allowedNumberCharacters.contains(text[previous]) else { break }
+            let character = text[previous]
+            let digit = decimalDigit(character)
+            if digit || numberMarks.contains(character) || units.contains(character) {
+                sawDigit = sawDigit || digit
+                start = previous
+                continue
+            }
+            // Locale formatters put spaces beside currency and percent symbols, and narrow
+            // nonbreaking spaces between groups of digits. Don't join adjacent prose numbers.
+            guard previous > text.startIndex, start < text.endIndex,
+                  character == " " || separators.contains(character) else { break }
+            let leftIndex = text.index(before: previous)
+            let left = text[leftIndex], right = text[start]
+            let suffix = !sawDigit && decimalDigit(left) && units.contains(right)
+            let prefix = units.contains(left) && decimalDigit(right) &&
+                (leftIndex == text.startIndex || !decimalDigit(text[text.index(before: leftIndex)]))
+            guard suffix || prefix || separators.contains(character) && decimalDigit(left) && decimalDigit(right) else { break }
             start = previous
         }
         let candidate = text[start...]
-        return candidate.contains(where: \.isNumber) ? candidate : text[text.endIndex...]
+        return sawDigit ? candidate : text[text.endIndex...]
     }
 
     /// The cards the text cites, each once, in the order it first cites them.

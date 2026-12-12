@@ -207,7 +207,9 @@ struct AskTranscript: View {
                         project: step?.projectId ?? conversation.projectId,
                         readAt: step?.readAt ?? turn.askedAt
                     )
-                    item.originTurn = turn.origin(of: card.callId)
+                    // The answer's grant covers both independently cited windows, even when the
+                    // first read predates a change in access and only the second read used it.
+                    item.originTurn = turn.id
                     ask.attachHere(item, from: .cardSheet)
                 }
             }

@@ -3194,16 +3194,14 @@ final class SnuffleUITests: XCTestCase {
     func testAskEvidenceArabicLayout() { checkAskEvidence(language: "ar") }
 
     private func checkAskEvidence(language: String) {
-        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askEvidenceFixture", "-askServer", "http://127.0.0.1:1"], language: language)
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askEvidenceFixture", "-tab", "ask"], language: language)
         app.launch()
-        app.buttons["tab-ask"].tap()
-        app.buttons["askAll"].tap()
-        let recent = app.buttons["askRecent-0"]
-        XCTAssertTrue(recent.waitForExistence(timeout: 5))
-        recent.tap()
         let reading = app.descendants(matching: .any)["askRetentionReading"].firstMatch
         XCTAssertTrue(reading.waitForExistence(timeout: 6))
         XCTAssertTrue(reading.label.contains("60"), reading.label)
+        let card = app.buttons["askCard-1"].firstMatch
+        // A localized percent marker belongs to the text above the chart, never a loose card below it.
+        XCTAssertLessThan(card.frame.maxY, reading.frame.minY)
         let first = app.buttons["askRetentionDay-1"].firstMatch
         let last = app.buttons["askRetentionDay-30"].firstMatch
         XCTAssertTrue(first.exists && last.exists)
@@ -3213,12 +3211,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(reading.label.contains("512"), reading.label)
         last.tap()
         XCTAssertTrue(reading.label.contains("60"), reading.label)
-        let weeks = app.descendants(matching: .any)["askRetentionWeeks"].firstMatch
-        XCTAssertTrue(weeks.exists)
+        let weeks = app.buttons["askRetentionWeeks"].firstMatch
+        if !weeks.isHittable { app.swipeUp() }
+        XCTAssertTrue(weeks.isHittable)
         weeks.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["retentionGrid"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any)["askRetentionCohorts"].firstMatch.waitForExistence(timeout: 4))
+        if weeks.frame.maxY > app.frame.height * 0.55 { app.swipeUp() }
         attach(app, name: "ask-retention-weeks-\(language)")
-        let card = app.buttons["askCard-1"].firstMatch
         if !card.isHittable { app.swipeDown() }
         XCTAssertTrue(card.isHittable)
         card.tap()
