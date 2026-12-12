@@ -4174,6 +4174,10 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(value.exists && !value.label.isEmpty, language)
             XCTAssertTrue(value.frame.minX >= bounds.minX && value.frame.maxX <= bounds.maxX,
                           "\(language) value \(value.frame) clipped in \(bounds)")
+            let remove = chip.buttons.firstMatch
+            XCTAssertTrue(remove.isHittable, language)
+            XCTAssertTrue(remove.frame.midX - 7 >= bounds.minX && remove.frame.midX + 7 <= bounds.maxX,
+                          "\(language) remove icon \(remove.frame) clipped in \(bounds)")
         }
         for name in ["Lumen Notes", "Pocket Ferry"] {
             let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)

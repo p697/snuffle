@@ -141,7 +141,7 @@ struct AskAttachmentChips: View {
                     let thumb = item.thumb(in: model)
                     let projectLabel = item.projectLabel(among: attachments, in: ask)
                     let spoken = projectLabel.map { $0 + " · " + item.title } ?? item.title
-                    HStack(spacing: pair ? 4 : 7) {
+                    HStack(spacing: pair ? 3 : 7) {
                         if !pair {
                             if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
                                 ProjectBadge(project: project, size: 16)
@@ -162,8 +162,9 @@ struct AskAttachmentChips: View {
                                 .foregroundStyle(Palette.ink)
                         }
                         .lineLimit(1)
-                        .minimumScaleFactor(pair ? 0.85 : 1)
-                        .frame(maxWidth: pair ? 80 : nil, alignment: .leading)
+                        .allowsTightening(pair)
+                        .minimumScaleFactor(pair ? 0.8 : 1)
+                        .frame(maxWidth: pair ? 74 : nil, alignment: .leading)
                         if let value = thumb?.value {
                             Text(verbatim: value).font(Typeface.number(pair ? 18 : 20)).foregroundStyle(Palette.ink).lineLimit(1)
                                 .minimumScaleFactor(0.75).layoutPriority(1).accessibilityIdentifier("askAttachmentValue")
@@ -177,7 +178,7 @@ struct AskAttachmentChips: View {
                         .accessibilityLabel(projectLabel == nil ? Text("移除") : Text("移除 \(spoken)"))
                     }
                     .frame(maxWidth: pair ? nil : 230, alignment: .leading)
-                    .padding(.leading, 9)
+                    .padding(.leading, pair ? 8 : 9)
                     .frame(minHeight: 40)
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: Corner.inset, style: .continuous))
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
