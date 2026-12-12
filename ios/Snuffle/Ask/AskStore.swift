@@ -122,6 +122,25 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
                             at: step.readAt ?? askedAt, originTurn: origin(of: id))
     }
 
+    /// A persisted projection is usable only while its supporting steps can still be resolved.
+    /// Losing the optional second source should not hide the primary result.
+    func exploration(for id: String) -> AskExploration? {
+        guard let view = answer?.exploration, view.callId == id,
+              view.companionCallId == nil || step(view.companionCallId) != nil else { return nil }
+        if let other = view.detail?.callId, step(other) == nil {
+            return AskExploration(callId: id, panel: view.panel, companionCallId: view.companionCallId)
+        }
+        return view
+    }
+
+    /// A presentation may group two reads. Its @ adds the two raw charts or nothing at all.
+    func chartAttachments(_ exploration: AskExploration) -> [AskAttachment] {
+        guard let item = chartAttachment(exploration.callId) else { return [] }
+        guard let id = exploration.companionCallId else { return [item] }
+        guard let other = chartAttachment(id), item.id != other.id else { return [] }
+        return [item, other]
+    }
+
     /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
     /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
     func figure(named name: String) -> AskFigure? {
@@ -384,6 +403,11 @@ final class AskStore {
             var turn = AskTurn(question: title, status: .done, answer: answer)
             turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true, readAt: .now)]
             let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if let style = UserDefaults.standard.string(forKey: "askPanelFixture") {
+            let conversation = AskPanelFixture.conversation(style, demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
             all.append(conversation)
             openId = conversation.id
         }
@@ -688,6 +712,21 @@ final class AskStore {
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
+    }
+
+    /// The two sides of a comparison belong together. Check both original grants and reserve room
+    /// for every missing chart before changing the composer. The order is always main, then companion.
+    @discardableResult
+    func attachCharts(_ items: [AskAttachment], selection: AskChartSelection) -> Bool {
+        guard items.count == (selection.companionCallId == nil ? 1 : 2), items.allSatisfy({ $0.kind == .answerChart }),
+              Set(items.map(\.id)).count == items.count, canAttach(items) else { return false }
+        let known = Set(attached.map(\.id))
+        let pending = items.filter { !known.contains($0.id) }
+        guard attached.count + pending.count <= AskAttachment.limit else { return false }
+        attached += pending
+        attachedSuggestions = []
+        for item in pending { Analytics.askAttached(item.kind, from: .answer) }
+        return true
     }
 
     /// What the picker settled on, in the order picked: it replaces what goes with the next question.

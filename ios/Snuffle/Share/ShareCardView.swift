@@ -577,7 +577,10 @@ private struct AnswerQuote: View {
                 ForEach(steps, id: \.id) { step in
                     if let visual = step.visual {
                         // White on the white panel: its edge drawn instead.
-                        if visual.kind == .insight {
+                        if let view = turn.exploration(for: step.id) {
+                            AskExplorationView(exploration: view, step: step, companion: turn.step(view.companionCallId),
+                                               detailSource: turn.step(view.detail?.callId), snapshot: selections[step.id])
+                        } else if visual.kind == .insight {
                             AskInsightView(visual: visual, title: step.title, projectId: step.projectId)
                                 .overlay { edge(InsightCard.corner) }
                         } else {

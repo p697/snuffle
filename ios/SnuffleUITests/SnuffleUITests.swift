@@ -3179,6 +3179,109 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskExplorationDays() { checkAskPanelDays(language: "zh-Hans") }
+    func testAskExplorationGermanLayout() { checkAskPanelDays(language: "de") }
+    func testAskExplorationArabicLayout() { checkAskPanelDays(language: "ar") }
+
+    private func panel(_ style: String, language: String = "zh-Hans") -> XCUIApplication {
+        let question: String
+        let answer: String
+        switch (style, language) {
+        case ("days", "de"):
+            question = "Woher kamen die neuen Nutzer am 6. März?"
+            answer = "An jedem vollen Tag gab es auf iOS mehr neue Nutzer als auf Android."
+        case ("days", "ar"):
+            question = "من أين أتى المستخدمون الجدد في 6 مارس؟"
+            answer = "كان عدد المستخدمين الجدد على iOS أكبر من عددهم على Android في كل يوم مكتمل."
+        case ("days", _):
+            question = "3 月 6 日的新增用户从哪来？"
+            answer = "前六个完整日里，iOS 的新增都高于 Android。"
+        case ("change", _):
+            question = ""
+            answer = "iOS 收入在涨，Android 下降了一些。"
+        case ("split", _):
+            question = ""
+            answer = "直接访问带来的新用户最多。"
+        default:
+            question = ""
+            answer = "863 人首次打开，112 人开始试用。"
+        }
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask",
+                           "-askPanelFixture", style, "-askPanelQuestion", question, "-askPanelAnswer", answer], language: language)
+        app.launch()
+        return app
+    }
+
+    private func checkAskPanelDays(language: String) {
+        let app = panel("days", language: language)
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 7))
+        XCTAssertTrue(reading.label.contains("394") && reading.label.contains("271"), reading.label)
+        attach(app, name: "ask-days-\(language)")
+        let day = app.buttons["askDayColumn-2"].firstMatch
+        if !day.isHittable { app.swipeUp() }
+        day.tap()
+        XCTAssertTrue(reading.label.contains("239") && reading.label.contains("148"), reading.label)
+        let detail = app.buttons["askPanelDetail"].firstMatch
+        if !detail.isHittable { app.swipeUp() }
+        detail.tap()
+        XCTAssertTrue(app.staticTexts["askPanelDetailText"].firstMatch.waitForExistence(timeout: 4))
+        let parts = app.descendants(matching: .any)["askPartsPanel"].firstMatch
+        XCTAssertTrue(parts.waitForExistence(timeout: 5))
+        if parts.frame.maxY > app.frame.maxY * 0.75 { app.swipeUp() }
+        attach(app, name: "ask-more-\(language)")
+        if !detail.isHittable { app.swipeDown() }
+        detail.tap()
+        let source = app.buttons["askChartSource"].firstMatch
+        if !source.isHittable { app.swipeDown() }
+        source.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iOS'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Android'")).firstMatch.exists)
+        attach(app, name: "ask-pair-sources-\(language)")
+    }
+
+    func testAskExplorationPairAttachment() {
+        let app = panel("days")
+        let attachCharts = app.buttons["askAttachChart"].firstMatch
+        XCTAssertTrue(attachCharts.waitForExistence(timeout: 7))
+        attachCharts.tap()
+        for suffix in ["-a", "-b"] {
+            let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-' AND identifier ENDSWITH %@", suffix)
+            XCTAssertTrue(app.descendants(matching: .any).matching(match).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "ask-pair-attached")
+    }
+
+    func testAskExplorationSelectedShare() {
+        let app = panel("days")
+        let day = app.buttons["askDayColumn-2"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 7))
+        if !day.isHittable { app.swipeUp() }
+        day.tap()
+        let question = app.buttons["askPanelDetail"].firstMatch
+        if !question.isHittable { app.swipeUp() }
+        question.tap()
+        let share = app.buttons["askShare"].firstMatch
+        if !share.isHittable { app.swipeUp() }
+        share.tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-pair-share")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeUp()
+        attach(app, name: "ask-pair-share-detail")
+    }
+
+    func testAskExplorationComparison() { checkAskPanel("change", id: "askChangePanel") }
+    func testAskExplorationSplit() { checkAskPanel("split", id: "askPartsPanel") }
+    func testAskExplorationStages() { checkAskPanel("stages", id: "askStagesPanel") }
+    func testAskExplorationIncompleteStages() { checkAskPanel("partial", id: "askStagesPanel") }
+
+    private func checkAskPanel(_ style: String, id: String) {
+        let app = panel(style)
+        let content = app.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 7))
+        attach(app, name: "ask-panel-\(style)")
+    }
+
     func testAskInlineNumberOpensEvidence() {
         let app = launch(["-askConsented", "-tab", "ask", "-askInlineNumberFixture"])
         let answer = app.descendants(matching: .any)["askAnswer"].firstMatch

@@ -172,7 +172,9 @@ struct AskAttachPicker: View {
     private var answerCharts: [AskAttachment] {
         var seen = Set<String>()
         return (conversation?.turns ?? []).reversed().flatMap { turn -> [AskAttachment] in
-            (turn.answer?.charts ?? []).compactMap { id in
+            let ids = turn.answer?.charts ?? []
+            let originals = ids.flatMap { id in [id, turn.exploration(for: id)?.companionCallId].compactMap { $0 } }
+            return originals.compactMap { id in
                 guard let item = turn.chartAttachment(id), seen.insert(item.id).inserted else { return nil }
                 return item
             }

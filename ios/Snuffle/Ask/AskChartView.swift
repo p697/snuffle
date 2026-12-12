@@ -6,6 +6,13 @@ import SwiftUI
 struct AskChartSelection: Hashable {
     var day: Int?
     var expanded = false
+    var callId: String?
+    var companionCallId: String?
+    var row: Int?
+    var date: String?
+    var detailCallId: String?
+    var detailRow: Int?
+    var detailDate: String?
 }
 
 /// A function result drawn under an answer (`AskVisual`): the days it read as bars, a split ranked against the window
@@ -18,10 +25,10 @@ struct AskChartView: View {
     var source: ConnectorID?
     /// The chart as its answer drew it, which the @ beside the title attaches to the next follow-up.
     var attachment: AskAttachment?
+    var evidence: AskStep?
     var snapshot: AskChartSelection?
     var onSelection: ((AskChartSelection) -> Void)?
-    /// None in a picture (`ShareCardView.image`), where nothing is tapped.
-    @Environment(AskStore.self) private var ask: AskStore?
+    @State private var choice = AskChartSelection()
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFigures) private var still
@@ -33,18 +40,8 @@ struct AskChartView: View {
         VStack(alignment: .leading, spacing: 12) {
             // Ratings name their stores themselves, and are the stores' own, not the reviews the step read.
             if visual.kind != .ratings {
-                HStack(spacing: 6) {
-                    SourceLine(title: title, caption: source?.displayName, platform: source, bold: true)
-                    Spacer(minLength: 8)
-                    if let attachment, !still {
-                        AskAttachButton(attached: ask?.attached.contains { $0.id == attachment.id } ?? false) {
-                            ask?.attachHere(attachment, from: .answer)
-                        }
-                        .padding(.vertical, -9)
-                        .padding(.trailing, -8)
-                    }
-                }
-                .frame(minHeight: 26)
+                AskChartHeading(title: title, source: source, attachments: [attachment].compactMap { $0 },
+                                sources: [evidence].compactMap { $0 }, selection: choice)
             }
             switch visual.kind {
             case .trend: AskTrend(visual: visual, title: title, grown: grown)
@@ -53,7 +50,12 @@ struct AskChartView: View {
             case .retention:
                 if let retention = visual.retention {
                     if let days = visual.retentionDays, !days.isEmpty {
-                        AskRetentionDays(retention: retention, days: days, still: still, snapshot: snapshot, onSelection: onSelection)
+                        AskRetentionDays(retention: retention, days: days, still: still, snapshot: snapshot) { change in
+                            var next = change
+                            next.callId = evidence?.id
+                            choice = next
+                            onSelection?(next)
+                        }
                     } else {
                         RetentionView(retention: retention)
                     }

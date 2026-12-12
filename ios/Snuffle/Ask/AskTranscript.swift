@@ -1516,10 +1516,14 @@ private struct AskAnswerView: View {
     private func chart(_ id: String) -> some View {
         if let step = turn.step(id), let visual = step.visual {
             let attachment = turn.chartAttachment(id)
-            if visual.kind == .insight {
+            if let exploration = turn.exploration(for: id) {
+                AskExplorationView(exploration: exploration, step: step, companion: turn.step(exploration.companionCallId),
+                                   detailSource: turn.step(exploration.detail?.callId), attachments: turn.chartAttachments(exploration),
+                                   onSelection: { selections[id] = $0 })
+            } else if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
-                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment,
+                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment, evidence: step,
                              onSelection: { selections[id] = $0 })
             }
         }
