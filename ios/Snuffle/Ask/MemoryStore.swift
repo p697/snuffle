@@ -47,8 +47,7 @@ final class MemoryStore {
     /// The notes a question about `projects` reads, as the model gets them: those for every project and those about
     /// one of these. A note about a project the question cannot read stays out.
     func context(for projects: [Project]) -> String? {
-        let ids = Set(projects.map(\.id))
-        return MemoryBook.context(notes.filter { $0.projectId.map(ids.contains) ?? true }, projects: projects, full: isFull)
+        MemoryBook.context(notes, projects: projects, full: isFull)
     }
 
     // MARK: Changing
@@ -81,16 +80,20 @@ final class MemoryStore {
         return true
     }
 
-    func delete(_ id: UUID, undo: Bool = false) {
+    func delete(_ id: UUID) {
         guard notes.contains(where: { $0.id == id }) else { return }
         notes.removeAll { $0.id == id }
-        changed(undo ? .undone : .deleted)
+        changed(.deleted)
     }
 
-    /// A note 问问 dropped, back in its place.
-    func restore(_ note: MemoryNote) {
-        guard self.note(note.id) == nil, !isFull else { return }
-        notes.insert(note, at: notes.firstIndex { $0.created > note.created } ?? notes.endIndex)
+    func canUndo(_ change: MemoryChange) -> Bool {
+        MemoryBook(notes: notes).canUndo(change.operation)
+    }
+
+    func undo(_ change: MemoryChange) {
+        var book = MemoryBook(notes: notes)
+        guard book.undo(change.operation) else { return }
+        notes = book.notes
         changed(.undone)
     }
 
@@ -113,10 +116,17 @@ nonisolated struct MemoryChange: Codable, Hashable {
     var saved: Bool
     /// Asked to be kept while memory was full, so not kept.
     var full: Bool?
+    /// Missing in older transcripts and when the note was added or removed on its own.
+    var previous: MemoryNote?
 
     init(_ change: MemoryBook.Change) {
         note = change.note
         saved = change.kind != .forgotten
         full = change.kind == .full ? true : nil
+        previous = change.previous
+    }
+
+    var operation: MemoryBook.Change {
+        MemoryBook.Change(note: note, kind: full == true ? .full : saved ? .saved : .forgotten, previous: previous)
     }
 }

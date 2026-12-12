@@ -1902,6 +1902,23 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["askReportSend"].exists)
     }
 
+    func testFeedbackExplainsLostProjectAccess() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-feedbackFixture", "-feedbackRestricted",
+                               "-askServer", "http://127.0.0.1:1", "-tab", "ask"], language: language)
+            app.launch()
+            let down = app.buttons["askRateDown"]
+            XCTAssertTrue(down.waitForExistence(timeout: 8))
+            down.tap()
+            let reason = app.staticTexts["askReportUnavailable"]
+            XCTAssertTrue(reason.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.frame.contains(reason.frame))
+            XCTAssertFalse(app.buttons["askReportSend"].isEnabled)
+            attach(app, name: "feedback-access-" + language)
+            app.terminate()
+        }
+    }
+
     func testOwnKeyAnswerOffersFeedbackOnLongPress() {
         let app = launchLive(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()

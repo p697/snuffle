@@ -247,7 +247,8 @@ struct AskEngineTests {
         #expect(changed.items.count == 3)
         let opening = Self.text(changed.items[2])
         #expect(opening.contains(#""numbers":[60]"#) && !opening.contains("unchanged"))
-        #expect(opening.contains("<memory>\n(none)\n</memory>"))
+        #expect(!opening.contains("<memory>"))
+        #expect(!changed.items.map(Self.text).joined().contains("喜欢简短"))
         #expect(opening.contains("Locale zh-Hans. Device time zone Asia/Tokyo."))
     }
 
@@ -424,7 +425,7 @@ struct AskEngineTests {
     /// the question with its answer as plain text.
     @Test func chatAndUnansweredThreadsKeepTheAnswerAsText() async throws {
         let chat = try await asked("Q1", api: .chat, answer: Self.said("新增 58。"))
-        let next = AskThread(api: .chat, model: "official", question: "Q2", context: "{}", history: [chat.turn], previous: chat.thread,
+        let next = AskThread(api: .chat, model: "official", question: "Q2", context: chat.thread.context, history: [chat.turn], previous: chat.thread,
                              tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "新增 58。"] && next.openings == [0, 2])
         #expect(next.earlier == nil && next.resultName(0) == "r1")
@@ -480,13 +481,13 @@ struct AskEngineTests {
     @Test func aTurnTooLongAndAnOldThreadStillGoOn() async throws {
         let big = String(repeating: "x", count: AskThread.historyCharacters)
         let huge = try await asked("Q1", api: .messages, answer: Self.said("A1"), attached: big)
-        let next = AskThread(api: .messages, model: "official", question: "Q2", context: "{}", history: [huge.turn], previous: huge.thread,
+        let next = AskThread(api: .messages, model: "official", question: "Q2", context: huge.thread.context, history: [huge.turn], previous: huge.thread,
                              tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "A1"] && next.earlier == nil)
         var old = try await asked("Q1", api: .responses, answer: Self.said("A1")).thread
         old.openings = nil
         old.items = Array(old.items.prefix(1))
-        let after = AskThread(api: .responses, model: "official", question: "Q2", context: "{}",
+        let after = AskThread(api: .responses, model: "official", question: "Q2", context: old.context,
                               history: [AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID())], previous: old,
                               tools: AskTools.all, locale: nil, timeZone: nil)
         #expect(after.items.count == 3 && after.items[0] == old.items[0] && after.openings == [0, 2])

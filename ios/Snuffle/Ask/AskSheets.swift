@@ -101,6 +101,7 @@ struct AskReportSheet: View {
     @State private var note = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var unavailable = false
     @State private var contentHeight: CGFloat = 240
 
     var body: some View {
@@ -115,7 +116,12 @@ struct AskReportSheet: View {
                 Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
                     .font(.subheadline)
                     .foregroundStyle(Palette.ink2)
-                if failed {
+                if unavailable {
+                    Text("已无法访问这次问答的数据，不能发送反馈。")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.warn)
+                        .accessibilityIdentifier("askReportUnavailable")
+                } else if failed {
                     Text("没发出去，稍后再试").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
@@ -126,7 +132,7 @@ struct AskReportSheet: View {
                         .disabled(sending)
                         .accessibilityIdentifier("askReportNote")
                     Button {
-                        guard !sending else { return }
+                        guard !sending, !unavailable else { return }
                         failed = false
                         sending = true
                         Task {
@@ -134,6 +140,7 @@ struct AskReportSheet: View {
                                 onSent()
                                 dismiss()
                             } else {
+                                unavailable = !ask.canReport(turnId)
                                 failed = true
                                 sending = false
                             }
@@ -161,6 +168,8 @@ struct AskReportSheet: View {
                 .padding(6)
                 .padding(.leading, 8)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .disabled(unavailable)
+                .opacity(unavailable ? 0.5 : 1)
             }
             .padding([.horizontal, .top], 16)
             .padding(.bottom, 4)
@@ -171,5 +180,6 @@ struct AskReportSheet: View {
         .background(Palette.paper.ignoresSafeArea())
         .presentationDetents(keyboardShown ? [.height(contentHeight)] : [.medium])
         .interactiveDismissDisabled(sending)
+        .onAppear { unavailable = !ask.canReport(turnId) }
     }
 }

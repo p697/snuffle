@@ -248,7 +248,8 @@ it.
 
 The person chose to send one answer: `transcript` is `{ "question", "context", "attached", "model", "steps": [{ "name",
 "arguments", "output" }], "answer" }` as the phone had it (`model`: `official` or `<provider>:<model id>` for an own
-key; the answer's `images` as the source each was from, not their addresses), at most 256 KB of JSON; `note` is
+key). The app checks consent and the original project and source grants at send time. It blanks `remember` and
+`forget` and replaces image addresses with source names. The transcript is at most 256 KB of JSON. `note` is
 their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
 
 ## The question on the phone
@@ -282,6 +283,11 @@ Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
   between, a last turn longer than 100,000 characters), it begins afresh with the newest 6 as plain words; an earlier
   question then names what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on
   dashboard 77`), without the snapshot.
+  The phone binds each checkpoint to its readable projects, resources and connections. On a scope change it
+  omits earlier turns, including plain answers and photos. Legacy turns without this binding stay on the phone.
+  Changing visible notes rebuilds the conversation from the visible exchange and today's notes, discarding
+  earlier injected notes, tool results and thinking. Only matching checkpoints resume. Withdrawing consent also
+  stops older turns from entering follow-ups or resuming automatically after consent is granted again.
   Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context
@@ -322,9 +328,9 @@ lists the PostHog events whose names say a payment went through, each with its a
 the surfaces it came from, as `["purchase (amount value; from web)", "app_purchase_succeeded (no amount; from ios)"]`;
 `counting.revenue` names only the one the revenue cards add up. The app looks for them weekly.
 
-A follow-up repeats only what changed since the previous question: while everything but `now` is the same, its
-context is `{"now": "…", "unchanged": true}`; notes and place the same are left out, and notes all gone are
-`<memory>\n(none)\n</memory>`. After a cut, or when the conversation begins afresh, everything is sent again.
+A follow-up repeats only what changed since the previous question. While everything but `now` is the same, its
+context is `{"now": "…", "unchanged": true}`. Unchanged notes and place are left out. After a cut or a change to
+memory, the phone sends fresh context, place and any currently visible notes.
 
 After it, when 问问 keeps notes from what the person said, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
@@ -542,11 +548,13 @@ whole object:
   `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
-- `remember` (≤ 3) and `forget`: what the person wrote in this message that is worth keeping, because they asked or
-  because it is a lasting fact about their products, plans or themselves (`text` in their words,
-  `project` an id from the context or null), and the `<memory>` ids of notes they say no longer hold. Once the answer
-  is done the app drops those notes, then keeps the new ones (one line each, the same note once; an unknown project
-  is the question's), and shows each change under the answer with an undo; with memory full it shows the note as not
-  kept. A scheduled task's own question changes nothing.
+- `remember` (≤ 3) holds lasting facts or preferences from the current message in the person's own words.
+  `project` is a readable project id, `"all"` for personal or shared notes, or null to inherit the question's
+  scope. `forget` holds exact, unique ids from the visible `<memory>` list. A correction pairs an old id and its
+  replacement in order, before any standalone changes. A null project on a correction keeps the old scope.
+  Unknown projects, ambiguous or hidden ids and malformed scopes invalidate the changes together. Once the
+  answer finishes, the phone checks the visible notes again and applies each correction as one undoable change,
+  even at capacity. The same text can be kept once per scope. A full book declines additions. One-off overrides
+  apply only through direct follow-ups and a scheduled task's own question changes no notes.
 
 A final message that is not this JSON is shown as a plain answer without cards.

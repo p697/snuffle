@@ -1390,7 +1390,7 @@ private struct AskAnswerView: View {
         } else {
             AskText.figures(in: text, resolve: turn.figure(named:))
         }
-        let feedback: AskSelectionFeedback? = (!model.settings.demoMode && answer != nil && turn.ownKey == true && turn.byRules != true)
+        let feedback: AskSelectionFeedback? = (!model.settings.demoMode && ask.consented && turn.access != nil && answer != nil && turn.ownKey == true && turn.byRules != true)
             ? AskSelectionFeedback(reported: turn.reported == true) {
                 AskTextSelection.shared.clear()
                 ask.feedbackTurn = turn
@@ -1592,7 +1592,7 @@ private struct AskAnswerView: View {
         return Button {
             model.feedback.select()
             ask.rate(turn.id, rating)
-            if rating == -1, !chosen, turn.reported != true { ask.feedbackTurn = turn }
+            if rating == -1, !chosen, turn.reported != true, ask.consented, turn.access != nil { ask.feedbackTurn = turn }
         } label: {
             Image(systemName: chosen ? systemImage + ".fill" : systemImage)
                 .font(.rowIcon)
