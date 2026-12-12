@@ -5,6 +5,27 @@ import XCTest
 
 @MainActor
 final class ProjectIconsTests: XCTestCase {
+    func testMenuBadgeLoadsSavedArtworkBeforeRenderingAndFallsBackForMissingVersions() async throws {
+        var project = Project(name: "Notes", tint: .ink)
+        defer { SharedContainer.removeProjectIcons(project.id) }
+        let fallback = await ProjectBadge.menuImage(for: project, scheme: .light, scale: 3)
+        let tile = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        try ProjectIcons.write(XCTUnwrap(tile.jpegData(compressionQuality: 1)), for: project.id, version: 1)
+        project.iconVersion = 1
+        let artwork = await ProjectBadge.menuImage(for: project, scheme: .light, scale: 3)
+        let image = try XCTUnwrap(artwork)
+        XCTAssertEqual(image.renderingMode, .alwaysOriginal)
+        XCTAssertEqual(image.size, CGSize(width: 24, height: 24))
+        XCTAssertEqual(image.cgImage?.width, 72)
+        XCTAssertNotEqual(image.pngData(), try XCTUnwrap(fallback).pngData())
+        project.iconVersion = 2
+        let missing = await ProjectBadge.menuImage(for: project, scheme: .light, scale: 3)
+        XCTAssertEqual(try XCTUnwrap(missing).pngData(), fallback?.pngData())
+    }
+
     func testConcurrentBadgesShareOneDecodedVersion() async throws {
         let project = Project(name: "Example", tint: .ink)
         let key = ProjectIcons.Key(projectId: project.id, version: 1)

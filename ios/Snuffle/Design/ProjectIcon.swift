@@ -34,6 +34,20 @@ struct ProjectBadge: View {
         .accessibilityHidden(true)
     }
 
+    /// Native menus require a flat, original-color image. A rendered badge cannot run its own
+    /// loading task, so warm the same versioned cache used by on-screen badges before rendering.
+    @MainActor
+    static func menuImage(for project: Project, scheme: ColorScheme, scale: CGFloat) async -> UIImage? {
+        if let version = project.iconVersion {
+            _ = await ProjectIcons.load(.init(projectId: project.id, version: version))
+        }
+        guard !Task.isCancelled else { return nil }
+        let badge = ProjectBadge(project: project, size: 24).environment(\.colorScheme, scheme)
+        let renderer = ImageRenderer(content: badge)
+        renderer.scale = scale
+        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+    }
+
     private var monogram: some View {
         Text(project.monogram)
             .font(.system(size: size * 0.54, weight: .heavy))

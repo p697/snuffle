@@ -27,7 +27,6 @@ struct AskHome: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
-    @Environment(RootSheets.self) private var sheets
     @Environment(\.displayScale) private var scale
     @Environment(\.adaptive) private var adaptive
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
@@ -64,7 +63,7 @@ struct AskHome: View {
         #endif
     }
 
-    /// Data older than half a day: the line asks for a refresh first, and the questions about it fade.
+    /// The headline can recommend a refresh without making available questions look disabled.
     private var stale: Bool {
         AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing, projects: !projects.isEmpty, now: .now)
     }
@@ -124,42 +123,7 @@ struct AskHome: View {
                 .accessibilityIdentifier("askQuickAttach")
             }
             if showsScopeAction {
-                Menu {
-                    if scope != nil {
-                        Button("全部项目") { ask.scope = nil }
-                        Divider()
-                    }
-                    ForEach(model.projects) { project in
-                        Button {
-                            if model.isLocked(project) {
-                                sheets.openPaywall(.projects)
-                            } else {
-                                ask.scope = project.id
-                            }
-                        } label: {
-                            if scope == project.id {
-                                Label {
-                                    Text(verbatim: project.name)
-                                } icon: {
-                                    Image(systemName: "checkmark")
-                                }
-                            } else {
-                                Text(verbatim: project.name)
-                            }
-                        }
-                        .accessibilityHint(Text("看看 Pro"), isEnabled: model.isLocked(project))
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                        Text("指定项目").lineLimit(1)
-                    }
-                    .modifier(ActionPillFace(dashed: false))
-                    .fixedSize()
-                }
-                .buttonStyle(ChipPress())
+                AskScopeMenu(scope: scope)
                 .modifier(Arrival(index: 1, settled: settled))
                 .accessibilityIdentifier("askQuickScope")
             }
@@ -393,7 +357,7 @@ private struct AskSuggestionRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up.forward")
                     .font(.metaIcon)
-                    .foregroundStyle(Palette.faint)
+                    .foregroundStyle(Palette.ink2)
                     .flipsForRightToLeftLayoutDirection(true)
             }
             .padding(.horizontal, 12)
@@ -516,12 +480,12 @@ struct AskSuggestionList: View {
     var body: some View {
         let shown = AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: panel ? 5 : 3) { $0.title(in: $1) }
         if !shown.isEmpty {
-            let stale = AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing, projects: !projects.isEmpty, now: .now)
-            suggestionsSection(shown, stale: stale)
+            suggestionsSection(shown)
         }
     }
 
-    private func suggestionsSection(_ shown: [AskSuggestions.Suggestion], stale: Bool) -> some View {
+    private func suggestionsSection(_ shown: [AskSuggestions.Suggestion]) -> some View {
+        let unavailable = ask.isOut && ask.consented
         let notable = shown.contains(where: \.notable)
         return VStack(spacing: 8) {
             Text(notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
@@ -529,7 +493,6 @@ struct AskSuggestionList: View {
                 .foregroundStyle(panel ? Palette.ink : Palette.mute)
                 .frame(maxWidth: .infinity, alignment: panel ? .leading : .center)
                 .padding(.bottom, panel ? 10 : 0)
-                .opacity(stale ? 0.55 : 1)
                 .modifier(Arrival(index: 1, settled: settled))
                 .accessibilityIdentifier("askSuggestionsHeader")
             VStack(spacing: 8) {
@@ -539,8 +502,8 @@ struct AskSuggestionList: View {
                     } edit: {
                         edit(suggestion.question(in: projects, scoped: scope != nil))
                     }
-                    .opacity(stale ? 0.55 : 1)
-                    .disabled(ask.isOut && ask.consented)
+                    .disabled(unavailable)
+                    .opacity(unavailable ? 0.5 : 1)
                     .modifier(Arrival(index: index + 2, settled: settled))
                     .accessibilityIdentifier("askSuggestion-\(index)")
                 }
@@ -553,5 +516,86 @@ struct AskSuggestionList: View {
     private func badge(for suggestion: AskSuggestions.Suggestion) -> Project? {
         guard scope == nil, projects.count > 1 else { return nil }
         return ask.project(suggestion.projectId)
+    }
+}
+
+/// Build image labels once per badge change. Native menu rows only display flat images.
+private struct AskScopeMenu: View {
+    var scope: UUID?
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(RootSheets.self) private var sheets
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+    @State private var images: [BadgeKey: UIImage] = [:]
+
+    private struct BadgeKey: Hashable {
+        let id: UUID
+        let version: Int?
+        let monogram: String
+        let tint: ProjectTint
+        let scheme: ColorScheme
+        let scale: CGFloat
+    }
+
+    var body: some View {
+        let projects = model.projects
+        let keys = projects.map { badgeKey($0) }
+        // Read state before the native menu captures its actions, including on its first presentation.
+        let badges = images
+        Menu {
+            if scope != nil {
+                Button("全部项目", systemImage: "square.grid.2x2") { ask.scope = nil }
+                Divider()
+            }
+            ForEach(projects) { project in
+                Toggle(isOn: Binding(get: { scope == project.id }, set: { _ in
+                    if model.isLocked(project) {
+                        sheets.openPaywall(.projects)
+                    } else {
+                        ask.scope = project.id
+                    }
+                })) {
+                    Label {
+                        Text(verbatim: project.name)
+                    } icon: {
+                        if let image = badges[badgeKey(project)] {
+                            Image(uiImage: image).renderingMode(.original)
+                        } else {
+                            Image(systemName: "app")
+                        }
+                    }
+                }
+                .accessibilityHint(Text("看看 Pro"), isEnabled: model.isLocked(project))
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Text("指定项目").lineLimit(1)
+            }
+            .modifier(ActionPillFace(dashed: false))
+            .fixedSize()
+        }
+        .buttonStyle(ChipPress())
+        .task(id: keys) {
+            var next: [BadgeKey: UIImage] = [:]
+            for (key, project) in zip(keys, projects) {
+                if let cached = badges[key] {
+                    next[key] = cached
+                } else {
+                    next[key] = await ProjectBadge.menuImage(for: project, scheme: scheme, scale: scale)
+                    await Task.yield()
+                }
+                guard !Task.isCancelled else { return }
+            }
+            images = next
+        }
+    }
+
+    private func badgeKey(_ project: Project) -> BadgeKey {
+        BadgeKey(id: project.id, version: project.iconVersion, monogram: project.monogram,
+                 tint: project.tint, scheme: scheme, scale: scale)
     }
 }

@@ -2465,7 +2465,30 @@ final class SnuffleUITests: XCTestCase {
         quickScope.tap()
         let lumen = app.buttons["Lumen Notes"].firstMatch
         XCTAssertTrue(lumen.waitForExistence(timeout: 5))
+        attach(app, name: "ask-project-menu")
         lumen.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
+        quickScope.tap()
+        XCTAssertTrue(app.buttons["全部项目"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-project-menu-selected")
+        app.buttons["全部项目"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForNonExistence(timeout: 5))
+    }
+
+    func testAskScopeFromColdStart() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-tab", "ask"])
+        app.launch()
+        let scope = app.buttons["askQuickScope"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
+        let suggestion = app.buttons["askSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(suggestion.isEnabled)
+        attach(app, name: "ask-before-refresh")
+        scope.tap()
+        let project = app.buttons["Pocket Ferry"].firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        attach(app, name: "ask-cold-projects")
+        project.tap()
         XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
     }
 
