@@ -4064,8 +4064,7 @@ final class SnuffleUITests: XCTestCase {
         done.tap()
     }
 
-    /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
-    /// in as chips, and "@" typed at the end opens the list in its place.
+    /// Equal metric ids must stay distinct and removable in a cross-project comparison.
     func testAskPickerKeepsMatchingMetricsForTwoProjects() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
@@ -4074,14 +4073,14 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         open.tap()
         let matching = NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'")
-        var keys: Set<String> = []
+        var keys: [String] = []
         for project in ["Lumen Notes", "Pocket Ferry"] {
             let chip = app.buttons["askAttachProject-" + project]
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
             chip.tap()
             let tile = app.buttons.matching(matching).firstMatch
             XCTAssertTrue(waitUntil(5) { tile.exists && !keys.contains(tile.identifier) && tile.isHittable })
-            keys.insert(tile.identifier)
+            keys.append(tile.identifier)
             tile.tap()
             XCTAssertTrue(tile.isSelected)
         }
@@ -4096,8 +4095,18 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 5))
         }
         attach(app, name: "two-project-metrics")
+        let removeFirst = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Lumen Notes' AND label CONTAINS '移除'")).firstMatch
+        XCTAssertTrue(removeFirst.waitForExistence(timeout: 3))
+        removeFirst.tap()
+        for (index, key) in keys.enumerated() {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            let item = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(index == 0 ? item.waitForNonExistence(timeout: 3) : item.exists)
+        }
     }
 
+    /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
+    /// in as chips, and "@" typed at the end opens the list in its place.
     func testAtAttachesFromTheList() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
