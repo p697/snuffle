@@ -3606,8 +3606,16 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["askSend"].tap()
         let match = NSPredicate(format: "identifier BEGINSWITH 'askAttached-step-' AND identifier ENDSWITH '-ret'")
         let sent = app.descendants(matching: .any).matching(match).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 7))
-        if !sent.isHittable { app.swipeDown() }
+        // The outgoing card is also accessible during the send animation. Wait for the real
+        // transcript card to settle clear of the tab bar before opening it.
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        var previous = CGRect.null
+        XCTAssertTrue(waitUntil(8) {
+            guard sent.exists else { return false }
+            let frame = sent.frame
+            defer { previous = frame }
+            return frame == previous && sent.isHittable && frame.midY < app.frame.height * 0.75 && frame.minY > 0
+        })
         sent.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(plot.waitForExistence(timeout: 6))
