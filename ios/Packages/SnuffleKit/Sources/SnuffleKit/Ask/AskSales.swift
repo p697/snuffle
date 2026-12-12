@@ -45,6 +45,28 @@ enum AskSales {
         }
     }
 
+    /// RevenueCat's transaction types must reconcile on each date. Opposing errors on different
+    /// days cannot cancel out, and unclassified amounts cannot silently become subscriptions.
+    private static func subscriptionRevenue(_ days: ArraySlice<RevenueDetail.Day>) -> AskJSON {
+        var subscriptions = 0.0
+        for day in days {
+            var total = 0.0
+            var orders = 0
+            for (key, part) in day.split[.kind] ?? [:] {
+                switch Order.Kind(rawValue: key) {
+                case .new, .renewal, .change, .comeback: subscriptions += part.revenue
+                case .purchase: break
+                case .other, nil: return .null
+                }
+                total += part.revenue
+                orders += part.orders
+            }
+            guard difference(total, day.revenue, currency: "USD") == 0,
+                  !day.ordersKnown || orders == day.orders else { return .null }
+        }
+        return .amount(subscriptions)
+    }
+
     static var unknownSettlementCurrency: AskOutcome {
         AskOutcome(json: .obj(["error": "not_available", "source": "stripe",
                                "detail": "Stripe settlement currency unknown. Cannot combine payments and refunds."]), source: .stripe)
@@ -135,28 +157,6 @@ enum AskSales {
         let amount = currency.map { Format.money(current.revenue, currency: $0) } ?? Format.decimal(current.revenue)
         let detail = current.ordersKnown ? String(localized: "\(amount) · \(current.orders) 笔", bundle: .module) : amount
         return AskOutcome(json: .object(fields), detail: detail, source: project.revenueConnector, visual: visual)
-    }
-
-    /// RevenueCat's transaction types must reconcile on each date. Opposing errors on different
-    /// days cannot cancel out, and unclassified amounts cannot silently become subscriptions.
-    private static func subscriptionRevenue(_ days: ArraySlice<RevenueDetail.Day>) -> AskJSON {
-        var subscriptions = 0.0
-        for day in days {
-            var total = 0.0
-            var orders = 0
-            for (key, part) in day.split[.kind] ?? [:] {
-                switch Order.Kind(rawValue: key) {
-                case .new, .renewal, .change, .comeback: subscriptions += part.revenue
-                case .purchase: break
-                case .other, nil: return .null
-                }
-                total += part.revenue
-                orders += part.orders
-            }
-            guard difference(total, day.revenue, currency: "USD") == 0,
-                  !day.ordersKnown || orders == day.orders else { return .null }
-        }
-        return .amount(subscriptions)
     }
 
     private typealias Part = (key: String, now: RevenueDetail.Slice, before: RevenueDetail.Slice)
