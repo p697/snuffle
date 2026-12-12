@@ -43,6 +43,10 @@ public struct AskThread: Codable, Sendable {
         public var visual: AskVisual?
         /// The items the result lists (reviews by `Review.id`), so the answer may show them.
         public var listed: AskItems?
+        /// Local provenance. Neither the model nor text inside a result decides what the phone read.
+        public var source: ConnectorID?
+        public var sources: [ConnectorID]?
+        public var projectId: UUID?
     }
 
     public var api: AskAPI
@@ -73,6 +77,8 @@ public struct AskThread: Codable, Sendable {
     /// The tool outputs of the earlier turns whose reads the conversation still holds, by call id: an answer may cite
     /// them, as they are there for the model to read.
     public var earlier: [String: String]?
+    /// Only the earlier reads still in the model's conversation. No copies of outputs or charts.
+    public var origins: [String: Origin]?
     /// How many results the conversation named before this question's, so its own go on from there ("r4" after
     /// "r3") and never name an earlier one.
     public var namedBefore: Int?
@@ -113,6 +119,7 @@ public struct AskThread: Codable, Sendable {
             items = kept.items + AskDialect.following(api, kept.items, opening: opening)
             openings = kept.openings + [items.count - 1]
             earlier = kept.earlier.isEmpty ? nil : kept.earlier
+            if let previous, !kept.earlier.isEmpty { origins = previous.retainedOrigins(in: kept) }
             namedBefore = kept.named == 0 ? nil : kept.named
             boundBefore = kept.bound
         } else {
@@ -234,29 +241,12 @@ public struct AskThread: Codable, Sendable {
         return thread
     }
 
-    /// What a `context` card's number may come from: the context and what the person attached.
-    var readable: String { [context, attached].compactMap { $0 }.joined(separator: "\n") }
-
     /// The tools the model is given, in registry order.
     public var offered: [ToolSpec] { AskTools.named(tools) }
 
     /// This question's tool outputs by call id.
     public var outputs: [String: String] {
         Dictionary(steps.map { ($0.callId, $0.output) }, uniquingKeysWith: { _, last in last })
-    }
-
-    /// What the answer's cards may cite: this question's tool outputs and the earlier ones the conversation holds.
-    var citable: [String: String] { (earlier ?? [:]).merging(outputs) { _, own in own } }
-
-    /// The calls the app can draw, by the names an answer may point at them with: "r2" (the step's place, which the
-    /// result carries) and the call id.
-    public var charts: [String: String] {
-        var names: [String: String] = [:]
-        for (index, step) in steps.enumerated() where step.visual != nil {
-            names[resultName(index)] = step.callId
-            names[step.callId] = step.callId
-        }
-        return names
     }
 
     /// The items of `kind` results list, by the names an answer may show them with: "r3.2" (the result's name and
@@ -372,7 +362,7 @@ public struct AskEngine {
                     continue
                 }
                 guard let answer else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.citable, context: thread.readable, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
+                return answer.verified(in: thread)
             }
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
             let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
@@ -394,7 +384,9 @@ public struct AskEngine {
                 var output = result.output
                 if result.items?.ids.isEmpty == false { output = AskVisual.named(output, name, key: "ref") }
                 if result.visual != nil { output = AskVisual.named(output, name, key: "chart") }
-                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, listed: result.items))
+                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output,
+                                          visual: result.visual, listed: result.items, source: result.source,
+                                          sources: result.sources, projectId: result.projectId))
                 outputs.append((call.id, output))
                 for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
