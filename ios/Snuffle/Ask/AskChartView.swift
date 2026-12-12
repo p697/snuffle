@@ -6,6 +6,7 @@ import SwiftUI
 struct AskChartSelection: Hashable {
     var day: Int?
     var expanded = false
+    var otherBaseline = false
     var callId: String?
     var companionCallId: String?
     var row: Int?
