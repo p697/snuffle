@@ -646,6 +646,28 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
     }
 
+    func testOverviewPullReleasesTheListWhileReadsContinue() {
+        let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
+        let card = app.buttons["card-Lumen Notes"]
+        let refreshButton = app.buttons["refreshButton"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        let top = card.frame.minY
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.16))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 230)))
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                refreshButton.label == "停止刷新" && abs(card.frame.minY - top) < 5
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        attach(app, name: "overview-pull-in-progress")
+        refreshButton.tap()
+        XCTAssertEqual(refreshButton.label, "刷新全部项目")
+        XCTAssertEqual(card.frame.minY, top, accuracy: 5)
+        app.buttons["homeMore"].tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
+    }
+
     func testStopRefreshShowsNoticeAndRestarts() {
         let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let button = app.buttons["refreshButton"]

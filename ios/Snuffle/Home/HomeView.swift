@@ -13,6 +13,7 @@ struct HomeView: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.adaptive) private var adaptive
+    @Environment(\.layoutDirection) private var direction
     @State private var settingsSheet: SettingsSheet?
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
@@ -161,50 +162,63 @@ struct HomeView: View {
         dualPane: Bool,
         activeId: UUID?
     ) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                HomeHeader(
-                    todos: todos, hasSources: hasSources, openSearch: openSearch,
-                    openSettings: { settingsSheet = .settings },
-                    openInbox: { showingInbox = true },
-                    editInbox: { editingToDos = true },
-                    add: {
-                        adding = true
-                        Analytics.addProjectOpened(.home)
-                    },
-                    reorder: { settingsSheet = .projects }
-                )
-                ForEach(cards, id: \.self) { card in
-                    switch card {
-                    case .toDos:
-                        HomeToDoRow(todos: todos)
-                            .contextMenu {
-                                if !model.settings.demoMode {
-                                    toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
+        let row = adaptive.overviewStatusRow
+        let header = HomeHeader(
+            todos: todos, hasSources: hasSources, openSearch: openSearch,
+            openSettings: { settingsSheet = .settings },
+            openInbox: { showingInbox = true },
+            editInbox: { editingToDos = true },
+            add: {
+                adding = true
+                Analytics.addProjectOpened(.home)
+            },
+            reorder: { settingsSheet = .projects }
+        )
+        return VStack(spacing: 0) {
+            if let row {
+                header
+                    .padding(.horizontal, 16)
+                    // The clock stays on the physical right when the app language flips independently.
+                    .padding(direction == .rightToLeft ? .leading : .trailing, row.clearance)
+                    .padding(.top, row.top)
+                    .padding(.bottom, 12)
+            }
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if row == nil { header }
+                    ForEach(cards, id: \.self) { card in
+                        switch card {
+                        case .toDos:
+                            HomeToDoRow(todos: todos)
+                                .contextMenu {
+                                    if !model.settings.demoMode {
+                                        toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
+                                    }
                                 }
+                                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        case .project(let id):
+                            if let project = projects[id] {
+                                projectCard(project, canReorder: canReorder, dualPane: dualPane, selected: dualPane && activeId == project.id)
                             }
-                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                    case .project(let id):
-                        if let project = projects[id] {
-                            projectCard(project, canReorder: canReorder, dualPane: dualPane, selected: dualPane && activeId == project.id)
                         }
                     }
+                    if model.projects.isEmpty {
+                        EmptyProjects()
+                    }
                 }
-                if model.projects.isEmpty {
-                    EmptyProjects()
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, row == nil ? adaptive.paneTopPadding : 0)
+                // Leave a gap above the floating refresh button at the end of the overview.
+                .padding(.bottom, 24)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, adaptive.paneTopPadding)
-            // Leave a gap above the floating refresh button at the end of the overview.
-            .padding(.bottom, 24)
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
+            .scrollIndicators(.hidden)
+            .modifier(YieldNudgeOnScroll())
+            .clearsTabBar()
+            .refreshable { model.pullOverview() }
         }
-        .scrollIndicators(.hidden)
-        .modifier(YieldNudgeOnScroll())
-        .clearsTabBar()
         .background(Palette.paper)
-        .refreshable { await model.refreshAll() }
+        .ignoresSafeArea(.container, edges: row == nil ? [] : .top)
     }
 
     private func openSearch() {
