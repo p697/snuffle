@@ -152,6 +152,9 @@ final class AppModel {
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
     /// The 收入 tab's detail being read (`readRevenueDetails`).
     @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
+    /// A picker asks for one project. Concurrent pickers extend this set, and the money tab requests
+    /// all eligible projects (nil). Only the current serial pass retains a request.
+    @ObservationIgnored private var revenueRequests: Set<UUID>? = []
     /// What each project's detail was last read for, and when.
     @ObservationIgnored private var revenueDetailRead: [UUID: (key: RevenueDetailKey, at: Date)] = [:]
     @ObservationIgnored private var revenueEventsRead: [UUID: (key: RevenueEventsKey, at: Date, events: [RevenueEvent])] = [:]
@@ -1049,16 +1052,34 @@ final class AppModel {
     /// Reads the detail of each project whose sales changed since its last read, one project at a time (RevenueCat
     /// allows 25 chart reads a minute), and a RevenueCat project's again once an hour has passed for its
     /// subscriptions. A call during a read waits for it; the read picks up what changed meanwhile.
-    func readRevenueDetails() async {
-        revenueDetailTried = [:]
+    func readRevenueDetails(for projectId: UUID? = nil) async {
+        await readRevenueDetails(for: projectId) { [self] project, previous in
+            try await provider.revenueDetail(for: project, previous: previous)
+        }
+    }
+
+    typealias ReadDetail = @MainActor (Project, RevenueDetail?) async throws -> RevenueDetail?
+
+    func readRevenueDetails(for projectId: UUID?, read: @escaping ReadDetail) async {
+        guard !Task.isCancelled else { return }
+        if let projectId {
+            guard moneyProjects.contains(where: { $0.id == projectId && !isLocked($0) }) else { return }
+            revenueRequests?.insert(projectId)
+        } else {
+            revenueRequests = nil
+        }
         if revenueDetailTask == nil {
+            revenueDetailTried = [:]
             let round = revenueDetailRound
             RefreshNetwork().scheduleBackground {
                 revenueDetailTask = Task {
                     while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
-                        await readRevenueDetail(project, key: key, round: round)
+                        await readRevenueDetail(project, key: key, round: round, read: read)
                     }
-                    if round == revenueDetailRound { revenueDetailTask = nil }
+                    if round == revenueDetailRound {
+                        revenueDetailTask = nil
+                        revenueRequests = []
+                    }
                 }
             }
         }
@@ -1067,6 +1088,7 @@ final class AppModel {
 
     private func nextRevenueDetail(now: Date) -> (Project, RevenueDetailKey)? {
         for project in moneyProjects {
+            if let revenueRequests, !revenueRequests.contains(project.id) || isLocked(project) { continue }
             let key = RevenueDetailKey(project: project, snapshot: snapshot(project.id), now: now)
             guard revenueDetailTried[project.id] != key else { continue }
             guard let read = revenueDetailRead[project.id] else { return (project, key) }
@@ -1077,10 +1099,10 @@ final class AppModel {
         return nil
     }
 
-    private func readRevenueDetail(_ project: Project, key: RevenueDetailKey, round: Int) async {
+    private func readRevenueDetail(_ project: Project, key: RevenueDetailKey, round: Int, read: ReadDetail) async {
         let previous = revenueDetails[project.id]
         do {
-            let detail = try await provider.revenueDetail(for: project, previous: previous)
+            let detail = try await read(project, previous)
             guard round == revenueDetailRound else { return }
             revenueDetails[project.id] = detail
             revenueDetailRead[project.id] = (key, Date())
@@ -1109,6 +1131,7 @@ final class AppModel {
         revenueDetailRound += 1
         revenueDetailTask?.cancel()
         revenueDetailTask = nil
+        revenueRequests = []
         revenueDetailRead = [:]
         revenueDetailTried = [:]
         revenueDetails = [:]

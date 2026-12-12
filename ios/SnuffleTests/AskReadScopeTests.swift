@@ -1,0 +1,181 @@
+import SnuffleKit
+import XCTest
+@testable import Snuffle
+
+@MainActor
+final class AskReadScopeTests: XCTestCase {
+    /// All requests use a local read closure. Restore the test host's settings and workspace even on failure.
+    private func withModel(_ workspace: Workspace? = nil, run: (AppModel) async throws -> Void) async rethrows {
+        let priorWorkspace = SharedContainer.workspace.load()
+        let priorSettings = SharedContainer.settings.load()
+        let defaults = UserDefaults.standard
+        let priorConsent = defaults.object(forKey: "askConsent")
+        let priorRevocation = defaults.object(forKey: "askConsentRevokedAt")
+        defer {
+            if let priorWorkspace { SharedContainer.workspace.save(priorWorkspace) } else { SharedContainer.workspace.remove() }
+            if let priorSettings { SharedContainer.settings.save(priorSettings) } else { SharedContainer.settings.remove() }
+            defaults.set(priorConsent, forKey: "askConsent")
+            defaults.set(priorRevocation, forKey: "askConsentRevokedAt")
+        }
+        if let workspace { SharedContainer.workspace.save(workspace) }
+        SharedContainer.settings.save(AppSettings(demoMode: workspace == nil))
+        defaults.set(true, forKey: "askConsent")
+        defaults.removeObject(forKey: "askConsentRevokedAt")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        try await run(model)
+    }
+
+    func testPickerSkipsUnrelatedProjectsUsesFreshDetailAndRetriesOnlyOnNewDemand() async {
+        await withModel { model in
+            let first = DemoWorld.ferryId
+            var calls: [UUID] = []
+            let read: AppModel.ReadDetail = { project, _ in
+                calls.append(project.id)
+                if calls.count == 1 { throw URLError(.timedOut) }
+                return RevenueDetail(projectId: project.id, days: [])
+            }
+            await model.readRevenueDetails(for: DemoWorld.atlasId, read: read)
+            await model.readRevenueDetails(for: UUID(), read: read)
+            XCTAssertTrue(calls.isEmpty)
+            await model.readRevenueDetails(for: first, read: read)
+            XCTAssertEqual(calls, [first])
+            XCTAssertNotNil(model.revenueDetailFailures[first])
+            await model.readRevenueDetails(for: first, read: read)
+            await model.readRevenueDetails(for: first, read: read)
+            XCTAssertEqual(calls, [first, first])
+            XCTAssertNil(model.revenueDetailFailures[first])
+            XCTAssertEqual(Set(model.revenueDetails.keys), [first])
+            await model.readRevenueDetails(for: nil, read: read)
+            XCTAssertEqual(calls, [first, first, DemoWorld.lumenId])
+        }
+    }
+
+    func testConcurrentPickerAndTabReadsCoalesceAndExtendTheSamePass() async throws {
+        for later in [DemoWorld.ferryId, DemoWorld.lumenId, nil] {
+            try await withModel { model in
+                var calls: [UUID] = []
+                let (gate, release) = AsyncStream.makeStream(of: Void.self)
+                let first = Task {
+                    await model.readRevenueDetails(for: DemoWorld.ferryId) { project, _ in
+                        calls.append(project.id)
+                        if calls.count == 1 { for await _ in gate { break } }
+                        return RevenueDetail(projectId: project.id, days: [])
+                    }
+                }
+                defer { release.finish() }
+                let deadline = ContinuousClock.now + .seconds(3)
+                while calls.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertEqual(calls, [DemoWorld.ferryId])
+                Task { @MainActor in release.finish() }
+                await model.readRevenueDetails(for: later) { _, _ in
+                    XCTFail("A second request should join the active pass")
+                    return nil
+                }
+                await first.value
+                let expected = later == DemoWorld.ferryId ? [DemoWorld.ferryId] : [DemoWorld.ferryId, DemoWorld.lumenId]
+                XCTAssertEqual(calls, expected)
+            }
+        }
+    }
+
+    func testModeChangeDropsOutstandingRevenueAndItsRequestedScope() async {
+        await withModel { model in
+            await model.readRevenueDetails(for: DemoWorld.ferryId) { project, _ in
+                model.update { $0.demoMode = false }
+                return RevenueDetail(projectId: project.id, days: [])
+            }
+            XCTAssertTrue(model.revenueDetails.isEmpty)
+            model.update { $0.demoMode = true }
+            await model.readRevenueDetails(for: DemoWorld.lumenId) { project, _ in
+                RevenueDetail(projectId: project.id, days: [])
+            }
+            XCTAssertEqual(Set(model.revenueDetails.keys), [DemoWorld.lumenId])
+        }
+    }
+
+    func testOnlyTheOriginalAuthorizedReadCanRefetchAnImageAndLocalCopiesRemainVisible() async throws {
+        for source in [ConnectorID.github, .linear] {
+            let connection = Connection(connector: source, title: "Example", subtitle: "")
+            let project = Project(name: "Test", tint: .ink, links: [
+                SourceLink(connector: source, connectionId: connection.id, resourceId: "test", name: "Test")
+            ])
+            let workspace = Workspace(projects: [project], connections: [connection])
+            try await withModel(workspace) { model in
+                let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let url = try XCTUnwrap(URL(string: "https://example.invalid/test"))
+                let first = AskImage(source: source, connectionId: connection.id, url: url)
+                let second = AskImage(source: source, connectionId: connection.id, url: url.appending(path: "two"))
+                let third = AskImage(source: source, connectionId: connection.id, url: url.appending(path: "three"))
+                let detached = AskImage(source: source, connectionId: UUID(), url: url)
+                let ids = [first.id, second.id, third.id, detached.id]
+                let step = AskStep(id: "a", title: "Detail", source: source, projectId: project.id,
+                                   items: AskItems(.image, ids: ids), done: true)
+                let valid = AskTurn(question: "Picture", access: AskAccess(projects: [project]).stamp, status: .done,
+                                    steps: [step], answer: AskAnswer(answer: "Pictures", images: ids))
+                var missingGrant = valid
+                missingGrant.id = UUID()
+                missingGrant.access = nil
+                var unrelated = valid
+                unrelated.id = UUID()
+                unrelated.steps[0].projectId = UUID()
+                // A stale checkpoint for a different access stamp cannot authorize the old answer.
+                var stale = valid
+                stale.id = UUID()
+                stale.access = AskAccess(projects: [project, Project(name: "Removed", tint: .ink)]).stamp
+                let checkpoint = FileStore<AskThread>(directory: folder.appending(path: "threads"), name: "\(stale.id.uuidString).json")
+                checkpoint.save(AskThread(api: .responses, model: "official", question: stale.question, context: "{}", history: [],
+                                          tools: [], locale: nil, timeZone: nil, access: AskAccess(projects: [project])))
+                let conversation = AskConversation(projectId: project.id, demo: false, turns: [valid, missingGrant, unrelated, stale])
+                let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+                history.save([conversation])
+                let store = AskStore(model: model, directory: folder)
+                var reads = 0
+                let bytes = Data([1, 2, 3])
+                let fetch: @MainActor (AskImage) async throws -> Data = { _ in
+                    reads += 1
+                    return bytes
+                }
+                let legacy = await store.image(first.id, of: missingGrant.id, fetch: fetch)
+                let mismatched = await store.image(first.id, of: stale.id, fetch: fetch)
+                let wrong = await store.image(first.id, of: unrelated.id, fetch: fetch)
+                let unlinked = await store.image(detached.id, of: valid.id, fetch: fetch)
+                XCTAssertNil(legacy)
+                XCTAssertNil(mismatched)
+                XCTAssertNil(wrong)
+                XCTAssertNil(unlinked)
+                XCTAssertEqual(reads, 0)
+                let turn = valid.id
+                async let initial = store.image(first.id, of: turn, fetch: fetch)
+                async let joined = store.image(first.id, of: turn, fetch: fetch)
+                let results = await [initial, joined]
+                XCTAssertEqual(results, [bytes, bytes])
+                XCTAssertEqual(reads, 1)
+                let interrupted = await store.image(second.id, of: turn) { _ in
+                    model.remove(connection: connection)
+                    return bytes
+                }
+                XCTAssertNil(interrupted)
+                XCTAssertFalse(store.canReadTurn(turn))
+                let cached = await store.image(first.id, of: turn, fetch: fetch)
+                let absent = await store.image(second.id, of: turn, fetch: fetch)
+                XCTAssertEqual(cached, bytes)
+                XCTAssertNil(absent)
+                XCTAssertEqual(reads, 1)
+                // Once the connection returns, there is still no cached copy of the rejected response.
+                SharedContainer.workspace.save(workspace)
+                let restored = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+                let replacement = AskStore(model: restored, directory: folder)
+                let retried = await replacement.image(second.id, of: turn, fetch: fetch)
+                XCTAssertEqual(retried, bytes)
+                XCTAssertEqual(reads, 2)
+                UserDefaults.standard.set(Date.now.addingTimeInterval(10), forKey: "askConsentRevokedAt")
+                let visible = await replacement.image(second.id, of: turn, fetch: fetch)
+                let revoked = await replacement.image(third.id, of: turn, fetch: fetch)
+                XCTAssertEqual(visible, bytes)
+                XCTAssertNil(revoked)
+                XCTAssertEqual(reads, 2)
+            }
+        }
+    }
+}
