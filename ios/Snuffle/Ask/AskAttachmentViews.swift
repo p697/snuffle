@@ -46,16 +46,22 @@ extension AskAttachment {
 
     /// What the person chose, expressed in the same calendar as the chart. The value in the chip must not
     /// silently remain on the latest day after they pick a different one.
-    var selectionLabel: String? {
+    var selectionLabel: String? { selectionText(separator: " · ") }
+
+    fileprivate func selectionText(separator: String) -> String? {
         guard let selection else { return nil }
         if let day = selection["retentionDay"]?.int { return AxisText.period(day, "Day") }
         func short(_ label: String) -> String { AxisText.short(label, .dates(interval: "day")) }
         if let date = selection["date"]?.text { return short(date) }
-        guard let from = selection["comparedFrom"]?.text, let to = selection["comparedTo"]?.text else { return nil }
-        let range = from == to ? short(from) : short(from) + "–" + short(to)
-        return selection["dailyAverage"] == .bool(true)
+        func period(_ key: String) -> String? {
+            guard let from = selection[key + "From"]?.text, let to = selection[key + "To"]?.text else { return nil }
+            return from == to ? short(from) : short(from) + "–" + short(to)
+        }
+        guard let current = period("current"), let range = period("compared") else { return nil }
+        let before = selection["dailyAverage"] == .bool(true)
             ? String(localized: "对比 \(range) 的日均值")
             : String(localized: "对比 \(range)")
+        return current + separator + before
     }
 
     /// The line under its title: the value a number had, the dashboard a chart is on, or that an answer drew it.
@@ -92,7 +98,7 @@ struct AskAttachmentChips: View {
         Button { ask.clearSelection(for: item.id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "line.3.horizontal.decrease").font(.metaIcon)
-                Text(verbatim: label).lineLimit(1)
+                Text(verbatim: label).lineLimit(2).multilineTextAlignment(.leading)
                 Image(systemName: "xmark").font(.metaIcon)
             }
             .font(.system(size: 13, weight: .semibold))
@@ -113,7 +119,7 @@ struct AskAttachmentChips: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(selections) { item in
-                    if let label = item.selectionLabel { filter(item, label: label) }
+                    if let label = item.selectionText(separator: "\n") { filter(item, label: label) }
                 }
                 ForEach(attachments) { item in
                     let thumb = item.thumb(in: model)
