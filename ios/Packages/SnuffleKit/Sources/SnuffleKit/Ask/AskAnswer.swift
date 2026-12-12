@@ -208,6 +208,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         var result = verified(evidence: AskEvidence(thread, cards: cards), charts: charts,
                               reviews: thread.listed(.review), images: thread.listed(.image))
         result.plan = nil
+        if result.reviews.isEmpty {
+            result.answer = AskText.locating(result.cards, in: result.answer)
+        }
         if result.charts.count == 2, result.answer.contains(/\[\[chart1\]\]\s*\[\[chart2\]\]/),
            let paired = AskProjection.pair(result.charts, in: thread) {
             result.exploration = paired
@@ -308,6 +311,11 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             }
         }
         return nil
+    }
+
+    /// Has anything to show after the phone has removed unavailable or invalid references.
+    var hasContent: Bool {
+        !answer.isEmpty || !cards.isEmpty || !charts.isEmpty || !reviews.isEmpty || !images.isEmpty
     }
 
     /// The figures the text does not place, which follow it: charts, then reviews, then pictures.

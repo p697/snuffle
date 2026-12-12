@@ -6,6 +6,13 @@ enum AskSales {
     static let maxDays = RevenueDetail.span / 2
     static let maxParts = 8
 
+    /// Subtract the amounts that the two visible periods actually show. Rounding a
+    /// raw difference instead can disagree by a minor unit or make a zero net nonzero.
+    static func difference(_ current: Double, _ previous: Double, currency: String?) -> Double {
+        let factor = pow(10.0, Double(currency.map(Format.moneyDigits) ?? 2))
+        return ((current * factor).rounded() - (previous * factor).rounded()) / factor
+    }
+
     struct Window {
         let range: Range<Int>
         let before: Range<Int>
@@ -70,6 +77,8 @@ enum AskSales {
             .init(key: "total", value: .obj([
                 "revenue": money(current.revenue), "orders": current.ordersKnown ? .int(current.orders) : .null,
                 "revenueBefore": money(before.revenue), "ordersBefore": before.ordersKnown ? .int(before.orders) : .null,
+                "revenueDelta": partial ? nil : money(difference(current.revenue, before.revenue, currency: currency)),
+                "ordersDelta": !partial && current.ordersKnown && before.ordersKnown ? .int(current.orders - before.orders) : nil,
                 "revenuePerOrder": perOrder(current), "revenuePerOrderBefore": perOrder(before),
                 "changePercent": partial ? nil : .change(current.revenue, from: before.revenue)
             ]))
