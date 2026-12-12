@@ -347,6 +347,14 @@ safe-area fallback):
 
 ### Screen & component guidelines
 
+- **Tabletop on Overview**: a horizontal fold on the wide portrait display opens the desk after 400 ms at
+  65–140 degrees. The desk stays until the hinge leaves 50–150 degrees or is no longer partially open.
+  Exit with the close button to stay on the normal page until the next fold. The cat sits by the fold and
+  returns to the button to refresh. The selected project goes first in the normal manual refresh.
+  The optional 15-minute keep-awake switch ends on exit or interruption. There is no extra polling.
+  Each refreshable, unlocked project keeps up to 48 readings in memory while the desk is visible, pinning
+  the first successful reading (possibly cached) as the timestamped comparison. A new project day, headline,
+  counting rule or currency starts a new baseline. Switching tabs or unfolding discards the replay.
 - **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, ~`867 pt` after the trailing vertical rail)**:
   - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on Duo / regular width, `8 pt` on standard slab iPhone) so top controls share one horizontal baseline and stay clear of Duo's rounded top corners when the status bar is vertical. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
   - **Pane sizing**: on a flat screen, subtract the rail and divider before splitting the remaining width equally

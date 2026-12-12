@@ -68,6 +68,42 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed, "refresh did not finish: \(status.label)")
     }
 
+    func testDeskRefreshReplayAndExit() {
+        let app = launch(["-previewDesk", "-forcePro"])
+        let close = app.buttons["deskClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        let ferry = app.buttons["deskProject-Pocket Ferry"]
+        XCTAssertTrue(ferry.waitForExistence(timeout: 5))
+        ferry.tap()
+        XCTAssertTrue(ferry.isSelected)
+        app.buttons["deskProject-Lumen Notes"].tap()
+        let number = app.descendants(matching: .any)["deskNumber"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        let baseline = number.label
+        XCTAssertFalse(baseline.isEmpty)
+        attach(app, name: "desk-before")
+        let refresh = app.descendants(matching: .any)["refreshButton"].firstMatch
+        refresh.tap()
+        let slider = app.sliders["deskTimeline"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 15))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: slider)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+        let latest = number.label
+        XCTAssertNotEqual(latest, baseline)
+        attach(app, name: "desk-after")
+        slider.adjust(toNormalizedSliderPosition: 0)
+        let back = app.buttons["deskLatest"]
+        XCTAssertTrue(back.waitForExistence(timeout: 4))
+        XCTAssertEqual(number.label, baseline)
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 3))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(refresh.waitForExistence(timeout: 4))
+        homeMenu(app, "homeSearch")
+        XCTAssertTrue(app.textFields["globalSearchField"].waitForExistence(timeout: 5))
+    }
+
     func testAddSheetReopensAfterInteractiveDismissal() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()

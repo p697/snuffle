@@ -7,6 +7,7 @@ import SwiftUI
 /// (`CatPlay`).
 struct RefreshButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
     @Environment(CatDirector.self) private var director
     @Environment(CatPlay.self) private var play
     @GestureState private var held = false
@@ -101,7 +102,8 @@ struct RefreshButton: View {
 
     private func refresh() {
         guard play.takeTap() else { return }
-        model.tapRefresh(first: model.openProjects[tab])
+        let desk = tab == .today ? sheets.deskProject : nil
+        model.tapRefresh(first: desk ?? model.openProjects[tab])
     }
 }
 

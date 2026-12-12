@@ -22,6 +22,7 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var isRegularWidth = false
     /// Physical hinge is partially open (book or tabletop posture on iPhone Duo, iOS 27.1+).
     var isPartiallyFolded = false
+    var nearDeskAngle = false
     /// Measured width of the system's asymmetric side safe area strip when `chrome` is `.verticalRail`; 0 elsewhere.
     var verticalRailWidth: CGFloat = 0
     /// True when the system reserves a vertical side strip (camera/clock/status ring) on either horizontal edge,
@@ -32,6 +33,9 @@ struct AdaptiveMetrics: Equatable, Sendable {
     var usesDualPane: Bool { isRegularWidth && contentWidth >= 680 }
     /// True when content is a wide single column (e.g., iPhone Duo inner portrait 669pt).
     var usesWideSingleColumn: Bool { isRegularWidth && !usesDualPane && contentWidth >= 500 }
+    var usesDesk: Bool {
+        isPartiallyFolded && nearDeskAngle && usesWideSingleColumn && !usesSideRail && sceneHeight > contentWidth
+    }
     /// True on shorter displays like iPhone Duo's 678pt outer screen or 669pt landscape heights.
     var isShortHeight: Bool { sceneHeight < 710 }
     /// True when navigation sits inside the system's vertical side strip rather than at the bottom.
@@ -81,6 +85,12 @@ struct AdaptiveMetrics: Equatable, Sendable {
     static let readableMaxWidth: CGFloat = 580
     /// Maximum width for floating notices, landed bars, and cat nudge bubbles on wide screens.
     static let floatingBarMaxWidth: CGFloat = 390
+
+    /// Hysteresis keeps a small adjustment to the viewing angle from bouncing out of the desk.
+    static func deskAngle(degrees: Double?, wasActive: Bool) -> Bool {
+        guard let degrees else { return false }
+        return (wasActive ? 50...150 : 65...140).contains(degrees)
+    }
 
     /// Resolves adaptive metrics purely from environment traits and window geometry.
     static func resolve(
@@ -205,20 +215,27 @@ private struct AdaptiveTraitReader27<Content: View>: View {
     @ViewBuilder var content: (AdaptiveMetrics) -> Content
     @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
     @State private var hingePartiallyOpen = false
+    @State private var nearDeskAngle = false
 
     var body: some View {
-        content(AdaptiveMetrics.resolve(
+        var metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: horizontalSizeClass,
             verticalSizeClass: verticalSizeClass,
             windowSize: windowSize,
             safeAreaInsets: safeAreaInsets,
             verticalToolbarEdge: toolbarVerticalEdge,
             hingePartiallyOpen: hingePartiallyOpen
-        ))
-        .onHingeChange { _, next in
-            let partial = next.hinge?.status == .partiallyOpen
-            if hingePartiallyOpen != partial { hingePartiallyOpen = partial }
-        }
+        )
+        metrics.nearDeskAngle = nearDeskAngle
+        return content(metrics)
+            .onHingeChange { _, next in
+                let partial = next.hinge?.status == .partiallyOpen
+                let nearRightAngle = AdaptiveMetrics.deskAngle(
+                    degrees: partial ? next.hinge?.angle.degrees : nil, wasActive: nearDeskAngle
+                )
+                if nearRightAngle != nearDeskAngle { nearDeskAngle = nearRightAngle }
+                if hingePartiallyOpen != partial { hingePartiallyOpen = partial }
+            }
     }
 }
 

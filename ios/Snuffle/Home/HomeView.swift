@@ -134,6 +134,7 @@ struct HomeView: View {
                 }
             }
         }
+        .modifier(DeskPresentation(preferred: path.last ?? selectedProjectId))
         #if DEBUG
         // `-openProject "Lumen Notes"` opens that project's page: the site's screenshots use it.
         .task {

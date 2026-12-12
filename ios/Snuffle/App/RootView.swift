@@ -490,6 +490,7 @@ private struct CatNudgeWatcher: View {
             || typing
             || keyFlow
             || sheets.homeSearching
+            || sheets.deskVisible
             || model.isRefreshing
             || model.cat.out
             || model.notice != nil
@@ -743,6 +744,8 @@ final class RootSheets {
     var share: ShareRequest?
     /// Global search expanded at the top of 总览; hides the floating tab bar while open.
     var homeSearching = false
+    var deskProject: UUID?
+    var deskVisible: Bool { deskProject != nil }
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall
