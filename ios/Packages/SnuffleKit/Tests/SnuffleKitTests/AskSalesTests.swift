@@ -28,8 +28,10 @@ struct AskSalesTests {
         order(9.99, daysAgo: 20, country: "JP", plan: "P1Y", kind: .new)
     ])
 
+    static let week = try! AskSales.Window(.init(days: 7, split: nil), zone: utc, now: now)
+
     @Test func setsTheDaysAgainstAsManyBeforeAndSplitsThem() throws {
-        let outcome = AskSales.run(Self.sold, project: Self.ferry, range: 7, split: nil, zone: Self.utc, now: Self.now)
+        let outcome = AskSales.run(Self.sold, project: Self.ferry, window: Self.week, split: nil)
         let json = try AskToolsTests.object(outcome.json.text)
         let total = try #require(json["total"] as? [String: Any])
         #expect(total["revenue"] as? Double == 27.98 && total["orders"] as? Int == 2)
@@ -55,26 +57,142 @@ struct AskSalesTests {
     }
 
     @Test func chartsTheSplitAskedFor() {
-        let outcome = AskSales.run(Self.sold, project: Self.ferry, range: 7, split: .country, zone: Self.utc, now: Self.now)
+        let outcome = AskSales.run(Self.sold, project: Self.ferry, window: Self.week, split: .country)
         #expect(outcome.visual?.split == "country")
         #expect(outcome.visual?.points.map(\.label) == ["FR", "IN", "US"], "France and India sold before, ahead of the US now")
     }
 
     @Test func saysWhenThereIsNoRevenue() throws {
         let quiet = AskToolsTests.project()
-        let json = try AskToolsTests.object(AskSales.run([], project: quiet, range: 7, split: nil, zone: Self.utc, now: Self.now).json.text)
+        let json = try AskToolsTests.object(AskSales.run([], project: quiet, window: Self.week, split: nil).json.text)
         #expect(json["error"] as? String == "not_available")
-        #expect(try AskToolsTests.object(AskSales.run([], project: Self.ferry, range: 7, split: nil, zone: Self.utc, now: Self.now).json.text)["error"] as? String == "failed")
+        #expect(try AskToolsTests.object(AskSales.run([], project: Self.ferry, window: Self.week, split: nil).json.text)["error"] as? String == "failed")
     }
 
     @Test func readsItsArguments() throws {
         let tool = RevenueBreakdownTool()
         #expect(try AskToolsTests.read(tool) == .init(days: 7, split: nil))
         #expect(try AskToolsTests.read(tool, #"{"days":14,"by":"Kind"}"#) == .init(days: 14, split: .kind))
-        #expect(try AskToolsTests.read(tool, #"{"days":30}"#) == .init(days: 15, split: nil), "the days before must fit in 30")
+        #expect(throws: ToolInvalid.self) { try AskToolsTests.read(tool, #"{"days":30}"#) }
         #expect(throws: ToolInvalid.self) { try AskToolsTests.read(tool, #"{"by":"product"}"#) }
         let call = AskToolsTests.call("revenue_breakdown", #"{"days":7}"#)
         #expect(call.title(in: [Self.ferry]) == AskToolsTests.local("近 \(7) 天的钱从哪来"))
         #expect(call.source(in: [Self.ferry]) == .revenueCat)
+    }
+
+    @Test func comparesTheExactWeekdayIgnoringBothTodayAndTheInterveningDays() throws {
+        let args = try AskToolsTests.read(RevenueBreakdownTool(), #"{"days":1,"to":"2026-11-19","compare_to":"2026-11-12"}"#)
+        let window = try AskSales.Window(args, zone: Self.utc, now: Self.now)
+        let result = AskSales.run(Self.sold, project: Self.ferry, window: window, split: nil)
+        let total = try #require(result.json["total"])
+        #expect(window.range == 1..<2 && window.before == 8..<9)
+        #expect(result.json["range"]?["from"] == .string("2026-11-19"))
+        #expect(result.json["before"]?["to"] == .string("2026-11-12"))
+        #expect(result.json["partialDay"] == nil)
+        #expect(total["revenue"]?.text == "0" && total["revenueBefore"]?.text == "39.99")
+        #expect(total["orders"] == .int(0) && total["ordersBefore"] == .int(1))
+        #expect(total["changePercent"]?.text == "-100")
+        #expect(total["revenuePerOrder"] == .null && total["revenuePerOrderBefore"]?.text == "39.99")
+        #expect(result.json["currency"] == .string("USD"))
+        let short = AskSales.run(Array(Self.sold.prefix(8)), project: Self.ferry, window: window, split: nil)
+        #expect(short.json["error"] == .string("failed"))
+    }
+
+    @Test func crossesMonthAndDaylightSavingInTheSourcesCalendar() throws {
+        let clock = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(ISO8601.parse("2026-11-03T03:15:00Z"))
+        let input = RevenueBreakdownTool.Arguments(days: 2, split: nil, to: AskDay("2026-11-01"))
+        let window = try AskSales.Window(input, zone: clock, now: now)
+        #expect(window.range == 1..<3 && window.before == 3..<5)
+        #expect(window.period(window.range)["from"] == .string("2026-10-31"))
+        #expect(window.period(window.before)["to"] == .string("2026-10-30"))
+        #expect(try AskSales.Window(input, zone: .gmt, now: now).range == 2..<4)
+    }
+
+    @Test func onlyOffersSupportedComparisonsAndCharts() throws {
+        var unknown = Self.ferry
+        unknown.metrics.revenue = .posthogEvent(event: "paid", valueProperty: "amount")
+        let result = AskSales.run(Self.sold, project: unknown, window: Self.week, split: nil)
+        #expect(result.json["currency"] == .null && result.visual == nil)
+        #expect(result.json["partialDay"] == .string("2026-11-20"))
+        #expect(result.json["total"]?["changePercent"] == nil)
+        var onlyCountry = Self.sold
+        for index in onlyCountry.indices { onlyCountry[index].split.removeValue(forKey: .plan) }
+        let missing = AskSales.run(onlyCountry, project: Self.ferry, window: Self.week, split: .plan)
+        #expect(missing.visual == nil && missing.json["byCountry"] != nil)
+    }
+
+    @Test func noTransactionsMeasurePreservesRevenueWithoutClaimingZeroSales() throws {
+        let days = RevenueCatClient.days(
+            splits: [.country: ["2026-11-20": ["DE": .init(revenue: 36.75, transactions: nil)]]],
+            proceeds: [:], names: [:], project: Self.ferry.id, today: Self.now, breakdownOnly: true
+        )
+        #expect(days[0].sales.isEmpty && days[0].proceeds == nil)
+        let result = AskSales.run(days, project: Self.ferry, window: Self.week, split: nil)
+        let total = try #require(result.json["total"])
+        #expect(total["revenue"]?.text == "36.75" && total["orders"] == .null && total["revenuePerOrder"] == .null)
+        #expect(JSONValue.parse(result.json.text)?["byCountry"]?.items?.first?["orders"] == .null)
+    }
+
+    @Test func demoOrderAndProductAnswersReconcileAcrossTools() async throws {
+        let shop = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let today = AskDay(AskToolsTests.world.simulatedNow, in: AskOutput.zone(shop))
+        let yesterday = today.adding(days: -1, in: AskOutput.zone(shop))
+        let read = await AskToolsTests.demo("revenue_breakdown", #"{"days":1,"to":"\#(yesterday)"}"#, project: shop)
+        let breakdown = try #require(JSONValue.parse(read.output))
+        let products = try #require(breakdown["byProduct"]?.items)
+        for metric in ["orders", "revenue"] {
+            let result = await AskToolsTests.demo("metric_window", #"{"window":"yesterday","metric":"\#(metric)","breakdown":"product"}"#, project: shop)
+            let window = try #require(JSONValue.parse(result.output))
+            #expect(window["total"]?["current"] == breakdown["total"]?[metric])
+            #expect(window["total"]?["previous"] == breakdown["total"]?[metric + "Before"])
+            for product in products {
+                let row = try #require(window["rows"]?.items?.first { $0.items?.first == product["part"] }?.items)
+                #expect(row[1] == product[metric] && row[2] == product[metric + "Before"])
+            }
+        }
+    }
+
+    @Test func financialToolsStayOnTheConnectedProject() async throws {
+        let atlas = try #require(DemoWorld.projects.first { $0.id == DemoWorld.atlasId })
+        let shop = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        for (name, target) in [("subscription_health", atlas), ("stripe_subscriptions", shop), ("stripe_revenue", shop)] {
+            let result = await AskToolsTests.demo(name, "{}", project: target)
+            #expect(JSONValue.parse(result.output)?["error"]?.string == "not_available")
+        }
+    }
+
+    @Test func currentCancellationShareNeverBorrowsTheMovementWindow() async throws {
+        let ferry = try #require(DemoWorld.projects.first { $0.id == DemoWorld.ferryId })
+        let read = await AskToolsTests.demo("subscription_health", #"{"days":7}"#, project: ferry)
+        let json = try #require(JSONValue.parse(read.output))
+        #expect(json["active"]?.int == 47 && json["cancelling"]?.int == 15)
+        #expect(json["cancellingPercent"]?.double == 31.9)
+        #expect(json["movement"]?["churned"] != nil)
+    }
+}
+
+extension LiveProviderTests {
+    @Test func revenueBreakdownValidatesBeforeReadingAndOnlyAsksForAggregates() async throws {
+        var shop = project
+        shop.metrics.revenue = .posthogEvent(event: "paid", valueProperty: "amount")
+        StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","DE","Monthly",null,null,null,null,null,null,2,18.80],["2026-11-18","US","Monthly",null,null,null,null,null,null,1,9.75]]}"#)])
+        for bad in [
+            #"{"days":0}"#, #"{"days":1.5}"#, #"{"days":15,"to":"2026-11-19"}"#,
+            #"{"from":"2026-11-18"}"#, #"{"to":"2026-11-21"}"#, #"{"to":"2026-11-31"}"#,
+            #"{"days":7,"to":"2026-11-19","compare_to":"2026-11-14"}"#,
+            #"{"days":1,"to":"2026-11-19","compare_to":"2026-10-21"}"#
+        ] {
+            let read = await ask("revenue_breakdown", bad, project: shop)
+            #expect(JSONValue.parse(read.output)?["error"]?.string == "invalid")
+        }
+        #expect(StubProtocol.seen.isEmpty)
+        let result = await ask("revenue_breakdown", #"{"days":1,"to":"2026-11-19"}"#, project: shop)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_sales_days"])
+        let json = try #require(JSONValue.parse(result.output))
+        #expect(json["total"]?["orders"]?.int == 2 && json["total"]?["revenuePerOrder"]?.double == 9.40)
+        #expect(json["total"]?["revenuePerOrderBefore"]?.double == 9.75)
+        #expect(json["byProduct"]?.items?.first?["part"]?.string == "Monthly")
+        #expect(json["currency"] == .null)
     }
 }

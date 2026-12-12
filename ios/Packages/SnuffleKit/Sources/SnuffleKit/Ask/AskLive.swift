@@ -320,7 +320,7 @@ extension LiveProvider {
     // MARK: RevenueCat
 
     /// The 收入 tab's 30 days, read afresh: five RevenueCat charts, or two PostHog queries.
-    func askSales(_ range: Int, split: RevenueDetail.Split?, project: Project, now: Date) async -> AskOutcome {
+    func askSales(_ input: RevenueBreakdownTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         let source: ConnectorID
         let zone: TimeZone
         switch project.metrics.revenue {
@@ -329,8 +329,13 @@ extension LiveProvider {
         case .revenueCat: (source, zone) = (.revenueCat, TimeZone(identifier: "UTC")!)
         case .posthogEvent: (source, zone) = (.posthog, AskOutput.zone(project))
         }
+        let window = try AskSales.Window(input, zone: zone, now: now)
+        if source == .stripe && project.askRevenueCurrency == nil {
+            return AskSales.unknownSettlementCurrency
+        }
         do {
-            return AskSales.run(try await salesDays(for: project, now: now), project: project, range: range, split: split, zone: zone, now: now)
+            let days = try await salesDays(for: project, now: now, breakdownOnly: true)
+            return AskSales.run(days, project: project, window: window, split: input.split)
         } catch {
             return AskRun.failed(source, error)
         }
