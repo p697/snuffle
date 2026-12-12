@@ -597,11 +597,14 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public func listings(for project: Project, at now: Date) -> StoreListings {
         let day: TimeInterval = 86_400
         func appStore(_ regions: [RegionRating], version: String, released: TimeInterval, release: AppRelease) -> StoreListing {
-            StoreListing(
+            var listing = StoreListing(
                 rating: Self.rating(regions),
                 ratingCount: regions.compactMap(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
                 version: version, updated: now.addingTimeInterval(-released * day), release: release, releaseReadAt: now, readAt: now, pagesReadAt: now, sweptAt: now
             )
+            listing.versionReadAt = now
+            listing.versionCountry = regions.first?.country
+            return listing
         }
         /// Google Play gives each country its own average and the whole store's count, never one average.
         func googlePlay(_ package: String, _ count: Int, _ regions: [RegionRating], updated: TimeInterval, installs: String) -> StoreListing {
