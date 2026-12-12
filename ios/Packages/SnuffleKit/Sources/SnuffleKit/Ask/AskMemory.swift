@@ -12,6 +12,24 @@ public struct MemoryNote: Codable, Hashable, Identifiable, Sendable {
     /// Saved by 问问 from what the person said, rather than typed into the list.
     public var fromChat: Bool
 
+    /// A typed project definition can only be reused against the source the person confirmed.
+    public struct Basis: Codable, Hashable, Sendable {
+        public let kind: AskCounting.Kind
+        public let stamp: Data
+
+        public init(kind: AskCounting.Kind, stamp: Data) {
+            self.kind = kind
+            self.stamp = stamp
+        }
+    }
+    public var basis: Basis?
+
+    public func applies(to counting: AskCounting) -> Bool {
+        guard let basis else { return true }
+        guard let projectId else { return false }
+        return basis.stamp == counting.basis(for: basis.kind, in: projectId)
+    }
+
     public init(id: UUID = UUID(), text: String, projectId: UUID? = nil, created: Date = .now, fromChat: Bool) {
         self.id = id
         self.text = text
@@ -55,39 +73,60 @@ public struct MemoryBook: Sendable {
     }
 
     /// The same visibility rule for reading and writing. The caller passes only projects the question may read.
-    public func visible(in ids: Set<UUID>) -> [MemoryNote] {
-        notes.filter { $0.projectId.map(ids.contains) ?? true }
+    public func visible(in ids: Set<UUID>, counting: AskCounting? = nil) -> [MemoryNote] {
+        notes.filter { note in
+            guard note.projectId.map(ids.contains) ?? true else { return false }
+            return counting.map(note.applies(to:)) ?? (note.basis == nil)
+        }
     }
 
     /// A correction pairs a forgotten id and a replacement in order, before any standalone changes. Validate the
     /// entire request before dropping anything, so a bad id or a missing replacement cannot erase a good note.
-    public mutating func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?, now: Date = .now) -> [Change] {
-        guard !answer.remember.isEmpty || !answer.forget.isEmpty,
-              answer.remember.count <= AskNote.limit, answer.forget.count <= MemoryNote.limit else { return [] }
+    public mutating func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?, question: String,
+                               now: Date = .now, counting: AskCounting? = nil) -> [Change]? {
+        guard !answer.memoryRejected else { return nil }
+        guard !answer.remember.isEmpty || !answer.forget.isEmpty else { return [] }
+        guard answer.remember.count <= AskNote.limit, answer.forget.count <= MemoryNote.limit else { return nil }
         let projects = scope.map { id in projects.filter { $0.id == id } } ?? projects
-        guard scope == nil || projects.count == 1 else { return [] }
-        let visible = visible(in: Set(projects.map(\.id)))
+        guard scope == nil || projects.count == 1 else { return nil }
+        let definitions = counting ?? AskCounting(projects: projects)
+        let visible = visible(in: Set(projects.map(\.id)), counting: definitions)
         let byId = Dictionary(grouping: visible, by: Self.shortId)
         var removed: [MemoryNote] = []
         for id in answer.forget {
-            guard let matches = byId[id], matches.count == 1, !removed.contains(matches[0]) else { return [] }
+            guard let matches = byId[id], matches.count == 1, !removed.contains(matches[0]) else { return nil }
             removed.append(matches[0])
+        }
+        if answer.remember.isEmpty {
+            let latest = removed.count == 1 && removed.first?.id == visible.last?.id
+            guard AskNote.isSubstantive(question, allowShortReference: latest) else { return nil }
         }
         var writes: [MemoryNote] = []
         for (index, asked) in answer.remember.enumerated() {
+            guard asked.isAnchored(in: question) else { return nil }
             let text = MemoryNote.clean(asked.text)
-            guard !text.isEmpty else { return [] }
+            guard !text.isEmpty else { return nil }
             let previous = removed.indices.contains(index) ? removed[index] : nil
             let projectId: UUID?
             switch asked.project {
             case AskNote.allProjects: projectId = nil
             case nil: projectId = previous.map(\.projectId) ?? scope
             case let id?:
-                guard let project = AskContext.project(id, in: projects) else { return [] }
+                guard let project = AskContext.project(id, in: projects) else { return nil }
                 projectId = project.id
             }
-            writes.append(MemoryNote(id: previous?.id ?? UUID(), text: text, projectId: projectId, created: now, fromChat: true))
+            var note = MemoryNote(id: previous?.id ?? UUID(), text: text, projectId: projectId, created: now, fromChat: true)
+            if let kind = asked.definition ?? previous?.basis?.kind {
+                guard let projectId, let stamp = definitions.basis(for: kind, in: projectId) else { return nil }
+                note.basis = MemoryNote.Basis(kind: kind, stamp: stamp)
+            }
+            writes.append(note)
         }
+        // A duplicate of an inactive note must be confirmed in the editor. A correction that
+        // merely collides with one must not make its original disappear.
+        guard writes.allSatisfy({ write in
+            !notes.contains { $0.matches(write) && !$0.applies(to: definitions) }
+        }) else { return nil }
         var changes: [Change] = []
         let dropped = Set(removed.map(\.id))
         notes.removeAll { dropped.contains($0.id) }
@@ -145,9 +184,10 @@ public struct MemoryBook: Sendable {
     public static func shortId(_ note: MemoryNote) -> String { String(note.id.uuidString.lowercased().prefix(6)) }
 
     /// The notes as the model reads them, oldest first, and a line when memory is full; nil when there is neither.
-    public static func context(_ notes: [MemoryNote], projects: [Project], full: Bool = false) -> String? {
+    public static func context(_ notes: [MemoryNote], projects: [Project], full: Bool = false, counting: AskCounting? = nil) -> String? {
         let lookup = Dictionary(projects.map { ($0.id, AskContext.id($0)) }, uniquingKeysWith: { first, _ in first })
-        let notes = MemoryBook(notes: notes).visible(in: Set(lookup.keys))
+        let definitions = counting ?? (notes.contains(where: { $0.basis != nil }) ? AskCounting(projects: projects) : nil)
+        let notes = MemoryBook(notes: notes).visible(in: Set(lookup.keys), counting: definitions)
         let fullLine = "Memory is full (\(MemoryNote.limit) notes). Corrections still work, additions need a free slot."
         guard !notes.isEmpty else { return full ? fullLine : nil }
         let list = AskJSON.array(notes.map { note in
@@ -155,6 +195,7 @@ public struct MemoryBook: Sendable {
             return .obj([
                 "id": .string(shortId(note)),
                 "note": .string(note.text),
+                "definition": note.basis.map { .string($0.kind.rawValue) },
                 "project": project.map(AskJSON.string),
                 "saved": .string(day(note.created))
             ])

@@ -539,6 +539,25 @@ struct AskEngineTests {
 
     // MARK: The loop
 
+    @Test(arguments: [AskAPI.messages, .responses])
+    func memoryExcerptsAreValidatedOnlyOnThePhoneAndNeverReplayed(_ api: AskAPI) async throws {
+        let message = #"{"answer":"Saved.","remember":[{"text":"activation means board_open","project":null,"definition":"event","quote":"remember activation means board_open"}]}"#
+        let model = ScriptedModel([api == .messages ? Messages.answerTool(id: "m", json: message) : Responses.answer([message])])
+        let question = "Please remember activation means board_open"
+        var thread = AskThread(api: api, model: "test", question: question, context: "{}", history: [], tools: [], locale: nil, timeZone: nil)
+        let answer = try await engine(model).answer(&thread) { _ in }
+        #expect(answer.remember.first?.isAnchored(in: question) == true)
+        #expect(answer.remember.first?.definition == .event)
+        #expect(thread.hasAnswer)
+        let saved = try JSONEncoder().encode(thread)
+        let reloaded = try JSONDecoder().decode(AskThread.self, from: saved)
+        #expect(reloaded.hasAnswer)
+        let last = try #require(reloaded.items.last)
+        #expect(last.json.contains("Saved."))
+        #expect(!last.json.contains("board_open") && !last.json.contains("quote"))
+        #expect(!String(decoding: try JSONEncoder().encode(answer), as: UTF8.self).contains("quote"))
+    }
+
     @Test func responsesCallsAToolThenAnswersWithCheckedCards() async throws {
         let model = ScriptedModel([
             Responses.toolCall(id: "call_1", name: "metric_window", arguments: #"{"metric":"new_users","project":null,"window":"last_7_days"}"#),

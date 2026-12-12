@@ -300,6 +300,11 @@ The unannotated steps remain the source for numeric verification.
   from that exact attempt with only known reads. Writes, unknown steps or a missing checkpoint require a manual
   retry. An automatic API switch also stops after a write. Withdrawing consent prevents earlier turns from
   entering follow-ups or resuming automatically after consent is granted again.
+  A separate, local digest covers the sources and rules for people and revenue metrics. It excludes
+  changing totals, refresh dates and display names. When it changes, the app starts with fresh context
+  and skips old data-bearing turns. Ordinary conversation can still carry over. A turn that edited its
+  own counting cannot provide cached data or resume automatically, even after an undo. The app keeps
+  the original history readable. No digest appears in the request.
   Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context
@@ -355,6 +360,10 @@ After it, when 问问 keeps notes from what the person said, comes `<memory>`: t
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
 read that project. When 40 are kept, a line after them says memory is full. Answers change the notes (`remember`,
 `forget` below), never a tool: a tool called mid-answer was a scratchpad to some models.
+An optional `definition` identifies a project event or revenue measure. The phone checks its source before
+including it in the list. An event follows the PostHog connection and resource. A revenue measure follows
+its own source, calculation, currency and applicable time zone. The original note stays available for review
+if its source changes. Notes saved before this field existed retain their original scope and text.
 
 ```json
 [{ "id": "48b59b", "note": "Lumen Notes 12 月 1 日在 Product Hunt 上线", "project": "6b5d1a01", "saved": "2026-12-01" }]
@@ -616,10 +625,17 @@ whole object:
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
 - `remember` (≤ 3) holds lasting facts or preferences from the current message in the person's own words.
+  The current schema adds `definition` (`"event"`, `"revenue"`, or null) and `quote` (a short excerpt or null).
+  Older clients supply their own schema. To save, the current client requires the note text within a
+  verbatim excerpt of up to 80 characters of this message. A brief assent alone cannot support a write.
+  The excerpt is used for local validation only and is stripped from saved answers and future model turns.
+  A typed definition requires one readable project with that source.
   `project` is a readable project id, `"all"` for personal or shared notes, or null to inherit the question's
   scope. `forget` holds exact, unique ids from the visible `<memory>` list. A correction pairs an old id and its
   replacement in order, before any standalone changes. A null project on a correction keeps the old scope.
-  Unknown projects, ambiguous or hidden ids and malformed scopes invalidate the changes together. Once the
+  A short assent alone cannot remove a note. A three-ideograph reference may only target one exact id,
+  the most recent visible note. Unknown projects, ambiguous or hidden ids and malformed scopes invalidate
+  the changes together. Once the
   answer finishes, the phone checks the visible notes again and applies each correction as one undoable change,
   even at capacity. The same text can be kept once per scope. A full book declines additions. One-off overrides
   apply only through direct follow-ups and a scheduled task's own question changes no notes.

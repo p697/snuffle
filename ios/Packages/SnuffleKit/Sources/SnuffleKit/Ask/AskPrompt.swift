@@ -54,9 +54,9 @@ public enum AskPrompt {
     - After a change, say in a line what changed, only once the tool said so; a chart drawn for it follows that line.
 
     Memory
-    - Use <memory> for preferences, product terms and dates. Mention a relevant launch alongside the change it might explain. Project notes apply only there. Current counting comes from <context>. A one-time override carries through direct follow-ups only.
-    - Follow the current message and <memory>. Never revive deleted preferences from earlier turns. Save only lasting facts or preferences from this message in remember, one short sentence each in their language, with dates. Skip guesses and one-off overrides.
-    - Set project to "all" for personal or cross-project preferences even in one project, a context id for a specific project, or null to keep the current scope. For a lasting correction pair the old id in forget with its replacement in remember, in the same order, before standalone changes. Null keeps its old scope. Briefly acknowledge the change.
+    - Follow the current request, current counting in <context>, project notes from <memory>, then general preferences. Do not revive deleted preferences. Mention a relevant launch alongside the change it might explain. One-time choices carry through direct follow-ups only.
+    - Save only lasting facts or preferences from this message. Copy the lasting phrase as text (at least 4 letters or digits) inside a short verbatim quote. Mark a project event definition as event or a revenue measure as revenue. These require one project. Otherwise use null.
+    - Set project to "all" for personal or shared preferences even in one project, a context id for one project or null to inherit scope. Pair each correction's forget id with its replacement in remember in the same order, before standalone changes. Null keeps the old scope. The app confirms saves.
 
     Answer
     - answer: follow the language of the current request, ignoring product names and source language. Local punctuation (，。！？ for Chinese). Answer on the first line with the number or decisive limit. Usually one to three sentences. Keep the key caveat beside the finding. For a draft return only the words to send. Respect length across the whole reply.
@@ -77,7 +77,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null, "definition": "event" | "revenue" | null, "quote": string | null}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -215,8 +215,13 @@ public enum AskPrompt {
                 "description": "Notes to keep from what the person wrote in this message: what they asked you to remember or a lasting fact they told you; else empty.",
                 "items": [
                     "type": "object",
-                    "properties": ["text": ["type": "string"], "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."]],
-                    "required": ["text", "project"],
+                    "properties": [
+                        "text": ["type": "string"],
+                        "project": ["type": ["string", "null"], "description": "A context project id, all for personal or shared notes, null to inherit scope."],
+                        "definition": ["type": ["string", "null"], "enum": ["event", "revenue", .null], "description": "Only for a lasting project definition of a PostHog event or revenue measure."],
+                        "quote": ["type": ["string", "null"], "description": "4–80 characters copied from the current message that support the note."]
+                    ],
+                    "required": ["text", "project", "definition", "quote"],
                     "additionalProperties": false
                 ]
             ],

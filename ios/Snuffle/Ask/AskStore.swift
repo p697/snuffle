@@ -53,6 +53,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     /// Grants required by this turn, including its attachments, history, photos and results. Legacy turns stay
     /// visible on the phone but never go back into an outgoing request without proof of access.
     var access: Data?
+    /// Which metric definitions were current when this question started. Never sent to the model.
+    var counting: Data?
     var status = Status.running
     var steps: [AskStep] = []
     /// Only explicit references, separate from the steps and usage of this turn.
@@ -74,6 +76,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var needsPro: TaskBook.Refusal?
     /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
     var memory: [MemoryChange]?
+    var memoryRejected: Bool?
     /// What 问问 changed, or asks to change, in the person's PostHog, counting or app while answering (`AskChange`),
     /// in the order it came: waiting for their go-ahead while the question runs, then with an undo.
     var changes: [AskChange]?
@@ -419,10 +422,29 @@ final class AskStore {
         }
         if arguments.contains("-askMemoryCorrectionFixture"), model.settings.demoMode, let project = model.projects.first,
            memory.save("Original rule", projectId: project.id), let old = memory.notes.last {
-            let answer = AskAnswer(answer: "I'll use your new definition.", remember: [AskNote(text: "New rule")], forget: [MemoryBook.shortId(old)])
-            var turn = AskTurn(question: "Update the definition", status: .done, answer: answer)
-            turn.memory = memory.apply(answer, projects: [project], scope: project.id).map(MemoryChange.init)
+            let answer = AskAnswer(answer: "I'll use your new definition.", remember: [AskNote(text: "New rule", quote: "New rule")], forget: [MemoryBook.shortId(old)])
+            var turn = AskTurn(question: "Update the definition to New rule", status: .done, answer: answer)
+            turn.memory = memory.apply(answer, projects: [project], scope: project.id, question: turn.question)?.map(MemoryChange.init)
             let conversation = AskConversation(projectId: project.id, demo: true, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if arguments.contains("-askMemoryDefinitionFixture"), model.settings.demoMode, var before = model.projects.first {
+            // A saved note for the same local project but its previous analytics source.
+            before.posthog?.projectId += 10
+            let fact = "Activation means board_open"
+            let answer = AskAnswer(answer: "Saved.", remember: [.init(text: fact, definition: .event, quote: fact)])
+            var turn = AskTurn(question: "Remember: " + fact, status: .done, answer: answer)
+            turn.memory = memory.apply(answer, projects: [before], scope: before.id, question: turn.question)?.map(MemoryChange.init)
+            let conversation = AskConversation(projectId: before.id, demo: true, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if arguments.contains("-askMemoryRejectedFixture"), model.settings.demoMode {
+            let answer = AskAnswer(answer: "OK.", remember: [.init(text: "Use net revenue everywhere", quote: "OK")])
+            var turn = AskTurn(question: "OK", status: .done, answer: answer)
+            turn.memoryRejected = memory.apply(answer, projects: model.projects, scope: nil, question: turn.question) == nil
+            let conversation = AskConversation(demo: true, turns: [turn])
             all.append(conversation)
             openId = conversation.id
         }
@@ -694,18 +716,30 @@ final class AskStore {
     func explain(_ item: AskAttachment, counting: MetricSettings) {
         let topic = Self.topic(explaining: item, counting: counting)
         let demo = model.settings.demoMode
-        if let found = all.last(where: { conversation in
-            conversation.demo == demo && conversation.turns.contains { turn in
-                turn.topic == topic && turn.status == .done && (!demo || turn.byRules == true)
-            }
-        }) {
-            show(found.id)
+        if let found = Self.explanation(topic, in: all, demo: demo, projects: projects(for: item.projectId), after: revokedAt) {
+            show(found)
             return
         }
         Analytics.askAttached(item.kind, from: .metricSheet)
         guard let turnId = ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [item], from: .attached) else { return }
         update(turnId) { $0.topic = topic }
         save()
+    }
+
+    /// The same metric settings can now point at another source. Check the current bindings once
+    /// per tap. Older rules-only demos never carried private data and still work offline.
+    static func explanation(_ topic: String, in conversations: [AskConversation], demo: Bool,
+                            projects: [Project], after revocation: Date) -> UUID? {
+        let access = demo ? nil : AskAccess(projects: projects).stamp
+        let counting = demo ? nil : AskCounting(projects: projects).stamp
+        // Explain has always started a new conversation. Read only the opening turn, in at most
+        // the usual 60 conversations even if running tasks temporarily extend the list.
+        return conversations.suffix(Self.keep).last { conversation in
+            guard conversation.demo == demo, let turn = conversation.turns.first,
+                  turn.topic == topic, turn.status == .done, turn.answer != nil else { return false }
+            return demo ? turn.byRules == true
+                : turn.askedAt > revocation && turn.access == access && turn.counting == counting
+        }?.id
     }
 
     /// "explain|<project>|<metric>|<counting>": the counting as a digest of its JSON, which stays the same across launches.
@@ -883,10 +917,12 @@ final class AskStore {
         turn.failure != .interrupted
     }
 
-    static func startsFreshOnRetry(_ turn: AskTurn, kept: AskThread?, currentModel: String?, access: AskAccess, memory: String?, after revocation: Date = .distantPast) -> Bool {
+    static func startsFreshOnRetry(_ turn: AskTurn, kept: AskThread?, currentModel: String?, access: AskAccess, memory: String?,
+                                   after revocation: Date = .distantPast, counting: Data? = nil) -> Bool {
         guard turn.status != .stopped, turn.failure?.code != "state", turn.askedAt > revocation, let kept, !kept.hasAnswer,
               kept.attemptedAt == turn.askedAt, kept.model == currentModel,
-              kept.access == access, kept.memory == memory, kept.question == turn.question else { return true }
+              kept.access == access, kept.memory == memory, kept.question == turn.question,
+              kept.counting == counting, turn.counting == counting else { return true }
         return false
     }
 
@@ -939,7 +975,8 @@ final class AskStore {
         var abandoned: UUID?
         let kept = demo ? nil : thread(turnId).load()
         let model = demo ? nil : (ownModel?.model.transcriptName ?? "official")
-        let fresh = Self.startsFreshOnRetry(turn, kept: kept, currentModel: model, access: inputs.grants, memory: inputs.memory, after: revokedAt)
+        let fresh = Self.startsFreshOnRetry(turn, kept: kept, currentModel: model, access: inputs.grants,
+                                            memory: inputs.memory, after: revokedAt, counting: inputs.counting)
         if automatic, !Self.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: inputs.stamp) {
             update(turnId) { $0.failure = AskFailure(code: "state") }
             save()
@@ -958,6 +995,7 @@ final class AskStore {
             turn.failure = nil
             turn.draft = ""
             turn.answer = nil
+            turn.memoryRejected = nil
             turn.references = nil
             turn.askedAt = .now
         }
@@ -1041,7 +1079,10 @@ final class AskStore {
         let inputs = inputs ?? AskInputs(self, scope: conversation.projectId)
         let stream = AskStream()
         runs[turnId] = stream
-        update(turnId) { $0.access = inputs.stamp }
+        update(turnId) {
+            $0.access = inputs.stamp
+            $0.counting = inputs.counting
+        }
         save()
         stream.task = Task { await drive(turnId, conversationId, stream: stream, inputs: inputs, checkpoint: checkpoint) }
     }
@@ -1062,7 +1103,9 @@ final class AskStore {
             thread = kept
         } else {
             let access = inputs.grants
-            let history = Self.history(before: index, in: conversation, projects: projects, access: inputs.stamp, after: revokedAt)
+            let counting = inputs.counting
+            let history = Self.history(before: index, in: conversation, projects: projects, access: inputs.stamp,
+                                       after: revokedAt, counting: counting)
             let previous = history.last?.turnId.map { self.thread($0) }
             let api = own?.model.provider.api ?? account?.officialAPI ?? .responses
             let name = own?.model.transcriptName ?? "official"
@@ -1078,7 +1121,7 @@ final class AskStore {
             thread = await Task.detached(priority: .userInitiated) {
                 AskThread(
                     api: api, model: name, question: question, context: context, memory: notes, attached: attached, attachedReviews: reviews,
-                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone, access: access
+                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone, access: access, counting: counting
                 )
             }.value
         }
@@ -1143,20 +1186,24 @@ final class AskStore {
             guard canSendToModel else { return }
             try inputs.validate(in: self)
             thread.access = inputs.grants
+            thread.counting = inputs.counting
             thread.attemptedAt = turn.askedAt
             file.saveInBackground(thread)
             let seconds = Date.now.timeIntervalSince(started)
             // Only the person's words become notes: a task's own question changes none.
-            let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId)
+            let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId,
+                                                                     question: turn.question, counting: inputs.definitions)
             let references = conversation.references(for: answer, in: thread, at: index)
             finish(turnId, in: conversationId) { turn in
                 turn.access = inputs.stamp
+                turn.counting = inputs.counting
                 turn.answer = answer
                 turn.references = references
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 turn.status = .done
                 turn.seconds = seconds
-                if !changes.isEmpty { turn.memory = changes.map(MemoryChange.init) }
+                if let changes, !changes.isEmpty { turn.memory = changes.map(MemoryChange.init) }
+                if changes == nil { turn.memoryRejected = true }
             }
             // GitHub signs a private repository's pictures for minutes only: they are kept as soon as the answer lands.
             for id in answer.images { Task { _ = await image(id, of: turnId) } }
@@ -1170,6 +1217,7 @@ final class AskStore {
             if current?.askedAt == turn.askedAt, Self.keepsThread(for: current?.status),
                thread.calls > 0 || current?.failure == .interrupted {
                 thread.access = inputs.grants
+                thread.counting = inputs.counting
                 thread.attemptedAt = turn.askedAt
                 file.saveInBackground(thread)
             }
@@ -1312,9 +1360,18 @@ final class AskStore {
 
     /// Only the trailing answered turns within today's grants. Never cross a scope change or an unverified legacy
     /// turn, even when the previous thread file is gone or the next question uses another provider.
-    static func history(before index: Int, in conversation: AskConversation, projects: [Project], access: Data, after revocation: Date = .distantPast) -> [AskHistoryTurn] {
+    static func history(before index: Int, in conversation: AskConversation, projects: [Project], access: Data,
+                        after revocation: Date = .distantPast, counting: Data? = nil) -> [AskHistoryTurn] {
         let earlier = conversation.turns[..<index].suffix(AskThread.maxHistory * 2)
-        return earlier.reversed().lazy.prefix { $0.status != .done || ($0.access == access && $0.askedAt > revocation) }.compactMap { turn -> AskHistoryTurn? in
+        return earlier.reversed().lazy.prefix { turn in
+            guard turn.status == .done else { return true }
+            guard turn.access == access, turn.askedAt > revocation else { return false }
+            if turn.counting == counting { return true }
+            return turn.counting?.isEmpty != true && turn.steps.isEmpty && turn.references?.isEmpty != false
+                && turn.changes?.isEmpty != false && turn.memory?.contains(where: { $0.note.basis != nil }) != true
+                && turn.answer?.cards.isEmpty != false && turn.answer?.charts.isEmpty != false
+                && turn.attachments?.isEmpty != false && (turn.photoCount ?? 0) == 0
+        }.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
             return AskHistoryTurn(question: turn.asked(projects: projects), answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turn.id, photoCount: turn.photoCount)
         }
@@ -1406,6 +1463,9 @@ final class AskStore {
         if let counting = prepared.counting, !keepCounting(from: counting.before, to: counting.after, of: prepared.change.projectId, by: author) {
             setChange(prepared.change.id, in: turnId) { $0.status = .failed }
             return AskToolResult(callId: call.id, output: #"{"error":"failed","detail":"The project is gone."}"#, title: prepared.title)
+        }
+        if prepared.counting != nil, let id = prepared.change.projectId {
+            inputs.acceptApprovedCounting(in: self, project: id)
         }
         let (result, change) = await provider.perform(prepared)
         setChange(change.id, in: turnId) { $0 = change }
@@ -1663,6 +1723,7 @@ final class AskStore {
         var turn = AskTurn(question: question)
         let readable = task.projects.count == 1 ? projects.filter { $0.id == task.projects[0] } : projects
         turn.access = AskAccess(projects: readable).stamp
+        turn.counting = AskCounting(projects: readable).stamp
         turn.status = .done
         turn.answer = brief.answer
         turn.seconds = seconds
