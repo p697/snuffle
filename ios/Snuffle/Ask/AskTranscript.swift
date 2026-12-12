@@ -1399,6 +1399,8 @@ private struct AskAnswerView: View {
 
     private func select(_ choice: AskChartSelection, for id: String) {
         var next = page
+        // Interacting with a streamed chart counts as reading the full report.
+        if turn.isRunning { next.expanded = true }
         next.selections[id] = choice
         ask.answerReading.remember(next)
         localPage = next
