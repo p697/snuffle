@@ -26,7 +26,7 @@ struct AskInvestigation {
         if let presentation {
             hints.append(presentation)
         } else if let daySeries, !timeline {
-            hints.append("One number or daily average? Give just one short sentence. Cite the exact number (e.g. \(daySeries).summary.averageWholeDay), round only in prose. No chart, highs or lows unless requested. For a trend, show [[\(daySeries)]] with a short plain-language panel title.")
+            hints.append("One number or daily average? Cite \(daySeries).summary.averageWholeDay for its full window only. No chart, highs or lows unless requested. Use a separate baseline ending before the change. For a trend, show [[\(daySeries)]] with a plain title.")
         }
         guard !hints.isEmpty else { return nil }
         let resume = !question.isEmpty && question.utf8.count <= 720 ? "\nOriginal question: \(question)" : ""
@@ -62,9 +62,9 @@ struct AskInvestigation {
             case "metric_daily":
                 daySeries = name
             case "funnel":
-                presentation = "For a funnel show [[\(name)]] with a stages panel. Translate each step into a short action. Give the loss and where it happened."
+                presentation = "For a funnel show [[\(name)]] with view stages, columns [], labels like [\"Open\", \"Buy\"] in the person's language. One plain verb phrase per step, no event codes. Lead with the biggest loss."
             case "retention":
-                presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. No unrequested benchmarks."
+                presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
                 presentation = "For a visual comparison, show [[\(name)]] with a titled panel and plain labels. Skip figures for a simple fact."
             case "revenue_breakdown":

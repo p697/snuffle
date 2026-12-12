@@ -578,6 +578,8 @@ whole object:
   with the same project, source, population filters, dates and calendar can share a single day axis.
   The answer retains both original step IDs. A single daily PostHog trend can also supply both series
   when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
+  For daily summaries a card carries the measured period. Days in progress are excluded from
+  whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
   An optional `title` describes the measure in plain language, without markup, event keys or numeric
   claims. Series, funnel steps and SQL/event split rows may have display labels in source order.
   `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,
