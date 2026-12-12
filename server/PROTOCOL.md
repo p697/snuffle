@@ -273,7 +273,9 @@ The unannotated steps remain the source for numeric verification.
 - At most `callsMax` (16) model calls; the last, or any call once the conversation passes 300,000 characters,
   may not call tools. Most questions take one or two: the budget is for work that builds on what it read (a chart
   checked, changed and checked again).
-- An answer that shows nothing (none, empty, a placeholder, or a few words beside text written outside the `answer`
+- Follow-up drafts for a retained review can display as plain text. The app checks the project's original
+  review number and store before using it. A historical reference cannot create a publish action.
+- An answer that shows nothing after reference verification (none, empty, a placeholder, or a few words beside text written outside the `answer`
   tool, which is never shown) is asked for once more within the same budget.
 - At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
