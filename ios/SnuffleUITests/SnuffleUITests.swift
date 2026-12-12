@@ -2487,10 +2487,16 @@ final class SnuffleUITests: XCTestCase {
             app.launch()
             let receipt = app.descendants(matching: .any)["memoryChange"].firstMatch
             XCTAssertTrue(receipt.waitForExistence(timeout: 8))
-            XCTAssertTrue(waitUntil(5) { app.buttons["memoryUndo"].isHittable })
+            // The selectable transcript hosts SwiftUI controls. Exercise the action and its result directly.
+            let undo = app.buttons["memoryUndo"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            attach(app, name: "memory-receipt-" + language)
+            undo.tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
             receipt.tap()
             let row = app.buttons["memoryNote-0"]
             XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains("Original rule"))
             row.tap()
             checkMemoryKeyboard(app, editing: true)
             XCTAssertTrue(app.buttons["memoryEditCancel"].isHittable)
