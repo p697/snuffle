@@ -3638,6 +3638,37 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-evidence-\(language)")
     }
 
+    func testAskRetentionFollowUpKeepsItsChosenDayWhenReopened() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askEvidenceFixture", "-tab", "ask"])
+        let first = app.buttons["askRetentionDay-1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 7))
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        first.tap()
+        let plot = app.descendants(matching: .any)["askRetentionReading"].firstMatch
+        XCTAssertTrue(plot.label.contains("512"), plot.label)
+        let follow = app.buttons["askAttachChart"].firstMatch
+        if !follow.isHittable { app.swipeDown() }
+        follow.tap()
+        let choice = app.buttons["askRemoveSelection"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 4))
+        XCTAssertTrue(choice.label.contains("1"), choice.label)
+        let value = app.staticTexts["askAttachmentValue"].firstMatch
+        XCTAssertTrue(value.waitForExistence(timeout: 4))
+        XCTAssertTrue(value.label.contains("32"), value.label)
+        attach(app, name: "follow-up-retention")
+        app.buttons["askSend"].tap()
+        let match = NSPredicate(format: "identifier BEGINSWITH 'askAttached-step-' AND identifier ENDSWITH '-ret'")
+        let sent = app.buttons.matching(match).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 7))
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        attach(app, name: "follow-up-retention-sent")
+        sent.tap()
+        XCTAssertTrue(app.buttons["完成"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        XCTAssertTrue(plot.label.contains("512"), plot.label)
+        attach(app, name: "follow-up-retention-reopened")
+    }
+
     func testAskDateRequiresAnExplicitFollowUpAndCanBeRemoved() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askTrendFixture", "-tab", "ask"])
         app.buttons["askAll"].tap()
@@ -3697,6 +3728,11 @@ final class SnuffleUITests: XCTestCase {
         let plot = app.descendants(matching: .any)["askTrendPlot"].firstMatch
         let reading = app.descendants(matching: .any)["askTrendReading"].firstMatch
         XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        // On short displays the jump button can sit exactly over the middle bar. Start with the
+        // whole plot in view, then drag vertically from the same bar whose tap just changed the date.
+        let jump = app.buttons["askJump"].firstMatch
+        if jump.exists && jump.isHittable { jump.tap() }
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
         XCTAssertTrue(reading.label.contains("1,540"), reading.label)
         XCTAssertTrue(reading.label.contains("今天"), reading.label)
         attach(app, name: "dense-trend")
@@ -3711,7 +3747,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(reading.label.contains("408"), reading.label)
         attach(app, name: "dense-trend-selected")
         let y = plot.frame.midY
-        let start = point(7)
+        let start = point(3)
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
         XCTAssertTrue(!plot.exists || plot.frame.midY > y + 50)
         app.swipeUp()

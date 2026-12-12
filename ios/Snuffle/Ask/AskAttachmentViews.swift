@@ -283,13 +283,35 @@ struct AskAttachedCard: View {
 /// in the picker.
 struct AskAttachmentPreview: View {
     var attachment: AskAttachment
+    @State private var browsing: AskChartSelection?
+
+    /// A grouped projection can show two columns even when its underlying chart draws the total.
+    /// In that case keep the selected row together above the original chart.
+    private var chosenSeries: String? {
+        guard let label = attachment.selectionLabel, let items = attachment.selection?["series"]?.items else { return nil }
+        let currency = attachment.selection?["currency"]?.text
+        let readings = items.prefix(2).compactMap { item -> String? in
+            guard let name = item["name"]?.text, let number = item["value"]?.double else { return nil }
+            let value = currency.map { Format.money(number, currency: $0) } ?? Format.decimal(number)
+            return name + " " + value
+        }
+        return ([label] + readings).joined(separator: " · ")
+    }
 
     var body: some View {
         if let chart = attachment.selectedChart {
+            let grouped = chosenSeries
+            if let grouped {
+                Text(verbatim: grouped).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            }
             if chart.kind == .insight {
                 AskInsightView(visual: chart, title: attachment.title, projectId: attachment.projectId)
             } else {
-                AskChartView(visual: chart, title: attachment.title, source: nil)
+                let original = AskChartSelection(day: attachment.selection?["retentionDay"]?.int,
+                                                 date: grouped == nil ? attachment.selection?["date"]?.text : nil)
+                AskChartView(visual: chart, title: attachment.title, source: nil,
+                             snapshot: browsing ?? original, onSelection: { browsing = $0 })
             }
         }
     }
@@ -299,6 +321,8 @@ struct AskAttachmentPreview: View {
 private struct AskAttachmentSheet: View {
     var attachment: AskAttachment
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.adaptive) private var adaptive
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -319,7 +343,8 @@ private struct AskAttachmentSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(adaptive.isShortHeight || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .disableVerticalToolbarIfAvailable()
     }
 }
 
