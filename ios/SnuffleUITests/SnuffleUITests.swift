@@ -3402,14 +3402,17 @@ final class SnuffleUITests: XCTestCase {
         earlier.tap()
         let newer = app.buttons["askNewerCharts"]
         XCTAssertTrue(newer.waitForExistence(timeout: 4))
-        XCTAssertNotEqual(charts.firstMatch.identifier, id)
+        let second = charts.firstMatch.identifier
+        XCTAssertNotEqual(second, id)
         charts.firstMatch.tap()
         newer.tap()
         XCTAssertTrue(app.buttons[id].isSelected)
         attach(app, name: "ask-picker-history")
         app.buttons["askAttachDone"].tap()
-        let chips = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-'"))
-        XCTAssertTrue(chips.element(boundBy: 1).waitForExistence(timeout: 4))
+        for row in [id, second] {
+            let chip = row.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            XCTAssertTrue(app.descendants(matching: .any)[chip].firstMatch.waitForExistence(timeout: 4))
+        }
     }
 
     func testAskExplorationPairAttachment() {
