@@ -48,8 +48,8 @@ public enum AskDialect {
     /// Anthropic's models that write progress updates (Claude Sonnet 5.5, Opus 5.5) hold back a reply that follows a
     /// tool result until it is complete, so an answer written as text arrives all at once, seconds after it was
     /// begun. A tool's input streams as it is written (`eager_input_streaming`), so the answer is given through this
-    /// tool instead, its input being the answer object. Offered on every call so the tools never change within a
-    /// conversation; a `final` call cannot call it and answers as text in the answer's JSON format.
+    /// tool instead, its input being the answer object. Keep the tool prefix stable up to the last permitted
+    /// call. That call cannot use a tool and receives the same schema for text output instead.
     static let answerTool = "answer"
 
     /// Text before a tool call comes back hidden as a progress update, so an answer written there and pointed at
@@ -59,7 +59,7 @@ public enum AskDialect {
     private static var answerSpec: JSONValue {
         [
             "name": .string(answerTool),
-            "description": "Your answer, the only thing the person sees: text outside it is never shown. Call it alone, as your last step, once nothing in the instructions calls for another read: a why has tested its likely causes (and, with a move of 20% or more, what the team changed), an event whose meaning was in doubt has been looked up, and no next step you would suggest is a read you could make now. Fill it as the answer format says: the whole answer, cards, figures by their markers, reviews, followUps, and mood, how the news lands for them (concerned for a drop, glad or cheer for good news).",
+            "description": "Give the complete user-visible answer here, alone. Outside text is hidden. For explanations first check the relevant change history and distinguish a measured driver from an unverified cause. For a simple fact stop as soon as it is supported.",
             "input_schema": AskPrompt.answerSchema,
             // Held to the schema as the text answer was, and still streamed.
             "strict": true,
@@ -236,8 +236,12 @@ public enum AskDialect {
                 "tool_choice": ["type": final ? "none" : "auto"],
                 "cache_control": ["type": "ephemeral"]
             ]
-            // Only a call that cannot use the `answer` tool is held to the answer's shape as text.
-            if final { body.set("output_config", ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]]) }
+            // The final call cannot run tools. Keep the answer schema in only one place:
+            // counting its nullable fields twice can exceed the provider's grammar budget.
+            if final {
+                body.set("tools", .array((specs.items ?? []).filter { $0["name"]?.text != answerTool }))
+                body.set("output_config", ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]])
+            }
             return body
         case .chat:
             let system: JSONValue = ["role": "system", "content": .string(AskPrompt.instructions + "\n\n" + AskPrompt.answerShape)]
@@ -267,17 +271,25 @@ public enum AskDialect {
         return body
     }
 
-    /// The tool results of one call, in the order the model made the calls.
-    static func outputs(_ api: AskAPI, _ results: [(id: String, output: String)]) -> [JSONValue] {
+    /// A checkpoint is a phone-generated instruction, separate from the untrusted contents
+    /// of reads. Messages accepts it after all tool_result blocks in the same message.
+    static func outputs(_ api: AskAPI, _ results: [(id: String, output: String)], checkpoint: String? = nil) -> [JSONValue] {
+        guard !results.isEmpty else { return [] }
+        var items: [JSONValue]
         switch api {
         case .responses:
-            return results.map { ["type": "function_call_output", "call_id": .string($0.id), "output": .string($0.output)] }
+            items = results.map { ["type": "function_call_output", "call_id": .string($0.id), "output": .string($0.output)] }
+            if let checkpoint { items.append(["role": "user", "content": .string(checkpoint)]) }
         case .messages:
-            guard !results.isEmpty else { return [] }
-            return [["role": "user", "content": .array(results.map { ["type": "tool_result", "tool_use_id": .string($0.id), "content": .string($0.output)] })]]
+            items = results.map { ["type": "tool_result", "tool_use_id": .string($0.id), "content": .string($0.output)] }
+            if let checkpoint {
+                items.append(["type": "text", "text": .string("Use the answer tool to reply. " + checkpoint)])
+            }
+            return [["role": "user", "content": .array(items)]]
         case .chat:
-            return results.map { ["role": "tool", "tool_call_id": .string($0.id), "content": .string($0.output)] }
+            items = results.map { ["role": "tool", "tool_call_id": .string($0.id), "content": .string($0.output)] }
         }
+        return items
     }
 
     static func reader(_ api: AskAPI) -> any AskReader {
