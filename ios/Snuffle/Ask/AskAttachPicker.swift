@@ -170,11 +170,11 @@ struct AskAttachPicker: View {
 
     /// The charts drawn under this conversation's answers, newest first.
     private var answerCharts: [AskAttachment] {
-        (conversation?.turns ?? []).reversed().flatMap { turn -> [AskAttachment] in
-            let shown = turn.answer?.charts ?? []
-            return shown.compactMap { id in
-                guard let step = turn.steps.first(where: { $0.id == id }), let visual = step.visual, let project = step.projectId else { return nil }
-                return .answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: project, at: turn.askedAt)
+        var seen = Set<String>()
+        return (conversation?.turns ?? []).reversed().flatMap { turn -> [AskAttachment] in
+            (turn.answer?.charts ?? []).compactMap { id in
+                guard let item = turn.chartAttachment(id), seen.insert(item.id).inserted else { return nil }
+                return item
             }
         }
     }

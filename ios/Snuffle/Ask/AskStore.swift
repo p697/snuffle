@@ -28,6 +28,8 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var own: Bool?
     var searching = false
     var done = false
+    /// A later answer may show this chart without refreshing it.
+    var readAt: Date?
 
     /// Every connector this step reads, falling back to `source` for older persisted steps.
     var resolvedSources: [ConnectorID] {
@@ -53,6 +55,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var access: Data?
     var status = Status.running
     var steps: [AskStep] = []
+    /// Only explicit references, separate from the steps and usage of this turn.
+    var references: [String: Reference]?
     /// The answer text as it streams in, markers and all.
     var draft = ""
     var answer: AskAnswer?
@@ -93,14 +97,37 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
         AskAttachment.mention(attachments ?? [], projects: projects).map { "\(question)\n(\($0))" } ?? question
     }
 
-    func step(for card: AskCard) -> AskStep? {
-        card.callId.flatMap { id in steps.first { $0.id == id } }
+    /// On disk, a pointer to the original turn. Resolve it once on load, never copy a chart or query to disk.
+    struct Reference: Codable, Hashable {
+        let turnId: UUID
+        var step: AskStep?
+
+        enum CodingKeys: String, CodingKey { case turnId }
+    }
+
+    func step(_ id: String?) -> AskStep? {
+        guard let id else { return nil }
+        return references?[id]?.step ?? steps.first { $0.id == id }
+    }
+
+    func step(for card: AskCard) -> AskStep? { step(card.callId) }
+
+    func origin(of callId: String?) -> UUID {
+        callId.flatMap { references?[$0]?.turnId } ?? id
+    }
+
+    func chartAttachment(_ id: String) -> AskAttachment? {
+        guard let step = step(id), let visual = step.visual, let project = step.projectId else { return nil }
+        return .answerChart(step: id, title: step.title, visual: visual, query: step.query, project: project,
+                            at: step.readAt ?? askedAt, originTurn: origin(of: id))
     }
 
     /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
     /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
     func figure(named name: String) -> AskFigure? {
         if let step = steps.first(where: { $0.visual != nil && ($0.name == name || $0.id == name) }) { return .chart(step.id) }
+        if let step = references?.values.first(where: { $0.step?.name == name || $0.step?.id == name })?.step,
+           step.visual != nil { return .chart(step.id) }
         if let dot = name.lastIndex(of: "."), let number = Int(name[name.index(after: dot)...]) {
             let result = String(name[..<dot])
             guard let items = steps.first(where: { $0.name == result || $0.id == result })?.items,
@@ -129,6 +156,36 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 
     var title: String { turns.first?.heading ?? "" }
     var isRunning: Bool { turns.contains(where: \.isRunning) }
+
+    /// Each answer cites at most four charts and six pairs of numbers. Resolve them once in the same
+    /// bounded slice as AskStore.history. A missing or removed turn cannot redirect a reference.
+    func references(for answer: AskAnswer, in thread: AskThread, at index: Int) -> [String: AskTurn.Reference]? {
+        var selected: [String: AskTurn.Reference] = [:]
+        for (id, source) in thread.citedEarlier(by: answer) {
+            guard let turn = source.turnId else { continue }
+            let reference = AskTurn.Reference(turnId: turn)
+            guard let resolved = resolve(reference, id: id, at: index),
+                  resolved.step?.projectId == source.projectId, resolved.step?.source == source.source else { continue }
+            selected[id] = resolved
+        }
+        return selected.isEmpty ? nil : selected
+    }
+
+    private func resolve(_ reference: AskTurn.Reference, id: String, at index: Int) -> AskTurn.Reference? {
+        guard turns.indices.contains(index),
+              let original = turns[..<index].suffix(AskThread.maxHistory * 2).first(where: { $0.id == reference.turnId }),
+              original.status == .done,
+              var step = original.steps.first(where: { $0.id == id && $0.done && $0.failure == nil }) else { return nil }
+        step.readAt = step.readAt ?? original.askedAt
+        return AskTurn.Reference(turnId: reference.turnId, step: step)
+    }
+
+    mutating func restoreReferences(at index: Int) {
+        guard let pointers = turns[index].references else { return }
+        var resolved: [String: AskTurn.Reference] = [:]
+        for (id, pointer) in pointers { resolved[id] = resolve(pointer, id: id, at: index) }
+        turns[index].references = resolved.isEmpty ? nil : resolved
+    }
 }
 
 /// 问问: the conversations on this phone, the allowance left, and the questions running. Each runs on the phone
@@ -267,6 +324,7 @@ final class AskStore {
         var loaded = store.load() ?? []
         for c in loaded.indices {
             for t in loaded[c].turns.indices {
+                loaded[c].restoreReferences(at: t)
                 // A question that was running when the app was closed did not finish.
                 if loaded[c].turns[t].isRunning {
                     loaded[c].turns[t].status = .failed
@@ -326,6 +384,22 @@ final class AskStore {
         if arguments.contains("-askConsented") {
             consented = true
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
+        }
+        if arguments.contains("-askInlineNumberFixture") {
+            let title = String(localized: "新增")
+            var card = AskCard(label: title, value: 1_248, source: "posthog", callId: "inline")
+            card.field = "total.current"
+            let answer = AskAnswer(answer: "\(card.text(card.value))[1] · \(title)", cards: [card])
+            var turn = AskTurn(question: title, status: .done, answer: answer)
+            turn.steps = [.init(id: "inline", title: title, source: .posthog, projectId: model.projects.first?.id, done: true, readAt: .now)]
+            let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if arguments.contains("-askEvidenceFixture") {
+            let conversation = Self.evidenceFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            all.append(conversation)
+            openId = conversation.id
         }
         if arguments.contains("-askTrendFixture") {
             var conversation = Self.followUpFixture(demo: model.settings.demoMode)
@@ -484,7 +558,8 @@ final class AskStore {
     @discardableResult
     func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
-        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit else { return nil }
+        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit,
+              canAttach(attachments) else { return nil }
         if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
         // Photos alone go as they are: the person is showing something, not asking for it to be read.
         guard !text.isEmpty || !photos.isEmpty else { return nil }
@@ -589,9 +664,25 @@ final class AskStore {
         return pending
     }
 
+    /// The same project can point to a different account or source since an answer was read. Only check
+    /// on an explicit action, never while drawing the picker or scrolling the conversation.
+    func canReadAttachment(_ item: AskAttachment) -> Bool {
+        if let origin = item.originTurn { return canReadTurn(origin) }
+        return item.kind != .answerChart
+    }
+
+    private func canAttach(_ items: [AskAttachment]) -> Bool {
+        guard items.allSatisfy({ canReadAttachment($0) }) else {
+            projectIssue = AskFailure(code: "invalid")
+            return false
+        }
+        return true
+    }
+
     /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
     /// `suggestions` to start with.
     func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
+        guard canAttach([item]) else { return }
         goHome()
         attached = [item]
         attachedSuggestions = suggestions
@@ -602,7 +693,7 @@ final class AskStore {
     /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
     /// twice is once, and past `AskAttachment.limit` nothing more is added.
     func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
-        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit else { return }
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit, canAttach([item]) else { return }
         attached.append(item)
         attachedSuggestions = []
         Analytics.askAttached(item.kind, from: entry)
@@ -610,8 +701,10 @@ final class AskStore {
 
     /// What the picker settled on, in the order picked: it replaces what goes with the next question.
     func setAttached(_ items: [AskAttachment], from entry: Analytics.AttachEntry) {
+        let picked = Array(items.prefix(AskAttachment.limit))
+        guard canAttach(picked) else { return }
         let known = Set(attached.map(\.id))
-        attached = Array(items.prefix(AskAttachment.limit))
+        attached = picked
         attachedSuggestions = []
         for item in attached where !known.contains(item.id) { Analytics.askAttached(item.kind, from: entry) }
     }
@@ -728,7 +821,7 @@ final class AskStore {
         let projectId = all[c].projectId
         let attachments = turn.attachments ?? []
         let inputs = AskInputs(self, scope: projectId)
-        guard attachments.isEmpty || (inputs.permits(attachments) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
+        guard attachments.isEmpty || (inputs.permits(attachments, in: self) && (turn.access == inputs.stamp || canReadTurn(turnId))) else {
             finish(turnId, in: all[c].id) {
                 $0.status = .failed
                 $0.failure = AskFailure(code: "invalid")
@@ -757,6 +850,7 @@ final class AskStore {
             turn.failure = nil
             turn.draft = ""
             turn.answer = nil
+            turn.references = nil
             turn.askedAt = .now
         }
         all[c].updatedAt = .now
@@ -892,7 +986,7 @@ final class AskStore {
         }
         do {
             if let scopeFailure { throw scopeFailure }
-            guard inputs.permits(turn.attachments ?? []) else { throw AskFailure(code: "invalid") }
+            guard inputs.permits(turn.attachments ?? [], in: self) else { throw AskFailure(code: "invalid") }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -939,9 +1033,11 @@ final class AskStore {
             let seconds = Date.now.timeIntervalSince(started)
             // Only the person's words become notes: a task's own question changes none.
             let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId)
+            let references = conversation.references(for: answer, in: thread, at: index)
             finish(turnId, in: conversationId) { turn in
                 turn.access = inputs.stamp
                 turn.answer = answer
+                turn.references = references
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 turn.status = .done
                 turn.seconds = seconds
@@ -1088,6 +1184,7 @@ final class AskStore {
                     turn.steps[index].projectId = result.projectId
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
+                    turn.steps[index].readAt = .now
                     turn.steps[index].visual = result.visual
                     turn.steps[index].name = result.name
                     turn.steps[index].items = result.items
@@ -1737,6 +1834,42 @@ final class AskStore {
     // MARK: Pictures
 
     #if DEBUG
+    /// Synthetic first read followed by an answer reusing the chart and citing two separate windows.
+    private static func evidenceFixture(demo: Bool, project: UUID) -> AskConversation {
+        let days = [
+            AskVisual.RetentionDay(day: 1, returned: 512, eligible: 1_600),
+            AskVisual.RetentionDay(day: 3, returned: 320, eligible: 1_600),
+            AskVisual.RetentionDay(day: 7, returned: 192, eligible: 1_600),
+            AskVisual.RetentionDay(day: 14, returned: 128, eligible: 1_600),
+            AskVisual.RetentionDay(day: 30, returned: 60, eligible: 1_200)
+        ]
+        var rates = Array<Double?>(repeating: nil, count: 31)
+        rates[0] = 1
+        for day in days { rates[day.day] = day.rate }
+        let retention = InsightResult.Retention(period: "Day", rows: [
+            .init(date: InsightResult.day("2026-10-12"), size: 800, rates: rates),
+            .init(date: InsightResult.day("2026-10-19"), size: 800, rates: rates, partial: 30)
+        ], mean: rates)
+        var chart = AskVisual(kind: .retention, points: [], retention: retention)
+        chart.retentionDays = days
+        let title = String(localized: "留存")
+        var first = AskTurn(question: title, status: .done, answer: AskAnswer(answer: title))
+        first.steps = [
+            AskStep(id: "ret", title: title, source: .posthog, projectId: project, visual: chart, name: "r1", done: true),
+            AskStep(id: "a", title: "Nov 23", source: .posthog, projectId: project, query: "SELECT 5", name: "r2", done: true),
+            AskStep(id: "b", title: "Nov 16", source: .posthog, projectId: project, query: "SELECT 4", name: "r3", done: true)
+        ]
+        let card = AskCard(label: title, value: 5, format: "percent", previous: 4, previousLabel: "Nov 16", source: "posthog", callId: "a", previousCallId: "b")
+        let summary = AxisText.period(30, "Day") + " · " + card.text(card.value)
+        let answer = AskAnswer(answer: "\(summary)[1]\n[[chart1]]", cards: [card], charts: ["ret"])
+        var latest = AskTurn(question: title, status: .done, answer: answer)
+        latest.seconds = 1.2
+        latest.references = Dictionary(uniqueKeysWithValues: first.steps.map { ($0.id, AskTurn.Reference(turnId: first.id)) })
+        var conversation = AskConversation(projectId: project, demo: demo, turns: [first, latest])
+        conversation.restoreReferences(at: 1)
+        return conversation
+    }
+
     /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
     /// An answer long enough to scroll, with questions to go on with at its foot.
     private static func followUpFixture(demo: Bool) -> AskConversation {

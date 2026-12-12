@@ -3288,6 +3288,57 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskInlineNumberOpensEvidence() {
+        let app = launch(["-askConsented", "-tab", "ask", "-askInlineNumberFixture"])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["askCard-1"].exists)
+        attach(app, name: "ask-inline-number")
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 20, dy: 0)).tap()
+        XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["PostHog"].firstMatch.exists)
+        attach(app, name: "ask-inline-evidence")
+    }
+
+    func testAskReusedChartAndComparisonSources() { checkAskEvidence(language: "zh-Hans") }
+    func testAskEvidenceGermanLayout() { checkAskEvidence(language: "de") }
+    func testAskEvidenceArabicLayout() { checkAskEvidence(language: "ar") }
+
+    private func checkAskEvidence(language: String) {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askEvidenceFixture", "-tab", "ask"], language: language)
+        app.launch()
+        let reading = app.descendants(matching: .any)["askRetentionReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 6))
+        XCTAssertTrue(reading.label.contains("60"), reading.label)
+        let card = app.buttons["askCard-1"].firstMatch
+        // A localized percent marker belongs to the text above the chart, never a loose card below it.
+        XCTAssertLessThan(card.frame.maxY, reading.frame.minY)
+        let first = app.buttons["askRetentionDay-1"].firstMatch
+        let last = app.buttons["askRetentionDay-30"].firstMatch
+        XCTAssertTrue(first.exists && last.exists)
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        attach(app, name: "ask-retention-\(language)")
+        first.tap()
+        XCTAssertTrue(reading.label.contains("512"), reading.label)
+        last.tap()
+        XCTAssertTrue(reading.label.contains("60"), reading.label)
+        let weeks = app.buttons["askRetentionWeeks"].firstMatch
+        XCTAssertTrue(weeks.exists)
+        if weeks.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        weeks.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askRetentionCohorts"].firstMatch.waitForExistence(timeout: 4))
+        if weeks.frame.maxY > app.frame.height * 0.55 { app.swipeUp() }
+        attach(app, name: "ask-retention-weeks-\(language)")
+        if card.frame.midY < app.frame.height * 0.19 { app.swipeDown() }
+        card.tap()
+        XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 23'")).firstMatch.exists)
+        let prior = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PostHog' AND label CONTAINS 'Nov 16'")).firstMatch
+        XCTAssertTrue(prior.exists)
+        XCTAssertLessThan(prior.frame.midY, app.buttons["askCardFollowUp"].frame.minY)
+        attach(app, name: "ask-evidence-\(language)")
+    }
+
     func testAskDenseTrendSelectionAndScrolling() {
         let app = launch(["-askConsented", "-askTrendFixture"])
         app.buttons["tab-ask"].tap()

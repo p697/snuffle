@@ -48,7 +48,7 @@ final class AskInputs {
     }
 
     /// An all-project chart is only meaningful in its original all-project scope.
-    func permits(_ attachments: [AskAttachment]) -> Bool {
-        attachments.allSatisfy { $0.projectId.map(projectIds.contains) ?? (scope == nil) }
+    func permits(_ attachments: [AskAttachment], in store: AskStore) -> Bool {
+        attachments.allSatisfy { ($0.projectId.map(projectIds.contains) ?? (scope == nil)) && store.canReadAttachment($0) }
     }
 }

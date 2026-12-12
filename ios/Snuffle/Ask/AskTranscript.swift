@@ -185,24 +185,31 @@ struct AskTranscript: View {
             if let turn = conversation.turns.first(where: { $0.id == shown.turnId }), let cards = turn.answer?.cards, cards.indices.contains(shown.index - 1) {
                 let card = cards[shown.index - 1]
                 let step = turn.step(for: card)
-                AskCardSheet(card: card, number: shown.index, step: step, links: (turn.answer?.links ?? []).filter(\.isWeb)) {
+                let comparison = card.previousCallId == card.callId ? nil : turn.step(card.previousCallId)
+                AskCardSheet(card: card, number: shown.index, step: step, comparison: comparison,
+                             links: (turn.answer?.links ?? []).filter(\.isWeb)) {
                     var values: [String: JSONValue] = [
                         "value": .number(card.value),
                         "text": .string(card.text(card.value))
                     ]
                     if let previous = card.previous { values["previous"] = .number(previous) }
-                    if let previousLabel = card.previousLabel { values["previousLabel"] = .string(previousLabel) }
+                    if let previousLabel = card.comparisonLabel { values["previousLabel"] = .string(previousLabel) }
                     if let note = card.note { values["note"] = .string(note) }
                     if let query = step?.query { values["query"] = .string(String(query.prefix(1_000))) }
-                    let item = AskAttachment.screenChart(
+                    values["unit"] = .string(card.unit?.rawValue ?? card.format)
+                    if let currency = card.currency { values["currency"] = .string(currency) }
+                    var item = AskAttachment.screenChart(
                         id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
                         title: card.label,
                         about: "A cited number [\(shown.index)] from an earlier answer in this conversation: \(card.label) = \(card.text(card.value)).",
                         values: .object(values),
                         visual: nil,
                         project: step?.projectId ?? conversation.projectId,
-                        readAt: turn.askedAt
+                        readAt: step?.readAt ?? turn.askedAt
                     )
+                    // The answer's grant covers both independently cited windows, even when the
+                    // first read predates a change in access and only the second read used it.
+                    item.originTurn = turn.id
                     ask.attachHere(item, from: .cardSheet)
                 }
             }
@@ -381,7 +388,11 @@ private struct AskTurnView: View, Equatable {
         lhs.turn == rhs.turn && lhs.projectId == rhs.projectId && lhs.flying == rhs.flying
     }
 
-    private func showCard(_ index: Int) { shownCard = AskTranscript.ShownCard(turnId: turn.id, index: index) }
+    private func showCard(_ index: Int) {
+        guard let cards = turn.answer?.cards, cards.indices.contains(index - 1) else { return }
+        Analytics.askEvidence(.openSource)
+        shownCard = AskTranscript.ShownCard(turnId: turn.id, index: index)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1336,6 +1347,8 @@ private struct AskAnswerView: View {
     var turn: AskTurn
     @Binding var stepsOpen: Bool
     var showCard: (Int) -> Void
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
@@ -1344,6 +1357,7 @@ private struct AskAnswerView: View {
     @State private var shown: String?
     @State private var arrivals = AskArrivals()
     @State private var replying: ShownReview?
+    @State private var selections: [String: AskChartSelection] = [:]
     @State private var copied = false
 
     /// The answer once it is done; nil while it is written.
@@ -1396,7 +1410,9 @@ private struct AskAnswerView: View {
                 ask.feedbackTurn = turn
             }
             : nil
-        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: true, arrivals: answer == nil ? arrivals.stretches : [],
+        // Preserve an independently focusable button for assistive technologies.
+        let needsTiles = voiceOver || switchControl || answer?.needsNumberTiles == true
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: needsTiles, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
                         onCite: showCard, feedback: feedback) { inserted in
             switch inserted {
@@ -1449,7 +1465,7 @@ private struct AskAnswerView: View {
         AskCardRow(numbers: numbers, card: { number in
             answer.flatMap { $0.cards.indices.contains(number - 1) ? $0.cards[number - 1] : nil }
         }, days: { card in
-            turn.step(for: card)?.visual?.days(behind: card.value)
+            turn.step(for: card)?.visual?.days(behind: card)
         }, open: showCard)
     }
 
@@ -1498,14 +1514,13 @@ private struct AskAnswerView: View {
 
     @ViewBuilder
     private func chart(_ id: String) -> some View {
-        if let step = turn.steps.first(where: { $0.id == id }), let visual = step.visual {
-            let attachment = step.projectId.map {
-                AskAttachment.answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: $0, at: turn.askedAt)
-            }
+        if let step = turn.step(id), let visual = step.visual {
+            let attachment = turn.chartAttachment(id)
             if visual.kind == .insight {
                 AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
             } else {
-                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment)
+                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment,
+                             onSelection: { selections[id] = $0 })
             }
         }
     }
@@ -1562,7 +1577,7 @@ private struct AskAnswerView: View {
             .accessibilityIdentifier("askCopy")
             button("square.and.arrow.up", label: String(localized: "分享")) {
                 model.feedback.tap()
-                sheets.openShare(.answer(turn), from: .answer)
+                sheets.openShare(.answer(turn, selections: selections), from: .answer)
             }
             .accessibilityIdentifier("askShare")
             if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {

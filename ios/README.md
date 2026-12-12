@@ -244,7 +244,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in; once settled,
   consecutive text blocks between figures and user bubbles render in `AskSelectableText` so selection spans paragraphs
-  within the text's bounds and clears on tapping outside or switching tabs). Only the person
+  within the text's bounds and clears on tapping outside or switching tabs). A single checked number opens its
+  source in place. Comparisons from separate reads keep both sources, each with its own expandable query.
+  VoiceOver and Switch Control keep the focusable number tiles. Only the person
   scrolls the transcript: what the answer brings grows in below the place being read, its figures, cards, buttons and
   next questions rising into place one after another as they land (`Arrival`), and ↓ goes down to the newest once.
   Like an article's illustrations, each figure the answer places
@@ -253,7 +255,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab
   draws it), drawn straight from what the phone read, so no number in a chart passes through the model (`AskVisual`,
   `server/PROTOCOL.md` "Answer"); reviews; and pictures. Running and done are one view (`AskAnswerView`), so nothing
-  moves when the answer lands; figures an older answer only listed show after its text. An answer about why revenue moved breaks it down by country, plan, kind of
+  moves when the answer lands. A follow-up may cite a chart or number from a retained earlier turn. Checked
+  references resolve locally to the original step, including the original timestamp, without counting as new
+  reads. Engagement preserves tenths of a minute. Day retention shows the returned and eligible counts for
+  the selected observation day through D30, with a weekly grid on demand. Figures an older answer only
+  listed show after its text. An answer about why revenue moved breaks it down by country, plan, kind of
   sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
   days). An answer about what
   reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the

@@ -503,6 +503,15 @@ enum Analytics {
         capture("ask_attached", ["kind": kind.rawValue, "entry": entry.rawValue])
     }
 
+    enum EvidenceAction: String {
+        case openSource = "open_source", selectDay = "select_day", expandCohorts = "expand_cohorts"
+    }
+
+    /// Whether an answer led to a closer look. Never the result, day, metric or source.
+    static func askEvidence(_ action: EvidenceAction) {
+        capture("ask_evidence", ["action": action.rawValue])
+    }
+
     enum AskOutcome {
         case answered, stopped
         case failed(String)

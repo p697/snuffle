@@ -47,6 +47,24 @@ struct AskAnswerTests {
         #expect(runs.map(\.card) == [nil, 1, nil, 2, nil, 3, nil])
     }
 
+    @Test func localizedPercentMarkersKeepTheSameTappableNumber() {
+        let card = AskCard(label: "Day 30", value: 5.2, format: "percent", source: "posthog")
+        for locale in ["de", "fr", "ar", "tr", "es", "zh-Hans", "pt-BR", "ru", "pl", "sv"] {
+            let formatted = Format.percent(0.052, locale: Locale(identifier: locale))
+            let cited = AskText.runs("Day 30 · \(formatted)[1]").filter { $0.card == 1 }
+            #expect(cited.map(\.text) == [formatted])
+            #expect(card.agrees(with: formatted))
+        }
+        #expect(AskText.runs("5 %[1]").first?.card == 1)
+        #expect(AskText.runs("٣٫٤٪\u{061c}[1]").first?.card == 1)
+        #expect(card.agrees(with: "٥٫٢٪"))
+        #expect(!card.agrees(with: "٥٫٣٪"))
+        #expect(AskText.runs("From 18 20[1]").last?.text == "20")
+        #expect(AskText.runs("Day 30 %5[1]").last?.text == "%5")
+        #expect(AskText.runs("5% 30[1]").last?.text == "30")
+        #expect(AskText.runs("1\u{202f}200,30\u{a0}€[1]").first?.card == 1)
+    }
+
     @Test func aMarkerAfterWordsOrAnotherMarkerCitesNothing() {
         #expect(AskText.runs("主要是 Android[1]。").map(\.card) == [nil, nil])
         #expect(AskText.runs("iOS 7 日新增[1]").map(\.card) == [nil])
