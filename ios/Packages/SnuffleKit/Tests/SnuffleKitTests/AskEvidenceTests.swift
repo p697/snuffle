@@ -268,6 +268,25 @@ struct AskEvidenceTests {
         #expect(answer.needsNumberTiles, "old unverified snapshots keep their existing layout")
     }
 
+    @Test func summariesNameTheirActualWindowsAndLeavePartialSumsUnqualified() throws {
+        let body: JSONValue = [
+            "metric": "revenue", "currency": "USD", "from": "2026-03-01", "to": "2026-03-13", "partialDay": "2026-03-13",
+            "summary": ["wholeDays": ["from": "2026-03-01", "to": "2026-03-12", "days": 12],
+                        "sum": 170, "medianWholeDay": 14, "last7WholeDaysAverage": 15]
+        ]
+        let read = Self.thread([.init(callId: "a", name: "metric_daily", arguments: [:],
+                                      output: AskContext.encode(body), source: .posthog)])
+        func card(_ field: String, _ value: Double) throws -> AskCard {
+            let raw = AskCard(label: "Gross", value: value, format: "money", currency: "USD",
+                              source: "posthog", callId: "a.summary.\(field)")
+            return try #require(AskAnswer(answer: "Revenue", cards: [raw]).verified(in: read).cards.first)
+        }
+        let median = try card("medianWholeDay", 14)
+        #expect(median.period?.from == "2026-03-01" && median.period?.to == "2026-03-12")
+        #expect(try card("last7WholeDaysAverage", 15).period?.from == "2026-03-06")
+        #expect(try card("sum", 170).period == nil)
+    }
+
     @Test func restoreOnlyUnambiguousUnitBearingCitations() {
         var day = AskCard(label: "D1", value: 33.6, format: "percent", source: "posthog", callId: "one")
         day.field = "averagePercent.day1"
@@ -275,6 +294,8 @@ struct AskEvidenceTests {
         month.field = "averagePercent.day30"
         month.value = 5.2
         #expect(AskText.locating([month, day], in: "D1 33.6%, D30 5.2%.\n[[chart1]]") == "D1 33.6%[2], D30 5.2%[1].\n[[chart1]]")
+        #expect(AskText.locating([day], in: "33.6% back.[1]") == "33.6%[1] back.")
+        #expect(AskText.locating([day], in: "33.6% back.[1]\n[[chart1]]") == "33.6%[1] back.\n[[chart1]]")
         for unsupported in ["33.6", "34%", "33.6% and 33.6%", "33.6%[1]", "-33.6%", "https://site.invalid/33.6%"] {
             #expect(AskText.locating([day], in: unsupported) == unsupported)
         }

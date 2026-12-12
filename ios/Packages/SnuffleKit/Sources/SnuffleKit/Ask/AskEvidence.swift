@@ -208,7 +208,7 @@ struct AskEvidence {
         let scope = [tool, metric ?? "", body["event"]?.text ?? "", body["count"]?.text ?? "",
                      body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? "",
                      body["breakdown"]?.text ?? "", body["property"]?.text ?? "", body["groups"]?.json ?? "",
-                     body["totalScope"]?.text ?? ""]
+                     body["totalScope"]?.text ?? "", tool == "funnel" ? body["steps"]?.json ?? "" : ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
         let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil
@@ -258,14 +258,23 @@ struct AskEvidence {
 
         switch tool {
         case "metric_daily":
+            let all = AskCard.Period(body)
+            let whole = AskCard.Period(body["summary"]?["wholeDays"]) ?? all
+            let recent: AskCard.Period? = whole.flatMap { period in
+                guard let last = AskDay(period.to) else { return nil }
+                let first = last.adding(days: -6, in: .gmt).description
+                guard first >= period.from else { return nil }
+                return AskCard.Period(["from": .string(first), "to": .string(period.to)])
+            }
             for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay"] {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
-                append(body["summary"]?[name], "summary.\(name)", name, unit)
+                let period = name == "sum" ? all : name == "last7WholeDaysAverage" ? recent : whole
+                append(body["summary"]?[name], "summary.\(name)", name, unit, period: period)
             }
             for (index, row) in (body["summary"]?["groups"]?.items ?? []).enumerated() {
                 guard let label = row["label"]?.string else { continue }
                 append(row["averageWholeDay"], "summary.groups.\(index).averageWholeDay", "averageWholeDay",
-                       measured == "money" ? measured : "number", group: label)
+                       measured == "money" ? measured : "number", group: label, period: whole)
             }
             // High and low are already present as dated rows, with the same values.
         case "metric_window":
@@ -414,10 +423,17 @@ extension AskText {
     /// A model sometimes omits all [n] markers. Restore only explicit, unique amounts or
     /// percentages on the same verified read. Never infer the role of a bare number, date or ID.
     /// This runs once at completion, bounded to 6 cards and 32 unit-bearing tokens.
-    static func locating(_ cards: [AskCard], in text: String) -> String {
+    static func locating(_ cards: [AskCard], in original: String) -> String {
         guard (1...6).contains(cards.count), let read = cards.first?.callId, !read.isEmpty,
               cards.allSatisfy({ $0.field != nil && $0.callId == read }),
-              text.utf8.count <= 8_192, !text.contains(marker), !text.contains("://") else { return text }
+              original.utf8.count <= 8_192, !original.contains("://") else { return original }
+        let text: String
+        if original.contains(marker) {
+            guard cited(original).isEmpty else { return original }
+            text = original.replacing(marker, with: "")
+        } else {
+            text = original
+        }
         let tokens = text.matches(of: /[+\-−]?(?:[$¥€£₩₹][ \u{00A0}]?)?\d+(?:[.,٫٬\u{00A0}\u{202F}\u{2009}]\d+)*(?:[ \u{00A0}]?[%٪％$¥€£₩₹])?/)
         guard tokens.count <= 32 else { return text }
         var matches: [Int: [String.Index]] = [:]

@@ -69,7 +69,7 @@ extension LiveProvider {
     /// `measure` with its conditions and split checked against its event's properties; as it is without either.
     private func checked(_ input: AskMeasure, settings: MetricSettings, link: PostHogLink, now: Date) async throws(ToolInvalid) -> Result<AskMeasure, AskFailure> {
         let measure = try input.resolvingEvent(in: settings)
-        guard let event = measure.event, !measure.filters.isEmpty || measure.property != nil else { return .success(measure) }
+        guard let event = measure.event, measure.filters.needsCatalog || measure.property != nil else { return .success(measure) }
         switch await catalog(link, event: event, now: now) {
         case .failure(let failure): return .failure(failure)
         case .success(let read):
@@ -235,13 +235,13 @@ extension LiveProvider {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         try arguments.check(project.metrics)
         var arguments = arguments
-        if let event = arguments.entryEvent(project.metrics), !arguments.startFilters.isEmpty {
+        if let event = arguments.entryEvent(project.metrics), arguments.startFilters.needsCatalog {
             switch await catalog(link, event: event, now: now) {
             case .failure(let failure): return failure.outcome
             case .success(let read): arguments.startFilters = try read.catalog.check(arguments.startFilters)
             }
         }
-        if let event = arguments.returning ?? project.metrics.activityEvent, !arguments.returnFilters.isEmpty {
+        if let event = arguments.returning ?? project.metrics.activityEvent, arguments.returnFilters.needsCatalog {
             switch await catalog(link, event: event, now: now) {
             case .failure(let failure): return failure.outcome
             case .success(let read): arguments.returnFilters = try read.catalog.check(arguments.returnFilters)
@@ -288,14 +288,15 @@ extension LiveProvider {
         return (0..<count).map { calendar.date(byAdding: .day, value: -7 * (count - 1 - $0), to: current)! }
     }
 
-    func askFunnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+    func askFunnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, throughEnd: Bool, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: clock.timeZone)
         var steps = steps
+        for step in steps { try AskQueries.check(platform: step.platform, settings: project.metrics) }
         async let mondaysTask = weekStartsMonday(link)
-        let filteredEvents = Array(Set(steps.filter { !$0.filters.isEmpty }.map(\.event)))
-        var catalogs: [String: EventCatalog] = [:]
+        let filtered = steps.indices.filter { steps[$0].filters.needsCatalog }
+        let filteredEvents = Set(filtered.map { steps[$0].event })
         if !filteredEvents.isEmpty {
             let fetched = await withTaskGroup(of: (String, Result<(catalog: EventCatalog, query: String?), AskFailure>).self) { group in
                 for event in filteredEvents {
@@ -305,18 +306,16 @@ extension LiveProvider {
                 for await (event, result) in group { results[event] = result }
                 return results
             }
-            for index in steps.indices where !steps[index].filters.isEmpty {
+            for index in filtered {
                 switch fetched[steps[index].event]! {
                 case .failure(let failure): return failure.outcome
-                case .success(let read): catalogs[steps[index].event] = read.catalog
+                case .success(let read): steps[index].filters = try read.catalog.check(steps[index].filters)
                 }
-            }
-            for index in steps.indices where !steps[index].filters.isEmpty {
-                steps[index].filters = try catalogs[steps[index].event]!.check(steps[index].filters)
             }
         }
         let mondays = await mondaysTask
-        let sql = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock)
+        let sql = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock,
+                                    settings: project.metrics, throughEnd: throughEnd)
         switch await query(link, sql, name: "snuffle_ask_funnel") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
@@ -324,7 +323,8 @@ extension LiveProvider {
                 guard row.count == steps.count + 1, let week = row[0].string.flatMap({ AskDay(String($0.prefix(10))) }) else { return nil }
                 return (week, row.dropFirst().map { $0.int ?? 0 })
             }
-            return AskOutput.funnel(weeks, steps: steps.map(\.label), project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: sql)
+            return AskOutput.funnel(weeks, steps: steps.map(\.label), project: project, span: span, windowDays: windowDays,
+                                    byWeek: byWeek, mondays: mondays, now: now, query: sql, throughEnd: throughEnd)
         }
     }
 

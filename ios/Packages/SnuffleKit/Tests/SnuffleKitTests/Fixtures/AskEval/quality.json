@@ -91,7 +91,12 @@
         {"includes": {"changes": [{"ref": "#212", "event": "merged", "at": "2026-11-30 18:40"}]}}
       ]
     },
-    "followUpChecks": [{"maxSentences": 1, "excludes": ["另一条", "班次", "7:40", "可以这样回"]}]
+    "followUpChecks": [{
+      "maxSentences": 1,
+      "matches": ["widget|小组件|打开.{0,8}app|(?:open|launch).{0,12}app|审核|review"],
+      "reviewIfShown": {"title": "Widget doesn't update", "stars": 2},
+      "excludes": ["另一条", "班次", "7:40", "可以这样回", "meow", "喵"]
+    }]
   },
   {
     "id": "Daily",

@@ -28,7 +28,30 @@ def recording(path, config):
 
 def side(rows, turns):
     """Replace provider-dependent tool IDs with local names. Preserve cross-turn chart and card references."""
-    names, answers = {}, []
+    names, answers, items = {}, [], {"review": {}, "image": {}}
+
+    def anonymous(value, key=""):
+        if isinstance(value, dict):
+            return {k: anonymous(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [anonymous(v, key) for v in value]
+        if not isinstance(value, str):
+            return value
+        if key.lower().endswith("callid") or key == "charts":
+            return names.get(value, "?")
+        if key in ("review", "image", "images"):
+            return items["review" if key == "review" else "image"].get(value, "?")
+        if value in names:
+            return names[value]
+        return value
+
+    def tool_output(raw):
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return raw
+        return json.dumps(anonymous(data), ensure_ascii=False, separators=(",", ":"))
+
     for turn, words in turns:
         row = rows.get(turn)
         if not row and answers and not answers[-1]["answer"].get("answer"):
@@ -41,16 +64,15 @@ def side(rows, turns):
         for step in row["steps"]:
             name = f"r{len(names) + 1}"
             names[step["callId"]] = name
-            evidence.append(dict(ref=name, tool=step["name"], arguments=step["arguments"],
-                                 output=step["output"], visual=step.get("visual")))
+            listed = step.get("listed") or {}
+            kind = listed.get("kind")
+            if kind in items:
+                for i, local in enumerate(listed.get("ids", []), 1):
+                    items[kind][local] = f"{name}.{i}"
+            evidence.append(dict(ref=name, tool=step["name"], arguments=anonymous(step["arguments"]),
+                                 output=tool_output(step["output"]), visual=anonymous(step.get("visual"))))
         answer = {k: v for k, v in (row.get("answer") or {}).items() if k not in ("remember", "forget", "mood")}
-        answer["charts"] = [names.get(ref, "?") for ref in answer.get("charts", [])]
-        answer["cards"] = [dict(card) for card in answer.get("cards", [])]
-        for card in answer["cards"]:
-            for key in ("callId", "previousCallId"):
-                if key in card:
-                    card[key] = names.get(card[key], "?")
-        answers.append(dict(answer=answer, evidence=evidence))
+        answers.append(dict(answer=anonymous(answer), evidence=evidence))
     return answers
 
 
@@ -81,14 +103,15 @@ def pair(args):
             packets.append(dict(pair=token, project=q.get("project"), truth=q["truth"],
                                 turns=[dict(question=words, A=a, B=b) for (_, words), a, b in zip(turns, first, second)]))
             key[token] = dict(session=q["id"], domain=q.get("domain", "other"),
-                              candidate="A" if flipped else "B", left=old, right=new,
+                              candidate="A" if flipped else "B", left=old, right=new, assessSupport=True,
                               missingA=any(not t["answer"].get("answer") for t in first),
                               missingB=any(not t["answer"].get("answer") for t in second))
     rng.shuffle(packets)
     args.out.mkdir(parents=True, exist_ok=False)
     save(args.out / "key.json", key)
     save(args.out / "pairs.json", packets)
-    save(args.out / "votes.json", [dict(pair=p["pair"], severeA=None, severeB=None, prefer=None, reason="") for p in packets])
+    save(args.out / "votes.json", [dict(pair=p["pair"], severeA=None, severeB=None, supportA=None, supportB=None,
+                                        prefer=None, reason="") for p in packets])
 
 
 def score(key, votes):
@@ -102,8 +125,16 @@ def score(key, votes):
         if not isinstance(a, bool) or not isinstance(b, bool):
             raise ValueError("Decide severity for both sides before revealing identities")
         a, b = a or record.get("missingA"), b or record.get("missingB")
+        # Older packets only asked for severity and preference. New ones also distinguish a checked answer
+        # from missing evidence. A neutral score keeps the pair in the denominator without awarding either side.
+        support = (vote.get("supportA"), vote.get("supportB"))
+        if record.get("assessSupport") or support != (None, None):
+            if any(value not in ("verified", "unknown", "not_needed") for value in support):
+                raise ValueError("Grade support for each side: verified, unknown or not_needed")
         if a and b:
             outcome = "both_failed"
+        elif (not a and support[0] == "unknown") or (not b and support[1] == "unknown"):
+            outcome = "inconclusive"
         elif not a and not b and vote["prefer"] == "tie":
             outcome = "tie"
         else:

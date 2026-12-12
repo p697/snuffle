@@ -11,7 +11,8 @@ enum AskOutput {
         let settings = project.metrics
         let unit = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
         let surfaces = surfaceText(settings) + conditionText(settings)
-        let unrestricted = platform == nil && !(measure.groupsOnly && measure.groups.contains { $0.sdk != nil })
+        let unrestricted = platform == nil && !measure.filters.contains { $0.property == "$lib" }
+            && !(measure.groupsOnly && measure.groups.contains { $0.sdk != nil })
         let senders = unrestricted ? ", across reporting SDKs" : ""
         var text: String
         switch measure.metric {
@@ -242,6 +243,11 @@ enum AskOutput {
                 scale.value(value, average: true)
             }
             let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+            if (whole.count > 7 || span.partialDay != nil), let first = whole.first, let last = whole.last {
+                summary.append(.init(key: "wholeDays", value: .obj([
+                    "from": .string(first.day.description), "to": .string(last.day.description), "days": .int(whole.count)
+                ])))
+            }
             if !measure.groups.isEmpty {
                 let groups = measure.groups.map { group -> AskJSON in
                     let sum = whole.reduce(0.0) { $0 + (read.values[group.label]?[$1.day] ?? 0) }
@@ -670,16 +676,19 @@ enum AskOutput {
 
     // MARK: funnel
 
-    static func funnel(_ weeks: [(week: AskDay, steps: [Int])], steps: [String], project: Project, span: AskSpan, windowDays: Int, byWeek: Bool, mondays: Bool, now: Date, query: String?) -> AskOutcome {
+    static func funnel(_ weeks: [(week: AskDay, steps: [Int])], steps: [String], project: Project, span: AskSpan, windowDays: Int,
+                       byWeek: Bool, mondays: Bool, now: Date, query: String?, throughEnd: Bool = false) -> AskOutcome {
         let totals = (0..<steps.count).map { index in weeks.reduce(0) { $0 + ($1.steps.indices.contains(index) ? $1.steps[index] : 0) } }
         func conversion(_ counts: [Int]) -> AskJSON {
             guard let first = counts.first, first > 0, let last = counts.last else { return .null }
             return .percent(Double(last) / Double(first))
         }
+        let scope = throughEnd ? "all steps in range, so late entrants have less time" : "entry in range, later steps may follow after it"
         var fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("people (person_id) who did the first step in the range, and how many then did each later step in order within \(windowDays) days of it (other events may come in between), from any surface; weeks are the week of the first step, starting on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)")),
+            AskJSON.Field(key: "definition", value: .string("people (person_id) reaching each step in order within \(windowDays) days of the first; \(scope). Filters apply only on the named step. Entry weeks start \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)")),
             AskJSON.Field(key: "steps", value: .array(steps.map { .string($0) })),
+            AskJSON.Field(key: "throughEnd", value: .bool(throughEnd)),
             AskJSON.Field(key: "windowDays", value: .int(windowDays))
         ]
         fields += spanFields(span)
@@ -700,11 +709,13 @@ enum AskOutput {
                 .array([.string(row.week.description)] + row.steps.map { .int($0) } + [conversion(row.steps)])
             })))
         }
-        let lastObservation = span.end.addingTimeInterval(Double(windowDays) * 86_400)
+        let lastObservation = throughEnd ? span.end : span.end.addingTimeInterval(Double(windowDays) * 86_400)
         fields.append(AskJSON.Field(key: "observationComplete", value: .bool(lastObservation <= now)))
         if lastObservation > now {
             let cutoff = now.addingTimeInterval(-Double(windowDays) * 86_400)
-            fields.append(AskJSON.Field(key: "note", value: .string("Observed conversion includes unfinished windows for people entering after \(AskWork.time(cutoff, zone: zone(project))). They can still advance.")))
+            let note = throughEnd ? "The final day is still in progress. Only steps through now count."
+                : "Observed conversion includes unfinished windows for people entering after \(AskWork.time(cutoff, zone: zone(project))). They can still advance."
+            fields.append(AskJSON.Field(key: "note", value: .string(note)))
         }
         let detail = totals.first.flatMap { $0 > 0 ? String(localized: "转化 \(Format.percent(Double(totals.last ?? 0) / Double($0)))", bundle: .module) : nil }
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: AskVisual.funnel(steps, people: totals))

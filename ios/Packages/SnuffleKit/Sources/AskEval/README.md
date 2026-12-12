@@ -84,16 +84,23 @@ with this question file, omitting `--replay` and keeping the default demo and cl
 matches one `then` entry, with null for an unchecked turn. A missing verdict never counts as a pass.
 
 - `firstMatches`, `matches` and `rejects` use case-insensitive regular expressions on visible text with numeric grouping
-  commas removed. Check the direction and subject of a claim by hand too. A hedging word alone cannot establish causality.
+  commas removed. Sentence and phrase checks include each displayed reply draft, even if the body is only a review marker.
+  `reviewIfShown` allows a plain response and checks a structured draft against its own listed review. Verify the
+  direction and subject of each claim by hand. A hedging word alone cannot establish causality.
 - `evidence` requires successful reads with the requested arguments and output together. Paths may index arrays from
   zero. `includes` matches whole rows regardless of ordering. `anyOf` allows equivalent evidence. `noRedundantReads` flags
   identical successful reads or an already supplied comparison window with the same dimensions, within a turn.
 - `cards` binds each value and optional comparison to its own call and output field. Old recordings lacking a
   field path require the exact value in the specified output assertions. `chart` resolves the cited visual using
   SnuffleKit and checks fields, labeled points or a retention day's maturity and totals. An earlier turn must
-  still be drawable in the active thread. Verify actual visibility, interaction and accessibility separately on iOS.
+  still be drawable in the active thread. For day retention, the selected totals must agree with the individual
+  returned and eligible counts, the plotted cohort rates and the pooled result. Legacy plots with only rates use
+  complete cohorts. Verify actual visibility, interaction and accessibility separately on iOS.
 - `memoryScopes` expects the scopes of applied edits, using a project name or * for personal notes. Older results
-  with edits but no scope metadata cannot prove the check. `firstRead` records the first successful tool result.
+  with edits but no scope metadata cannot prove the check. Their verdict is `unverified` when other checks pass and
+  the edit count matches. A required but unverified check exits nonzero and stays out of the pass count. `status`
+  also distinguishes `passed`, `failed` and `unchecked`. `firstRead` records the first successful tool result.
+  `unavailable` lists missing metadata. A missing `firstRead` on a successful read contributes no latency sample.
   `firstSentence` records the first sentence boundary streamed by the final answer call when observed.
   Neither measures the time until a verified result is visible on the device.
 
@@ -109,12 +116,16 @@ python3 -B "$suite/blind.py" score --key "$private/key.json" --votes "$private/v
 ```
 
 Review every pair for facts, scope, arithmetic, evidence, task completion, tone and usability. Mark `severeA` and
-`severeB` true or false for a material mistake, missing result or privacy failure, add a reason, then enter A, B or
-tie in `prefer`. One severe error loses. Two severe errors count as a double failure. Both double failures and ties
-stay in the denominator. Net preference for the right-hand candidate is wins minus losses divided by all pairs,
+`severeB` true or false for a material mistake, missing result or privacy failure. Set `supportA` and `supportB`
+independently. Use `verified` for a checked answer, `unknown` for missing evidence and `not_needed` for e.g.
+small talk. Add a reason and enter A, B or tie in `prefer`. A severe error loses to a verified or self-contained
+answer. Two severe errors count as a double failure. When support for a remaining side is unknown, the pair is
+inconclusive. Ties, double failures and inconclusive pairs stay in the denominator. The net preference for the
+right-hand candidate is wins minus losses divided by all pairs,
 averaging repeats within a session first. The 95% interval uses 10,000 seeded bootstrap samples of sessions
 within domains. Report sample sizes, failures, timing and total cost beside preference. Use independent held-out
-sessions for a quality claim. Provider ids are masked, but writing and tool style may still reveal identity.
+sessions for a quality claim. Local aliases replace provider call ids and listed review and image ids. The
+packets still contain questions, evidence and replies. Writing and tool style may reveal identity.
 All recordings, grading packets and keys stay private, outside this repository.
 
 ## Platform attribution and complete days
