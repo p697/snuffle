@@ -369,15 +369,21 @@ public struct AskEngine {
             thread.calls += 1
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
-                let answer = AskAnswer.read(reply.message, pages: thread.pages)
-                // Asked again once, after the rest of the conversation so it is read from the cache.
+                let raw = AskAnswer.read(reply.message, pages: thread.pages)
+                var answer = raw?.verified(in: thread)
+                if let raw, answer?.hasContent == false,
+                   raw.reviews.count == 1, let draft = thread.draftFromHistory(raw.reviews[0]) {
+                    answer = AskAnswer(answer: draft, mood: raw.mood)
+                }
+                // Check what remains visible after removing invalid references. An unknown marker
+                // alone must never resolve successfully to an empty bubble.
                 if thread.retold == nil, thread.calls < Self.maxCalls, Self.unshown(answer, aside: reply.aside) {
                     thread.retold = true
                     thread.items += AskDialect.retelling(api, reply.items, note: Self.retell)
                     continue
                 }
-                guard let answer else { throw AskModelError("no answer") }
-                return answer.verified(in: thread)
+                guard let answer, !Self.unshown(answer, aside: "") else { throw AskModelError("no answer") }
+                return answer
             }
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
             let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
@@ -428,7 +434,9 @@ public struct AskEngine {
     /// model wrote beside the answer tool, which is never shown. Claude Sonnet did each now and then: once in about
     /// 500 answers it wrote the whole answer as text and called the tool with "placeholder".
     static func unshown(_ answer: AskAnswer?, aside: String) -> Bool {
-        guard let text = answer?.answer else { return true }
+        guard let answer else { return true }
+        let text = answer.answer
+        if text.isEmpty, answer.hasContent { return false }
         let words = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         if words.isEmpty || placeholders.contains(words) { return true }
         return text.count < 80 && aside.trimmingCharacters(in: .whitespacesAndNewlines).count >= 200
@@ -437,7 +445,7 @@ public struct AskEngine {
     // What a model writes, matched as written.
     private static let placeholders: Set<String> = ["placeholder", "todo", "tbd", "answer", "see above", "占位", "见上", "见上文", "如上", "同上"] // l10n-ignore
 
-    static let retell = "Not shown: the answer was empty or a placeholder, and nothing outside it is ever shown. Give the whole answer again, filled as the answer format says."
+    static let retell = "Not shown: the answer was empty or a placeholder, and nothing outside it is ever shown. Give the whole answer again as plain words in the answer field, without an unavailable figure. For an earlier review give the draft itself."
 
     /// The reads (a source or the web) this question already made with the same arguments, earlier or in the same
     /// step: they are not made again, so a model that repeats itself costs no source quota. One that failed may be
