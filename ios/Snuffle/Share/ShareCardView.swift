@@ -563,7 +563,7 @@ private struct AnswerQuote: View {
                 }
                 let mentioned = Set(AskText.cited(answer.answer))
                 let loose = answer.cards.indices.map { $0 + 1 }.filter { !mentioned.contains($0) }
-                if !loose.isEmpty { row(answer, numbers: loose, comparisons: []) }
+                if !loose.isEmpty { row(answer, numbers: loose, comparisons: [], compact: !answer.charts.isEmpty) }
                 charts(answer.unplaced)
                 let names = remainingSources(answer)
                 if !names.isEmpty {
@@ -575,8 +575,8 @@ private struct AnswerQuote: View {
         }
     }
 
-    private func row(_ answer: AskAnswer, numbers: [Int], comparisons: Set<Int>) -> some View {
-        AskCardRow(numbers: numbers, comparisons: comparisons, card: { answer.cards[safe: $0 - 1] },
+    private func row(_ answer: AskAnswer, numbers: [Int], comparisons: Set<Int>, compact: Bool = false) -> some View {
+        AskCardRow(numbers: numbers, comparisons: comparisons, compact: compact, card: { answer.cards[safe: $0 - 1] },
                    days: { turn.step(for: $0)?.visual?.days(behind: $0) })
     }
 

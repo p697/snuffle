@@ -36,18 +36,21 @@ extension AskCard {
     }
 }
 
-/// Keep a missing previous value beside the sentence, including on a shared poster.
-private struct AskPriorValue: View {
-    var card: AskCard
-    var interactive: Bool
+/// A small reference under the figure when the model left a verified value out of its
+/// sentence, or under the sentence when only the comparison is missing.
+private struct AskBriefNumber: View {
+    let card: AskCard
+    let priorOnly: Bool
+    let interactive: Bool
 
     var body: some View {
-        if let previous = card.previous {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: [card.label, card.priorTitle].joined(separator: " · "))
-                    .foregroundStyle(Palette.ink2)
+        let label = priorOnly ? [card.label, card.priorTitle].joined(separator: " · ") : card.label
+        let value = priorOnly ? card.previous ?? card.value : card.value
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(verbatim: label).foregroundStyle(Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: card.text(previous))
+                Text(verbatim: card.text(value))
                     .fontWeight(.semibold).monospacedDigit().foregroundStyle(Palette.ink)
                     .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                 if interactive {
@@ -55,11 +58,15 @@ private struct AskPriorValue: View {
                         .foregroundStyle(Palette.mute)
                 }
             }
-            .font(.footnote)
-            .frame(minHeight: interactive ? 44 : nil, alignment: .leading)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
+            if !priorOnly, let previous = card.previous {
+                Text(verbatim: [card.priorTitle, card.text(previous)].joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Palette.ink2)
+            }
         }
+        .font(.footnote)
+        .frame(minHeight: interactive ? 44 : nil, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -69,6 +76,7 @@ private struct AskPriorValue: View {
 struct AskCardRow: View {
     var numbers: [Int]
     var comparisons: Set<Int> = []
+    var compact = false
     /// The card a number cites; nil while the answer streams.
     var card: (Int) -> AskCard?
     /// The days behind a card (`AskVisual.days(behind:)`), drawn small under its number.
@@ -78,9 +86,14 @@ struct AskCardRow: View {
     @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
-        let full = numbers.filter { !comparisons.contains($0) }
+        let brief = numbers.filter { comparisons.contains($0) || (compact && card($0)?.field != nil) }
+        let full = numbers.filter { !brief.contains($0) }
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(numbers.filter(comparisons.contains), id: \.self) { tile($0) }
+            if !brief.isEmpty {
+                FlowLayout(spacing: 14, lineSpacing: open == nil ? 6 : 0) {
+                    ForEach(brief, id: \.self) { tile($0, brief: true) }
+                }
+            }
             if !full.isEmpty { grid(full) }
         }
     }
@@ -101,18 +114,18 @@ struct AskCardRow: View {
     }
 
     @ViewBuilder
-    private func tile(_ number: Int) -> some View {
+    private func tile(_ number: Int, brief: Bool = false) -> some View {
         let shown = card(number)
         Group {
             if let shown, let open {
                 Button {
                     model?.feedback.tap()
                     open(number)
-                } label: { content(shown, number: number) }
+                } label: { content(shown, number: number, brief: brief) }
                     .buttonStyle(CardPressStyle())
                     .accessibilityIdentifier("askCard-\(number)")
             } else if let shown {
-                content(shown, number: number)
+                content(shown, number: number, brief: brief)
             } else {
                 AskCardTile.Placeholder()
             }
@@ -120,9 +133,9 @@ struct AskCardRow: View {
         .animation(.easeOut(duration: 0.25), value: shown == nil)
     }
 
-    @ViewBuilder private func content(_ shown: AskCard, number: Int) -> some View {
-        if comparisons.contains(number) {
-            AskPriorValue(card: shown, interactive: open != nil)
+    @ViewBuilder private func content(_ shown: AskCard, number: Int, brief: Bool) -> some View {
+        if brief {
+            AskBriefNumber(card: shown, priorOnly: comparisons.contains(number), interactive: open != nil)
         } else {
             AskCardTile(card: shown, days: days(shown))
         }

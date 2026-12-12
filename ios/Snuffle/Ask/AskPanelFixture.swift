@@ -32,7 +32,7 @@ enum AskPanelFixture {
         case "change": change
         case "split": split
         case "stages", "partial": stages
-        default: .init(style: .days, labels: platforms, rows: daily, partialLast: true)
+        default: .init(style: .days, labels: platforms, rows: daily, partialLast: true, title: primary)
         }
         func read(_ id: String, _ title: String, _ panel: AskExploration.Panel, column: Int = 0) -> AskStep {
             let points = panel.rows.map { AskVisual.Point(label: $0.label, value: $0.values[column]) }
@@ -51,6 +51,13 @@ enum AskPanelFixture {
         var answer = AskAnswer(answer: text + "\n[[chart1]]", charts: ["a"])
         answer.exploration = AskExploration(callId: "a", panel: panel, detail: detail,
                                             companionCallId: panel.style == .days ? "b" : nil)
+        if style == "split" {
+            answer.cards = panel.rows.enumerated().map { index, item in
+                var card = AskCard(label: item.label, value: item.values[0], source: "posthog", callId: "a")
+                card.field = "rows.\(index).1"
+                return card
+            }
+        }
         var turn = AskTurn(question: title, status: .done, answer: answer)
         turn.steps = [read("a", title, panel, column: panel.style == .change ? 1 : 0)]
         if panel.style == .days {

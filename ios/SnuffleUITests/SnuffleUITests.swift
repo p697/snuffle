@@ -3297,6 +3297,14 @@ final class SnuffleUITests: XCTestCase {
         let content = app.descendants(matching: .any)[id].firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 7))
         attach(app, name: "ask-panel-\(style)")
+        if style == "split" {
+            let source = app.buttons["askCard-1"].firstMatch
+            XCTAssertTrue(source.exists)
+            XCTAssertLessThan(source.frame.height, 85)
+            if source.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+            source.tap()
+            XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 5))
+        }
     }
 
     func testAskInlineNumberOpensEvidence() {

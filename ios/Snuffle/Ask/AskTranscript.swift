@@ -1445,7 +1445,10 @@ private struct AskAnswerView: View {
         let cardsAt = unplaced.isEmpty ? 1 : 2
         let linksAt = cardsAt + (loose.isEmpty ? 0 : 1)
         if !unplaced.isEmpty { figures(unplaced, at: 1) }
-        if !loose.isEmpty { tiles(loose).arrives(cardsAt, live: arrivedHere) }
+        if !loose.isEmpty {
+            tiles(loose, compact: !answer.charts.isEmpty && !voiceOver && !switchControl)
+                .arrives(cardsAt, live: arrivedHere)
+        }
         if !answer.links.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(answer.links, id: \.url) { link in
@@ -1462,8 +1465,8 @@ private struct AskAnswerView: View {
     // MARK: Figures
 
     /// Cited numbers' tiles; while the answer streams, their places.
-    private func tiles(_ numbers: [Int], comparisons: Set<Int> = []) -> some View {
-        AskCardRow(numbers: numbers, comparisons: comparisons, card: { number in
+    private func tiles(_ numbers: [Int], comparisons: Set<Int> = [], compact: Bool = false) -> some View {
+        AskCardRow(numbers: numbers, comparisons: comparisons, compact: compact, card: { number in
             answer.flatMap { $0.cards.indices.contains(number - 1) ? $0.cards[number - 1] : nil }
         }, days: { card in
             turn.step(for: card)?.visual?.days(behind: card)
