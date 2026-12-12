@@ -2442,6 +2442,121 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
     }
 
+    func testMemoryEditorMovesAndEditsOneNote() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
+        app.buttons["askQuota"].tap()
+        app.buttons["settingsAskMemory"].tap()
+        let field = app.descendants(matching: .any)["memoryField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let scope = app.buttons["memoryScope"]
+        XCTAssertTrue(scope.label.contains("全部项目"))
+        scope.tap()
+        tapMemoryScope(app, named: "Lumen Notes")
+        XCTAssertTrue(scope.label.contains("Lumen Notes"))
+        field.tap()
+        field.typeText("Use UTC")
+        checkMemoryKeyboard(app, editing: false)
+        app.buttons["memoryAdd"].tap()
+        let row = app.buttons["memoryNote-0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Lumen Notes"))
+        XCTAssertTrue(row.label.contains("Use UTC"))
+        attach(app, name: "memory-in-project")
+        row.tap()
+        let editor = app.descendants(matching: .any)["memoryEditField"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText(" time")
+        checkMemoryKeyboard(app, editing: true)
+        app.buttons["memoryEditScope"].tap()
+        tapMemoryScope(app, named: "全部项目")
+        app.buttons["memoryEditSave"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("全部项目"))
+        XCTAssertTrue(row.label.contains("time"))
+        XCTAssertFalse(app.buttons["memoryNote-1"].exists)
+        attach(app, name: "memory-global")
+        row.tap()
+        checkMemoryKeyboard(app, editing: true)
+        app.buttons["memoryEditCancel"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Use UTC time"))
+        app.buttons["memoryDelete-0"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    func testMemoryCorrectionHasOneUndoAndClear() {
+        let app = launch(["-askMemoryCorrectionFixture", "-tab", "ask"])
+        let undo = app.buttons["memoryUndo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "memoryUndo").count, 1)
+        attach(app, name: "memory-correction")
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+        app.descendants(matching: .any)["memoryChange"].firstMatch.tap()
+        let row = app.buttons["memoryNote-0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Lumen Notes"))
+        XCTAssertTrue(row.label.contains("Original rule"))
+        attach(app, name: "memory-restored")
+        row.tap()
+        checkMemoryKeyboard(app, editing: true)
+        attach(app, name: "memory-edit-zh")
+        app.buttons["memoryEditCancel"].tap()
+        app.buttons["memoryClear"].tap()
+        app.buttons["memoryConfirmClear"].firstMatch.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    func testMemoryEditorInGermanAndArabic() {
+        for language in ["de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-askMemoryCorrectionFixture", "-tab", "ask"], language: language)
+            app.launch()
+            let receipt = app.descendants(matching: .any)["memoryChange"].firstMatch
+            XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+            // The selectable transcript hosts SwiftUI controls. Exercise the action and its result directly.
+            let undo = app.buttons["memoryUndo"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            attach(app, name: "memory-receipt-" + language)
+            undo.tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+            receipt.tap()
+            let row = app.buttons["memoryNote-0"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains("Original rule"))
+            row.tap()
+            checkMemoryKeyboard(app, editing: true)
+            XCTAssertTrue(app.buttons["memoryEditCancel"].isHittable)
+            attach(app, name: "memory-edit-" + language)
+            app.terminate()
+        }
+    }
+
+    private func checkMemoryKeyboard(_ app: XCUIApplication, editing: Bool) {
+        let keys = app.keyboards.firstMatch
+        let field = app.descendants(matching: .any)[editing ? "memoryEditField" : "memoryField"].firstMatch
+        let scope = app.buttons[editing ? "memoryEditScope" : "memoryScope"]
+        let save = app.buttons[editing ? "memoryEditSave" : "memoryAdd"]
+        XCTAssertTrue(keys.waitForExistence(timeout: 5))
+        // An external keyboard leaves an accessibility frame below the screen. Check the visible viewport
+        // after the editor settles, including when the software keyboard actually covers the bottom.
+        var previous: [CGRect] = []
+        XCTAssertTrue(waitUntil(5) {
+            let viewport = app.frame
+            let top = min(keys.frame.minY, viewport.maxY)
+            let frames = [field.frame, scope.frame, save.frame]
+            defer { previous = frames }
+            return previous == frames && field.isHittable && scope.isHittable &&
+                frames.allSatisfy { !$0.isEmpty && viewport.contains($0) && $0.maxY <= top }
+        }, "Text, project and save must remain visible above the keyboard")
+    }
+
+    private func tapMemoryScope(_ app: XCUIApplication, named label: String) {
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+    }
+
     /// 问问's one sheet: the allowance and a pack at once, the model pushed inside it, the notes opened in place; the
     /// same sheet from the chat and from 设置.
     func testAskSettingsFromHomeChatAndSettings() throws {
