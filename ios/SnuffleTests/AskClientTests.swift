@@ -7,6 +7,89 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
+    func testTurnLocationsSurviveReloadAndTaskTrimmingAndDisappearOnDelete() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = true }
+        let task = ScheduledTask(kind: .ask, schedule: .morning, text: "Latest")
+        let old = (0..<ScheduledTask.maxRuns).map { AskTurn(question: String($0), status: .done) }
+        let before = AskConversation(demo: true, turns: [.init(question: "Delete", status: .done)])
+        let chat = AskConversation(demo: true, taskId: task.id, turns: old)
+        history.saveInBackground([before, chat])
+        let deadline = ContinuousClock.now + .seconds(3)
+        while history.load() == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let reopened = AskStore(model: model, directory: folder)
+        XCTAssertTrue(reopened.canReadTurn(old[0].id, in: chat.id))
+        XCTAssertFalse(reopened.canReadTurn(old[0].id, in: before.id))
+        reopened.delete(before.id)
+        XCTAssertFalse(reopened.canReadTurn(before.turns[0].id))
+        XCTAssertTrue(reopened.canReadTurn(old[1].id, in: chat.id))
+        let run = try XCTUnwrap(reopened.ask(for: task))
+        XCTAssertEqual(run.conversation, chat.id)
+        XCTAssertFalse(reopened.canReadTurn(old[0].id))
+        XCTAssertTrue(reopened.canReadTurn(old[1].id, in: chat.id))
+        XCTAssertTrue(reopened.canReadTurn(run.turn, in: chat.id))
+        reopened.delete(chat.id)
+        XCTAssertFalse(reopened.canReadTurn(run.turn))
+        let end = ContinuousClock.now + .seconds(3)
+        while history.load()?.isEmpty != true && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(history.load()?.count, 0)
+        XCTAssertTrue(AskStore(model: model, directory: folder).all.isEmpty)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testRetryRequiresBothSourcesEvenWhenTheQuestionStillHasAccess() async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "askConsent")
+        let server = defaults.object(forKey: "askServer")
+        defaults.set("http://127.0.0.1:1", forKey: "askServer")
+        defaults.set(true, forKey: "askConsent")
+        defer {
+            defaults.set(previous, forKey: "askConsent")
+            defaults.set(server, forKey: "askServer")
+        }
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = false }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let current = AskAccess(projects: model.projects.filter { !model.isLocked($0) })
+        let removed = AskAccess(projects: [DemoWorld.projects[0]])
+        let first = AskTurn(question: "First", access: current.stamp, status: .done)
+        let second = AskTurn(question: "Second", access: removed.stamp, status: .done)
+        let checkpoint = FileStore<AskThread>(directory: folder.appending(path: "threads"), name: "\(second.id.uuidString).json")
+        checkpoint.save(AskThread(api: .responses, model: "official", question: second.question, context: "{}", history: [],
+                                  tools: [], locale: nil, timeZone: nil, access: removed))
+        let items = [first, second].map { origin in
+            var chart = AskAttachment.screenChart(id: origin.question, title: "Comparison", about: "",
+                                                  values: [:], visual: nil, project: nil, readAt: .now)
+            chart.originTurn = origin.id
+            return chart
+        }
+        let retry = AskTurn(question: "Why?", attachments: items, access: current.stamp, status: .failed, failure: .interrupted)
+        let chat = AskConversation(demo: false, turns: [first, second, retry])
+        history.save([chat])
+        let ask = AskStore(model: model, directory: folder)
+        XCTAssertTrue(ask.canReadTurn(first.id, in: chat.id))
+        XCTAssertFalse(ask.canReadTurn(second.id, in: chat.id))
+        XCTAssertTrue(ask.canReadTurn(retry.id, in: chat.id))
+        XCTAssertNil(ask.ask("Another", about: nil, in: chat.id, attachments: items, from: .followUp))
+        XCTAssertEqual(ask.projectIssue?.code, "invalid")
+        ask.retry(retry.id)
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure?.code, "invalid")
+        let end = ContinuousClock.now + .seconds(3)
+        while history.load()?.first?.turns.last?.failure?.code != "invalid" && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(history.load()?.first?.turns.count, 3)
+        XCTAssertEqual(history.load()?.first?.turns.last?.failure?.code, "invalid")
+        try FileManager.default.removeItem(at: folder)
+    }
+
     func testPickedDatesAreVisibleRemovableAndSpecificToOneConversation() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
