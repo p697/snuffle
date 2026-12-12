@@ -55,6 +55,8 @@ struct AskAttachmentTests {
         #expect(one.id != two.id)
         let repeated = try number(first)
         #expect(one.id == repeated.id)
+        let wrong = ProjectSnapshot(projectId: second.id, fetchedAt: Self.read, dayStart: Self.read, values: [.newWeek: 8])
+        #expect(AskAttachment.cardNumber(.newWeek, label: "New", text: "8", project: first, snapshot: wrong) == nil)
         let items = [a, b, one, two]
         #expect(Set(items.map(\.id)).count == AskAttachment.limit)
         let before = AskAttachment.context(items, projects: [first, second])
@@ -69,6 +71,26 @@ struct AskAttachmentTests {
         #expect(shown[0]["chart"] as? Int == shown[1]["chart"] as? Int)
         #expect(shown[2]["metric"] as? String == shown[3]["metric"] as? String)
         #expect(shown[0]["project"] as? String != shown[1]["project"] as? String)
+    }
+
+    @Test func aSharedReviewKeepsItsOwnPositionInEachProject() throws {
+        let a = Self.project
+        var b = a
+        b.id = UUID()
+        func review(_ project: Project) -> AskAttachment {
+            .review(Review(storeId: "same", platform: .appStore, projectId: project.id, rating: 5,
+                           body: "Example", createdAt: Self.read), title: "Review")
+        }
+        func chart(_ project: Project) -> AskAttachment {
+            .screenChart(id: "active", title: "Active", about: "", values: [:], visual: nil, project: project.id, readAt: Self.read)
+        }
+        let items = [chart(a), review(a), chart(b), review(b)]
+        #expect(Set(items.map(\.id)).count == 4)
+        let block = try #require(AskAttachment.context(items, projects: [a, b]))
+        let shown = try Self.body(block)
+        #expect(shown[1]["ref"] as? String == "a2")
+        #expect(shown[3]["ref"] as? String == "a4")
+        #expect(shown[1]["id"] as? String == shown[3]["id"] as? String)
     }
 
     @Test func aLegacySnapshotKeepsItsHistoricalIdentityButCannotProveItsSource() throws {

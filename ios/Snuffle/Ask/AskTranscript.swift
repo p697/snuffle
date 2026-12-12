@@ -207,7 +207,7 @@ struct AskTranscript: View {
                     values["unit"] = .string(card.unit?.rawValue ?? card.format)
                     if let currency = card.currency { values["currency"] = .string(currency) }
                     var item = AskAttachment.screenChart(
-                        id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
+                        id: "cited-\(turn.id.uuidString)-\(shown.index)",
                         title: card.label,
                         about: "A cited number [\(shown.index)] from an earlier answer in this conversation: \(card.label) = \(card.text(card.value)).",
                         values: .object(values),
