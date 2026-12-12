@@ -4066,9 +4066,22 @@ final class SnuffleUITests: XCTestCase {
 
     /// Equal metric ids must stay distinct and removable in a cross-project comparison.
     func testAskPickerKeepsMatchingMetricsForTwoProjects() {
-        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        let arguments = ["-askConsented", "-askServer", "http://127.0.0.1:1"]
+        let app = launch(arguments)
         refresh(app)
         app.buttons["tab-ask"].tap()
+        checkMatchingMetrics(in: app, language: "zh-Hans")
+        app.terminate()
+        // Reuse the same local demo refresh for the long-label and right-to-left layouts.
+        for language in ["de", "ar"] {
+            let localized = makeApp(["-demo", "-tab", "ask"] + arguments, language: language)
+            localized.launch()
+            checkMatchingMetrics(in: localized, language: language)
+            localized.terminate()
+        }
+    }
+
+    private func checkMatchingMetrics(in app: XCUIApplication, language: String) {
         let open = app.buttons["askQuickAttach"]
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         open.tap()
@@ -4094,7 +4107,8 @@ final class SnuffleUITests: XCTestCase {
             let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)
             XCTAssertTrue(app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 5))
         }
-        attach(app, name: "two-project-metrics")
+        attach(app, name: "two-project-metrics-\(language)")
+        guard language == "zh-Hans" else { return }
         let removeFirst = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Lumen Notes' AND label CONTAINS '移除'")).firstMatch
         XCTAssertTrue(removeFirst.waitForExistence(timeout: 3))
         removeFirst.tap()
