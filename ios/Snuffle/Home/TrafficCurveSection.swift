@@ -515,7 +515,7 @@ struct TrafficCurveSection: View {
 
 // MARK: Interactive Curve Canvas with Smooth Morph & Refresh Ripple
 
-private struct TrafficCurvePlot: View {
+struct TrafficCurvePlot: View {
     var points: [Int]
     var previousPoints: [Int]
     var totalSlots: Int

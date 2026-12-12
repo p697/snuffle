@@ -303,6 +303,10 @@ enum Analytics {
         ])
     }
 
+    static func deskOpened() {
+        capture("desk_opened")
+    }
+
     static func overviewRefreshReplayed() {
         capture("overview_refresh_replayed")
     }

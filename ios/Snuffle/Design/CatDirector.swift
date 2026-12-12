@@ -5,6 +5,7 @@ import SwiftUI
 nonisolated enum CatSeat: Hashable {
     /// Behind the refresh button, where it lives.
     case home
+    case desk
     /// Beside the status line of 问问's newest answer.
     case answer(UUID)
     /// On the top edge of 问问's input: in the middle of its home, or at the foot of a conversation while the person
@@ -17,7 +18,7 @@ nonisolated enum CatSeat: Hashable {
     var inAsk: Bool {
         switch self {
         case .answer, .composer: true
-        case .home, .landed: false
+        case .home, .landed, .desk: false
         }
     }
 }
@@ -38,6 +39,7 @@ nonisolated struct CatInputs: Equatable {
     /// Any question is being answered: away from it, the cat thinks at home.
     var thinking = false
     var landedShown = false
+    var atDesk = false
     /// The newest answer's line is in view, settled a moment after a scroll (the director's).
     var answerInView = true
 }
@@ -120,6 +122,7 @@ final class CatDirector {
             return inputs.askInFront && inputs.answerInView ? .answer(turn) : .home
         }
         if inputs.landedShown { return .landed }
+        if inputs.atDesk { return .desk }
         return .home
     }
 
@@ -915,6 +918,7 @@ nonisolated struct CatCover: Shape {
 /// Reads what the cat follows from the app for the director. A view of its own, so a streaming answer redraws only
 /// this and not the root.
 struct CatCues: View {
+    @Environment(RootSheets.self) private var sheets
     var tab: Tab
     var typing: Bool
     var landedShown: Bool
@@ -934,7 +938,8 @@ struct CatCues: View {
             refreshing: model.isRefreshing || model.cat.out,
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,
-            landedShown: landedShown
+            landedShown: landedShown,
+            atDesk: tab == .today && sheets.deskVisible
         )
         Color.clear
             .allowsHitTesting(false)
