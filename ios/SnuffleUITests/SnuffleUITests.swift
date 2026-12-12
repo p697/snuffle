@@ -1906,13 +1906,15 @@ final class SnuffleUITests: XCTestCase {
         for language in ["zh-Hans", "de", "ar"] {
             let app = makeApp(["-resetState", "-sampleWorkspace", "-feedbackFixture", "-feedbackRestricted",
                                "-askServer", "http://127.0.0.1:1", "-tab", "ask"], language: language)
+            if language == "de" { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
             app.launch()
             let down = app.buttons["askRateDown"]
             XCTAssertTrue(down.waitForExistence(timeout: 8))
             down.tap()
             let reason = app.staticTexts["askReportUnavailable"]
             XCTAssertTrue(reason.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.frame.contains(reason.frame))
+            XCTAssertTrue(app.frame.insetBy(dx: 16, dy: 44).contains(reason.frame),
+                          "The explanation must clear the rounded bottom corners of the compact sheet.")
             XCTAssertFalse(app.buttons["askReportSend"].exists)
             attach(app, name: "feedback-access-" + language)
             app.terminate()

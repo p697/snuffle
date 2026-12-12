@@ -117,6 +117,7 @@ struct AskReportSheet: View {
                     Text("已无法访问这次问答的数据，不能发送反馈。")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.warn)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("askReportUnavailable")
                     if !note.isEmpty {
                         Text(note).font(.body).textSelection(.enabled)
@@ -175,7 +176,8 @@ struct AskReportSheet: View {
                 }
             }
             .padding([.horizontal, .top], 16)
-            .padding(.bottom, 4)
+            // Keep the last line above the rounded corners of the compact, read-only sheet.
+            .padding(.bottom, unavailable ? 32 : 4)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .defaultScrollAnchor(keyboardShown ? .bottom : .top, for: .alignment)
