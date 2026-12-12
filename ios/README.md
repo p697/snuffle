@@ -260,7 +260,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   local view. The phone reads up to 14 dates, 8 categories or 6 stages per view from the original results.
   Choosing a day or expanding details never makes another model or source request. A shared image keeps
   the selection. The @ on a paired chart attaches both original reads together, subject to their grants and
-  the attachment limit. Inline citations beside a chart avoid repeating the number in a large tile. A missing
+  the attachment limit. The picker loads 12 turns at a time, with at most 60 original charts per page.
+  Search filters the current page and keeps selections when moving to older or newer answers.
+  Inline citations beside a chart avoid repeating the number in a large tile. A missing
   comparison or a verified value without a citation stays accessible in a short row.
   A follow-up may cite a chart or number from a retained earlier turn. Checked
   references resolve locally to the original step, including the original timestamp, without counting as new
@@ -274,7 +276,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question; a dashboard chart's menu offers 问问这张图 the same way, with the chart's id so
   问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
-  dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
+  dashboards do. Choosing a day stays local until the person attaches the chart. The input lets them
+  remove the selection independently, preserving the original charts. Tapping the same chart after choosing a
+  new day updates its selection. Leaving a conversation clears these draft attachments. A change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
   conversation is one of a few surfaces (`Design/AskSurfaces.swift`): a card, the same card raised while it waits on
   the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt

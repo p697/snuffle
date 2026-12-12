@@ -61,11 +61,16 @@ struct AskAttachPicker: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Palette.paper)
+        .disableVerticalToolbarIfAvailable()
         .sensoryFeedback(.warning, trigger: selection.refused)
         .onAppear {
             selection.picked = ask.attached
             chartPage = AskChartPage(conversation?.turns ?? [])
             projectId = projectId ?? conversation?.projectId.flatMap { id in projects.first { $0.id == id }?.id } ?? projects.first?.id
+        }
+        .onChange(of: conversation?.turns.last?.answer?.charts) {
+            // A running answer can finish while the person browses.
+            if chartPage.offset == 0 { chartPage = AskChartPage(conversation?.turns ?? []) }
         }
     }
 
@@ -373,6 +378,7 @@ private struct AskAttachProject: View {
                     .padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden)
+                .id(answerCharts.first?.id)
                 .padding(.horizontal, -16)
                 .padding(.bottom, 10)
             }

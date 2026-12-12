@@ -9,9 +9,9 @@ struct AskCitations {
     var needsTiles = false
 
     init(_ answer: AskAnswer?, assistive: Bool = false) {
-        guard let answer else { return }
-        needsTiles = assistive || !answer.charts.isEmpty || answer.needsNumberTiles
-        guard !assistive else { return }
+        needsTiles = assistive
+        guard let answer, !assistive else { return }
+        needsTiles = !answer.charts.isEmpty || answer.needsNumberTiles
         guard !answer.charts.isEmpty else {
             if !needsTiles, !answer.cards.isEmpty { inline.insert(1) }
             return

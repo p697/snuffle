@@ -2043,6 +2043,33 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Sign-up to paid"].waitForExistence(timeout: 5), "the option is the next question")
     }
 
+    func testAskStopKeepsTheVisibleDraftAndRetryStartsClean() throws {
+        let replay: [[String: Any]] = [[
+            "question": "Look up last month",
+            "steps": [],
+            "draft": "Reading the figures. " + String(repeating: "more ", count: 45),
+            "answer": ["answer": "This cancelled reply must never land.", "followUps": ["Wrong reply"]]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-replay-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = launch(["-askConsented", "-tab", "ask", "-askReplay", file.path])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 20))
+        let streaming = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reading'")).firstMatch
+        XCTAssertTrue(streaming.waitForExistence(timeout: 5))
+        app.buttons["askStop"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let text = app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Reading' OR label BEGINSWITH 'Reading'")).firstMatch
+        XCTAssertTrue(text.exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(text.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["askFollowUps"].firstMatch.waitForExistence(timeout: 2))
+    }
+
     /// An answer written while nothing is touched: its words run past the screen, then its chart, cards and next
     /// questions land under them, and none of it scrolls the answer being read. The button goes down to them.
     func testAskAnswerLandsWithoutScrolling() throws {
@@ -3303,9 +3330,14 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(attachCharts.waitForExistence(timeout: 7))
         app.buttons["askDayColumn-5"].firstMatch.tap()
         attachCharts.tap()
-        for suffix in ["-a", "-b"] {
+        let picked = app.buttons["askRemoveSelection"].firstMatch
+        XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        XCTAssertTrue(picked.label.contains("3/6"), picked.label)
+        for (suffix, expected) in [("-a", "394"), ("-b", "271")] {
             let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-' AND identifier ENDSWITH %@", suffix)
-            XCTAssertTrue(app.descendants(matching: .any).matching(match).firstMatch.waitForExistence(timeout: 5))
+            let chip = app.descendants(matching: .any).matching(match).firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            XCTAssertEqual(chip.staticTexts["askAttachmentValue"].firstMatch.label, expected)
         }
         attach(app, name: "ask-pair-attached")
     }
@@ -3398,6 +3430,55 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(prior.exists)
         XCTAssertLessThan(prior.frame.midY, app.buttons["askCardFollowUp"].frame.minY)
         attach(app, name: "ask-evidence-\(language)")
+    }
+
+    func testAskDateRequiresAnExplicitFollowUpAndCanBeRemoved() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askTrendFixture", "-tab", "ask"])
+        app.buttons["askAll"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let plot = app.descendants(matching: .any)["askTrendPlot"].firstMatch
+        XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        func pick(_ index: Int) {
+            plot.coordinate(withNormalizedOffset: CGVector(dx: (Double(index) + 0.5) / 15, dy: 0.4)).tap()
+        }
+        let choice = app.buttons["askRemoveSelection"]
+        let follow = app.buttons["askAttachChart"]
+        pick(3)
+        XCTAssertFalse(choice.exists)
+        follow.tap()
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        XCTAssertTrue(choice.label.contains("11/24"), choice.label)
+        XCTAssertFalse(follow.isEnabled)
+        attach(app, name: "follow-up-selected-date")
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(follow.isEnabled)
+        let charts = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-'"))
+        XCTAssertTrue(charts.firstMatch.exists)
+        attach(app, name: "follow-up-removed-date")
+    }
+
+    func testAskFollowUpSelectionGermanAndArabic() {
+        for language in ["de", "ar"] {
+            let app = panel("days", language: language)
+            let followUp = app.buttons["askAttachChart"].firstMatch
+            XCTAssertTrue(followUp.waitForExistence(timeout: 7))
+            let day = app.buttons["askDayColumn-2"].firstMatch
+            if !day.isHittable { app.swipeUp() }
+            day.tap()
+            if !followUp.isHittable { app.swipeDown() }
+            followUp.tap()
+            let choice = app.buttons["askRemoveSelection"].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitUntil(5) { choice.isHittable && app.frame.contains(choice.frame) })
+            attach(app, name: "follow-up-selection-" + language)
+            choice.tap()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(followUp.isEnabled)
+            app.terminate()
+        }
     }
 
     func testAskDenseTrendSelectionAndScrolling() {

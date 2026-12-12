@@ -1368,7 +1368,8 @@ private struct AskAnswerView: View {
     private var arrivedHere: Bool { shown != nil }
 
     var body: some View {
-        let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
+        let draft = ask.draft(for: turn)
+        let text = answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
             // Demo replies appear immediately and have no progress to show.
             if turn.byRules != true || turn.seconds != nil {
@@ -1382,8 +1383,8 @@ private struct AskAnswerView: View {
                 if let answer { foot(answer) }
             }
         }
-        .onAppear { if answer == nil { update(AskParagraphs.streamed(turn.draft)) } }
-        .onChange(of: turn.draft) { _, draft in if answer == nil { update(AskParagraphs.streamed(draft)) } }
+        .onAppear { if answer == nil { update(AskParagraphs.streamed(draft)) } }
+        .onChange(of: draft) { _, next in if answer == nil { update(AskParagraphs.streamed(next)) } }
         // Words stop fading in shortly after the last came, even while the model goes to read more.
         .task(id: arrivals.stretches.last?.at) {
             guard arrivals.stretches.last != nil else { return }

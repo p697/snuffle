@@ -134,7 +134,7 @@ struct AskExplorationView: View {
             if primary {
                 AskChartHeading(title: display.otherBaseline && comparison != nil ? String(localized: "收入") : title,
                                 source: step.source, attachments: attachments, sources: [step, companion].compactMap { $0 },
-                                selection: display)
+                                selection: display, panel: panel)
             } else if let detailSource, detailSource.id != step.id {
                 sourceHeader(detailSource, title: panel.title)
             } else if let title = panel.title {

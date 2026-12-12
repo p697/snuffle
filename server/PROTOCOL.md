@@ -377,6 +377,13 @@ The person attached these from the app to this message; "this", "it" and "this c
 - `card_number`: `metric` (as the context's numbers name it), `value`, and `previous` with `against` when the card
   sets it against one.
 
+An explicit follow-up can include `selected` on a chart. It holds a calendar `date`, a day since the cohort began
+(`retentionDay`), or the chosen revenue comparison (inclusive `currentFrom`, `currentTo`, `comparedFrom`, `comparedTo`,
+`metric`, `currency`, `source`, `dailyAverage`). When one grouped chart shows two series, the date can include that
+row's verified `series` as names and values. Two independent charts each keep their query and the same selected
+date. The question takes precedence over this temporary selection. Removing it leaves the original snapshot.
+Earlier attachment mentions retain the choice without the series values. Local turn identifiers stay on the phone.
+
 A long `shown` is cut first, so the ids and the query always go. `</` inside is written `<\/`, so nothing in a name
 closes the block. A card whose number comes from an attachment has source `context` and is checked against the
 context and the attachments together.

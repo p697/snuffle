@@ -44,6 +44,20 @@ extension AskAttachment {
         )
     }
 
+    /// What the person chose, expressed in the same calendar as the chart. The value in the chip must not
+    /// silently remain on the latest day after they pick a different one.
+    var selectionLabel: String? {
+        guard let selection else { return nil }
+        if let day = selection["retentionDay"]?.int { return AxisText.period(day, "Day") }
+        func short(_ label: String) -> String { AxisText.short(label, .dates(interval: "day")) }
+        if let date = selection["date"]?.text { return short(date) }
+        guard let from = selection["comparedFrom"]?.text, let to = selection["comparedTo"]?.text else { return nil }
+        let range = from == to ? short(from) : short(from) + "–" + short(to)
+        return selection["dailyAverage"] == .bool(true)
+            ? String(localized: "对比 \(range) 的日均值")
+            : String(localized: "对比 \(range)")
+    }
+
     /// The line under its title: the value a number had, the dashboard a chart is on, or that an answer drew it.
     var subtitle: String {
         switch kind {
@@ -61,11 +75,46 @@ extension AskAttachment {
 struct AskAttachmentChips: View {
     var attachments: [AskAttachment]
     var remove: (String) -> Void
+    @Environment(AskStore.self) private var ask
+    @Environment(\.accent) private var accent
     @Environment(AppModel.self) private var model
+
+    /// A pair of charts can share one date. The input shows one condition for it. Removing it keeps both charts.
+    private var selections: [AskAttachment] {
+        var picked = Set<JSONValue>()
+        return attachments.filter { item in
+            guard let selection = item.selectionCondition else { return false }
+            return picked.insert(selection).inserted
+        }
+    }
+
+    private func filter(_ item: AskAttachment, label: String) -> some View {
+        Button { ask.clearSelection(for: item.id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal.decrease").font(.metaIcon)
+                Text(verbatim: label).lineLimit(1)
+                Image(systemName: "xmark").font(.metaIcon)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
+            .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: Corner.inset, style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityHint(Text("移除"))
+        .accessibilityIdentifier("askRemoveSelection")
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
+                ForEach(selections) { item in
+                    if let label = item.selectionLabel { filter(item, label: label) }
+                }
                 ForEach(attachments) { item in
                     let thumb = item.thumb(in: model)
                     HStack(spacing: 7) {
@@ -79,7 +128,8 @@ struct AskAttachmentChips: View {
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         if let value = thumb?.value {
-                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
+                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1)
+                                .minimumScaleFactor(0.75).layoutPriority(1).accessibilityIdentifier("askAttachmentValue")
                         }
                         Button { remove(item.id) } label: {
                             Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
@@ -151,7 +201,7 @@ struct AskAttachedCard: View {
             case .dashboardChart:
                 SourceLine(title: attachment.title, caption: attachment.dashboard?.name, platform: .posthog)
             case .answerChart, .screenChart:
-                SourceLine(title: attachment.title, project: project)
+                SourceLine(title: attachment.title, caption: attachment.selectionLabel, project: project)
             }
         }
     }

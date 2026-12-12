@@ -8,6 +8,7 @@ struct AskChartHeading: View {
     let attachments: [AskAttachment]
     var sources: [AskStep] = []
     var selection = AskChartSelection()
+    var panel: AskExploration.Panel?
     @Environment(AskStore.self) private var ask: AskStore?
     @Environment(\.stillFigures) private var still
     @Environment(\.adaptive) private var adaptive
@@ -39,10 +40,10 @@ struct AskChartHeading: View {
             } else { heading }
             Spacer(minLength: 8)
             if !attachments.isEmpty && !still {
-                let attached = Set((ask?.attached ?? []).map(\.id))
-                AskAttachButton(attached: attachments.allSatisfy { attached.contains($0.id) }) {
+                let attached = ask?.attached ?? []
+                AskAttachButton(attached: attachments.allSatisfy { selection.matches($0, in: attached, panel: panel) }) {
                     guard let ask else { return }
-                    if !ask.attachCharts(attachments, selection: selection), ask.projectIssue == nil, attachments.count > 1 {
+                    if !ask.attachCharts(attachments, selection: selection, panel: panel), ask.projectIssue == nil, attachments.count > 1 {
                         insufficientRoom = true
                     }
                 }

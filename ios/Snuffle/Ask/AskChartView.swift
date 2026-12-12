@@ -14,6 +14,31 @@ struct AskChartSelection: Hashable {
     var detailCallId: String?
     var detailRow: Int?
     var detailDate: String?
+
+    /// A highlight shown by default has no selection. Re-selecting an already attached chart updates only
+    /// its condition. This comparison runs during gestures and needs just the four composer entries.
+    func matches(_ chart: AskAttachment, in attached: [AskAttachment], panel: AskExploration.Panel? = nil) -> Bool {
+        guard let current = attached.first(where: { $0.id == chart.id }) else { return false }
+        if let date {
+            guard current.selection?["date"]?.text == date else { return false }
+            let names = current.selection?["series"]?.items?.compactMap { $0["name"]?.text }
+            return names == (companionCallId == nil ? panel?.labels : nil)
+        }
+        if let day { return current.selection?["retentionDay"]?.int == day }
+        return current.selection == chart.selection
+    }
+
+    /// Only an explicit choice goes with the question. Both charts must contain the chosen day.
+    func applying(to charts: [AskAttachment], panel: AskExploration.Panel? = nil) -> [AskAttachment] {
+        if let date {
+            let picked = charts.map { $0.focused(onDate: date, panel: charts.count == 1 ? panel : nil) }
+            return picked.allSatisfy { $0.selection != nil } ? picked : charts
+        }
+        if let day, charts.count == 1 {
+            return [charts[0].focused(onRetentionDay: day)]
+        }
+        return charts
+    }
 }
 
 /// A function result drawn under an answer (`AskVisual`): the days it read as bars, a split ranked against the window
@@ -37,15 +62,22 @@ struct AskChartView: View {
     @State private var growing = false
     private var grown: Bool { growing || still }
 
+    private func heading(_ selection: AskChartSelection) -> AskChartHeading {
+        AskChartHeading(title: title, source: source, attachments: [attachment].compactMap { $0 },
+                        sources: [evidence].compactMap { $0 }, selection: selection)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Ratings name their stores themselves, and are the stores' own, not the reviews the step read.
-            if visual.kind != .ratings {
-                AskChartHeading(title: title, source: source, attachments: [attachment].compactMap { $0 },
-                                sources: [evidence].compactMap { $0 }, selection: choice)
-            }
+            if visual.kind != .ratings && visual.kind != .trend { heading(choice) }
             switch visual.kind {
-            case .trend: AskTrend(visual: visual, title: title, grown: grown)
+            case .trend:
+                AskTrend(visual: visual, title: title, grown: grown, snapshot: snapshot?.date, onSelection: { date in
+                    onSelection?(.init(callId: evidence?.id, date: date))
+                }) { date in
+                    heading(.init(callId: evidence?.id, date: date))
+                }
             case .bars: bars
             case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
             case .retention:
@@ -269,18 +301,26 @@ private struct AskTrend: View {
     let visual: AskVisual
     let title: String
     let grown: Bool
+    let snapshot: String?
+    let onSelection: (String?) -> Void
+    let heading: (String?) -> AskChartHeading
     @Environment(\.accent) private var accent
     @State private var selected: String?
+    @State private var trackedSelection = false
 
     // Format once for both the marks' VoiceOver values and the readout, outside the drag updates.
     private let readings: [String: (day: String, value: String)]
     private let peak: AskVisual.Point?
     private let range: ClosedRange<Double>
 
-    init(visual: AskVisual, title: String, grown: Bool) {
+    init(visual: AskVisual, title: String, grown: Bool, snapshot: String?,
+         onSelection: @escaping (String?) -> Void, heading: @escaping (String?) -> AskChartHeading) {
         self.visual = visual
         self.title = title
         self.grown = grown
+        self.snapshot = snapshot
+        self.onSelection = onSelection
+        self.heading = heading
         let points = visual.points
         readings = points.reduce(into: [:]) { result, point in
             let day = visual.partialLast && point == points.last
@@ -298,8 +338,9 @@ private struct AskTrend: View {
         let points = visual.points
         if let last = points.last {
             let peak = peak ?? last
-            let focus = selected.flatMap { key in points.first { $0.label == key } }
+            let focus = (snapshot ?? selected).flatMap { key in points.first { $0.label == key } }
             let shown = focus ?? peak
+            heading(focus?.label)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 reading(shown, primary: true)
                 Spacer(minLength: 0)
@@ -322,6 +363,13 @@ private struct AskTrend: View {
             .frame(height: 104)
             .accessibilityLabel(Text(verbatim: title))
             .accessibilityIdentifier("askTrendPlot")
+            .onChange(of: selected) { _, date in
+                onSelection(date)
+                if date != nil && !trackedSelection {
+                    trackedSelection = true
+                    Analytics.askEvidence(.selectDay)
+                }
+            }
         }
     }
 
