@@ -186,7 +186,8 @@ struct AskEvidence {
         let metric = body["metric"]?.text
         let scope = [tool, metric ?? "", body["event"]?.text ?? "", body["count"]?.text ?? "",
                      body["definition"]?.text ?? "", body["platform"]?.text ?? "", body["status"]?.text ?? "",
-                     body["breakdown"]?.text ?? "", body["property"]?.text ?? "", body["groups"]?.json ?? ""]
+                     body["breakdown"]?.text ?? "", body["property"]?.text ?? "", body["groups"]?.json ?? "",
+                     body["totalScope"]?.text ?? ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
         let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil

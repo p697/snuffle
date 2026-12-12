@@ -177,7 +177,7 @@ struct MetricDailyTool: PostHogTool {
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication)",
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union)",
         result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures."
     )
 
@@ -228,7 +228,7 @@ struct MetricWindowTool: PostHogTool {
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 named groups and 12 values or prefixes, before deduplication), `order_by` (current, share, increase, decrease, growth, events or events_per_person)",
+        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union), `order_by` (current, share, increase, decrease, growth, events or events_per_person)",
         result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others)."
     )
 
@@ -535,6 +535,12 @@ struct MetricArguments {
         measure.filters = filters
         measure.property = property
         measure.groups = try AskGroup.read(read, breakdown: breakdown)
+        if read.has("groups_only") {
+            guard case .bool(let only) = read.values["groups_only"], !only || !measure.groups.isEmpty else {
+                throw ToolInvalid(detail: "groups_only is boolean; true requires named groups.")
+            }
+            measure.groupsOnly = only
+        }
         if !daily {
             measure.order = try read.choice("order_by", AskWindowOrder.self, default: .current)
             if measure.order != .current && breakdown == .none {
@@ -564,7 +570,7 @@ struct MetricArguments {
     static let breakdownNote = "property: by the event property named in \"property\". A value an event does not carry is \"(none)\"."
     /// For metric `event`: which of its sends count, and the property breakdown `property` splits by.
     static let properties = [
-        AskGroup.parameter,
+        AskGroup.parameter, AskGroup.only,
         ToolParameter("where", AskFilter.parameter("For event or event-defined new_users: keep records matching these properties.")),
         ToolParameter("property", ToolParameter.string("For breakdown \"property\" with event or event-defined new_users: one of its properties with split true in event_properties."))
     ]
