@@ -63,7 +63,7 @@ struct AskEngineTests {
             return stride(from: 0, to: message.count, by: size).map { text.push(String(message.dropFirst($0).prefix(size))) }.joined()
         }
         let offer = "要不要我按天拆开看看？"
-        for ending in ["```cards\n```", "```json\n{}\n```", " \n```\n[ ]\n```\n"] {
+        for ending in ["```cards\n[{\"value\":12.8}]\n```", "```panels\n[{\"ref\":\"r2\"}]\n```", "```cards\n```", "```json\n{}\n```", " \n```\n[ ]\n```\n"] {
             let raw = try message(offer + "\n\n" + ending)
             #expect(AskAnswer.read(raw, pages: [:])?.answer == offer)
             // Never on screen, however the stream is cut.
@@ -130,12 +130,14 @@ struct AskEngineTests {
         let search = try #require(messages["tools"]?.items?.first { $0["name"] == "web_search" })
         #expect(search["input_schema"]?["required"] == ["query"])
         #expect(messages["output_config"]?["format"]?["schema"]?["properties"]?["answer"] != nil)
-        // Every other call answers through the streamed `answer` tool, which every call offers.
+        #expect(messages["tools"]?.items?.contains { $0["name"]?.text == AskDialect.answerTool } == false)
+        // The ordinary path keeps the streamed answer tool.
         let asking = AskDialect.request(.messages, items: [], tools: AskTools.all, final: false)
         #expect(asking["output_config"] == nil && asking["tool_choice"] == ["type": "auto"])
         let answerTool = try #require(asking["tools"]?.items?.last)
         #expect(answerTool["name"] == "answer" && answerTool["eager_input_streaming"] == true && answerTool["strict"] == true)
-        #expect(asking["tools"] == messages["tools"])
+        #expect(asking["tools"]?.items?.dropLast().map { $0 } == messages["tools"]?.items)
+        #expect(answerTool["input_schema"] == messages["output_config"]?["format"]?["schema"])
 
         let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], tools: AskTools.all, final: false)
         #expect(chat["messages"]?.items?.first?["role"] == "system")

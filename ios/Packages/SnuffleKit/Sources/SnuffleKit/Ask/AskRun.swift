@@ -49,12 +49,16 @@ enum AskRun {
         }
         let outcome = await run(checked, project)
         let resolvedSources = outcome.sources ?? outcome.source.map { [$0] } ?? checked.sources(project)
-        return AskToolResult(
+        var result = AskToolResult(
             callId: call.id, output: outcome.json.fitted(to: AskTools[call.name]?.outputCap ?? AskToolResult.maxOutput), title: title,
             detail: outcome.detail, source: outcome.source ?? checked.source(project), sources: resolvedSources.isEmpty ? nil : resolvedSources,
             projectId: project.id, query: outcome.query,
             failure: outcome.failure, visual: outcome.visual, items: outcome.items
         )
+        if AskInvestigation.metrics.contains(call.name), outcome.json["error"] == nil {
+            result.canCheckChanges = project.links.contains { $0.connector == .github || $0.connector == .linear }
+        }
+        return result
     }
 
     static func invalid(_ detail: String, projects: AskJSON? = nil) -> AskJSON {
