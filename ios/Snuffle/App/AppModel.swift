@@ -1100,10 +1100,18 @@ final class AppModel {
     }
 
     private func readRevenueDetail(_ project: Project, key: RevenueDetailKey, round: Int, read: ReadDetail) async {
-        let previous = revenueDetails[project.id]
+        // Both sales and supplemental subscriptions belong to the connection they were read under.
+        let previous = revenueDetailRead[project.id]?.key.source == key.source ? revenueDetails[project.id] : nil
+        let revision = workspaceRevision, wasPro = pro.isPro
+        func stillRequested() -> Bool {
+            guard round == revenueDetailRound else { return false }
+            if revision == workspaceRevision, wasPro == pro.isPro { return true }
+            if let revenueRequests, !revenueRequests.contains(project.id) || isLocked(project) { return false }
+            return moneyProjects.contains { $0.id == project.id && RevenueDetailSource($0) == key.source }
+        }
         do {
             let detail = try await read(project, previous)
-            guard round == revenueDetailRound else { return }
+            guard stillRequested() else { return }
             revenueDetails[project.id] = detail
             revenueDetailRead[project.id] = (key, Date())
             revenueDetailFailures[project.id] = nil
@@ -1113,7 +1121,7 @@ final class AppModel {
                 newOrders.formUnion(detail.days.flatMap(\.sales).map(\.id).filter { !known.contains($0) })
             }
         } catch {
-            guard round == revenueDetailRound else { return }
+            guard stillRequested() else { return }
             revenueDetailTried[project.id] = key
             revenueDetailFailures[project.id] = describe(error)
         }
@@ -1125,6 +1133,14 @@ final class AppModel {
 
     func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity? {
         try await provider.payerActivity(of: order, in: project)
+    }
+
+    private func forgetRevenueDetail(_ id: UUID) {
+        revenueRequests?.remove(id)
+        revenueDetailRead[id] = nil
+        revenueDetailTried[id] = nil
+        revenueDetails[id] = nil
+        revenueDetailFailures[id] = nil
     }
 
     private func forgetRevenueDetails() {
@@ -1219,6 +1235,9 @@ final class AppModel {
         if let zone, TimeZone(identifier: zone) != nil { adopted.timeZone = zone }
         if let currency, !currency.isEmpty { adopted.baseCurrency = currency }
         guard adopted != link else { return }
+        if adopted.timeZone != link.timeZone, case .posthogEvent = workspace.projects[index].metrics.revenue {
+            forgetRevenueDetail(projectId)
+        }
         workspace.projects[index].posthog = adopted
         SharedContainer.workspace.save(workspace)
     }
@@ -1245,9 +1264,10 @@ final class AppModel {
         recorded { keep(project) }
     }
 
-    private func invalidateStripe(from before: Project, to project: Project) {
+    private func invalidateRevenue(from before: Project, to project: Project) {
+        guard RevenueDetailSource(before) != RevenueDetailSource(project) else { return }
+        forgetRevenueDetail(project.id)
         guard before.stripe != project.stripe || before.stripeRevenueLink != project.stripeRevenueLink else { return }
-        forgetRevenueDetails()
         boards[project.id] = nil
         guard before.stripeRevenueLink != project.stripeRevenueLink else { return }
         stripeRevenueChangedAt[project.id] = .now
@@ -1260,13 +1280,14 @@ final class AppModel {
         project.keepCardChartsInUse()
         // A sample project changes in memory, for as long as demo mode lasts.
         if settings.demoMode, let index = editableProjects.firstIndex(where: { $0.id == project.id }) {
+            invalidateRevenue(from: editableProjects[index], to: project)
             editableProjects[index] = project
             return
         }
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
-            invalidateStripe(from: before, to: project)
+            invalidateRevenue(from: before, to: project)
             // Google Play reviews are kept across refreshes; another app's are not this one's, nor its listing.
             if let package = before.googlePlay?.packageName, package != project.googlePlay?.packageName {
                 cache.forgetStore(.googlePlay, of: project.id)
@@ -1343,6 +1364,7 @@ final class AppModel {
         for index in all.indices {
             var target = all[index]
             if target.id == project.id {
+                invalidateRevenue(from: target, to: project)
                 target = project
                 target.card = layout
             } else if everywhere {
@@ -1467,6 +1489,7 @@ final class AppModel {
                       let index = workspace.projects.firstIndex(where: { $0.id == project.id }), !workspace.projects[index].revenueChecked else { continue }
                 var current = workspace.projects[index]
                 let counted = current.adoptRevenue(events)
+                if counted { forgetRevenueDetail(current.id) }
                 workspace.projects[index] = current
                 SharedContainer.workspace.save(workspace)
                 if counted { await refreshRecounted(current) }
@@ -1747,8 +1770,6 @@ final class AppModel {
             clearTrafficMonth(project.id)
             Analytics.countingChanged(source, settings: project.metrics)
         }
-        // The 收入 tab's days were read another way: it reads them again rather than show the old ones.
-        if project.metrics.revenue != original.metrics.revenue { revenueDetails[project.id] = nil }
         if let surfaces = project.metrics.surfaces, surfaces != original.metrics.surfaces {
             Analytics.surfacesChanged(from: original.metrics.surfaces ?? [], to: surfaces)
         }
@@ -1760,6 +1781,7 @@ final class AppModel {
     }
 
     func delete(project: Project) {
+        forgetRevenueDetail(project.id)
         iconAdoptionTasks.removeValue(forKey: project.id)?.task.cancel()
         workspace.projects.removeAll { $0.id == project.id }
         if folded.remove(project.id) != nil { saveFolds() }
@@ -1827,7 +1849,7 @@ final class AppModel {
         for index in workspace.projects.indices {
             let before = workspace.projects[index]
             workspace.projects[index].unlink(connection: connection.id)
-            if connection.connector == .stripe { invalidateStripe(from: before, to: workspace.projects[index]) }
+            invalidateRevenue(from: before, to: workspace.projects[index])
         }
         SharedContainer.workspace.save(workspace)
         Analytics.accountRemoved(connection.connector)
@@ -2156,19 +2178,53 @@ private struct RevenueEventsKey: Equatable {
     }
 }
 
-/// What a project's 收入 detail was read for: its sales as the latest refresh counted them, the day (RevenueCat's
-/// UTC one and the project's own), and how it takes revenue. The detail is read again when any of them changes.
+/// The inputs that change the provider's requests or their interpretation. Product and account
+/// display names do not matter. The provider can read subscriptions alongside any sales source.
+struct RevenueDetailSource: Equatable {
+    private struct Account: Equatable {
+        let connection: UUID?
+        let resource: String
+
+        init(_ link: SourceLink) {
+            connection = link.connectionId
+            resource = link.resourceId
+        }
+    }
+
+    private let id: UUID
+    private let revenue: MetricSettings.Revenue
+    private let revenueCat: Account?
+    private let stripe: Account?
+    private let currency: String?
+    private var posthog: Account?
+    fileprivate var timeZone: String?
+
+    init(_ project: Project) {
+        id = project.id
+        revenue = project.metrics.revenue
+        revenueCat = project.link(.revenueCat).map(Account.init)
+        stripe = project.stripe.map(Account.init)
+        currency = revenue == .stripe ? project.revenueCurrency : nil
+        if case .posthogEvent = revenue {
+            posthog = project.link(.posthog).map(Account.init)
+            timeZone = project.posthog?.timeZone
+        }
+    }
+}
+
+/// Sales totals and day boundaries independently invalidate a read of the same source.
 private struct RevenueDetailKey: Equatable {
     var sales: [Double?]
     var days: [String]
-    var revenue: MetricSettings.Revenue
-    var stripe: SourceLink?
+    var source: RevenueDetailSource
 
     init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
         sales = Metric.sales.map { snapshot?[$0] }
-        days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
-        stripe = project.stripe
-        revenue = project.metrics.revenue
+        source = RevenueDetailSource(project)
+        days = [RevenueCatClient.utcDate(now)]
+        if let zone = source.timeZone {
+            days.append(ProjectClock(now: now, timeZoneIdentifier: zone).dayKey(now))
+        }
     }
 }
 

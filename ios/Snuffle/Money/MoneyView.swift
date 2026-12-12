@@ -32,10 +32,7 @@ struct MoneyView: View {
     /// revenue source right from this tab.
     private struct RevenueLoadKey: Equatable {
         struct Source: Equatable {
-            var id: UUID
-            var revenue: MetricSettings.Revenue
-            var stripe: String?
-            var revenueCat: String?
+            var detail: RevenueDetailSource
             var fetchedAt: Date?
         }
 
@@ -47,13 +44,7 @@ struct MoneyView: View {
         RevenueLoadKey(
             lastRefresh: model.lastRefresh,
             sources: model.moneyProjects.map {
-                RevenueLoadKey.Source(
-                    id: $0.id,
-                    revenue: $0.metrics.revenue,
-                    stripe: $0.stripe?.resourceId,
-                    revenueCat: $0.revenueCat?.projectId,
-                    fetchedAt: model.snapshot($0.id)?.fetchedAt
-                )
+                RevenueLoadKey.Source(detail: RevenueDetailSource($0), fetchedAt: model.snapshot($0.id)?.fetchedAt)
             }
         )
     }

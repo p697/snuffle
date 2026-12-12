@@ -2291,8 +2291,9 @@ final class AskStore {
         let demo = model.settings.demoMode
         let load = Task { () -> Data? in
             let kept = await Task.detached { try? Data(contentsOf: file) }.value
+            guard !Task.isCancelled else { return nil }
             if let kept { return kept }
-            guard !demo, !Task.isCancelled, let image = AskImage(id: id),
+            guard !demo, let image = AskImage(id: id),
                   let question = imageOwner(image, id: id, turnId: turnId),
                   let data = try? await fetch(image), !Task.isCancelled,
                   imageOwner(image, id: id, turnId: turnId) == question else { return nil }

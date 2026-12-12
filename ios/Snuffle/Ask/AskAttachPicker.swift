@@ -664,7 +664,7 @@ private struct AskPickPages: View {
             ForEach(items) { item in AskPickItem(item: item, picking: picking) }
         }
         .padding(.top, 6)
-        .task(id: project.id) {
+        .task(id: RevenueDetailSource(project)) {
             // 收入's days are read while that tab is in front; read them here too when they are missing or stale.
             await model.readRevenueDetails(for: project.id)
         }

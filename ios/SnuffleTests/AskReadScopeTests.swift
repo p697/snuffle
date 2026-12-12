@@ -51,12 +51,17 @@ final class AskReadScopeTests: XCTestCase {
     }
 
     func testConcurrentPickerAndTabReadsCoalesceAndExtendTheSamePass() async throws {
-        for later in [DemoWorld.ferryId, DemoWorld.lumenId, nil] {
+        let ferry = DemoWorld.ferryId, lumen = DemoWorld.lumenId
+        let requests: [(UUID?, UUID?, [UUID])] = [
+            (ferry, ferry, [ferry]), (ferry, lumen, [ferry, lumen]),
+            (ferry, nil, [ferry, lumen]), (nil, lumen, [lumen, ferry])
+        ]
+        for (initial, later, expected) in requests {
             try await withModel { model in
                 var calls: [UUID] = []
                 let (gate, release) = AsyncStream.makeStream(of: Void.self)
                 let first = Task {
-                    await model.readRevenueDetails(for: DemoWorld.ferryId) { project, _ in
+                    await model.readRevenueDetails(for: initial) { project, _ in
                         calls.append(project.id)
                         if calls.count == 1 { for await _ in gate { break } }
                         return RevenueDetail(projectId: project.id, days: [])
@@ -65,15 +70,91 @@ final class AskReadScopeTests: XCTestCase {
                 defer { release.finish() }
                 let deadline = ContinuousClock.now + .seconds(3)
                 while calls.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-                XCTAssertEqual(calls, [DemoWorld.ferryId])
+                XCTAssertEqual(calls, [expected[0]])
                 Task { @MainActor in release.finish() }
                 await model.readRevenueDetails(for: later) { _, _ in
                     XCTFail("A second request should join the active pass")
                     return nil
                 }
                 await first.value
-                let expected = later == DemoWorld.ferryId ? [DemoWorld.ferryId] : [DemoWorld.ferryId, DemoWorld.lumenId]
                 XCTAssertEqual(calls, expected)
+            }
+        }
+    }
+
+    func testRevenueDetailIdentityFollowsOnlyInputsReadByTheProvider() async throws {
+        try await withModel { model in
+            var lumen = try XCTUnwrap(model.projects.first { $0.id == DemoWorld.lumenId })
+            var ferry = try XCTUnwrap(model.projects.first { $0.id == DemoWorld.ferryId })
+            var calls: [UUID] = []
+            let read: AppModel.ReadDetail = { project, previous in
+                XCTAssertNil(previous, "Do not reuse another connection's subscription counts")
+                calls.append(project.id)
+                return RevenueDetail(projectId: project.id, days: [])
+            }
+            await model.readRevenueDetails(for: nil, read: read)
+            lumen.posthog?.projectName = "Renamed"
+            ferry.posthog?.projectId = 88 // This project's sales and subscriptions use RevenueCat.
+            model.save(project: lumen)
+            model.save(project: ferry)
+            await model.readRevenueDetails(for: nil, read: read)
+            XCTAssertEqual(calls, [lumen.id, ferry.id])
+            lumen.posthog?.connectionId = UUID()
+            model.save(project: lumen)
+            XCTAssertNil(model.revenueDetails[lumen.id])
+            XCTAssertNotNil(model.revenueDetails[ferry.id])
+            await model.readRevenueDetails(for: nil, read: read)
+            XCTAssertEqual(calls, [lumen.id, ferry.id, lumen.id])
+            ferry.revenueCat?.projectId = "another"
+            model.save(project: ferry)
+            XCTAssertNil(model.revenueDetails[ferry.id])
+            XCTAssertNotNil(model.revenueDetails[lumen.id])
+            await model.readRevenueDetails(for: nil, read: read)
+            XCTAssertEqual(calls, [lumen.id, ferry.id, lumen.id, ferry.id])
+        }
+    }
+
+    func testSourceIdentityIncludesPostHogDayBoundariesAndStripeCurrency() throws {
+        var project = try XCTUnwrap(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let event = RevenueDetailSource(project)
+        let newZone = project.posthog?.timeZone == "UTC" ? "Asia/Tokyo" : "UTC"
+        project.posthog?.timeZone = newZone
+        XCTAssertNotEqual(RevenueDetailSource(project), event)
+        project.metrics.revenue = .stripe
+        var link = SourceLink(connector: .stripe, connectionId: UUID(), resourceId: "synthetic", name: "Test")
+        project.setLink(.stripe, link)
+        let stripe = RevenueDetailSource(project)
+        project.posthog?.connectionId = UUID()
+        XCTAssertEqual(RevenueDetailSource(project), stripe)
+        link.details["currency"] = .string("JPY")
+        project.setLink(.stripe, link)
+        XCTAssertNotEqual(RevenueDetailSource(project), stripe)
+    }
+
+    func testPickerDiscardsBothSuccessAndFailureAfterASourceChangesDuringTheRead() async {
+        for fail in [false, true] {
+            await withModel { model in
+                let id = DemoWorld.ferryId
+                let replacement = UUID()
+                var calls = 0
+                await model.readRevenueDetails(for: id) { project, _ in
+                    calls += 1
+                    guard calls == 1 else { return nil }
+                    var updated = project
+                    updated.revenueCat?.connectionId = replacement
+                    model.save(project: updated)
+                    if fail { throw URLError(.timedOut) }
+                    return RevenueDetail(projectId: project.id, days: [])
+                }
+                XCTAssertEqual(calls, 1)
+                XCTAssertNil(model.revenueDetails[id])
+                XCTAssertNil(model.revenueDetailFailures[id])
+                await model.readRevenueDetails(for: id) { project, previous in
+                    XCTAssertEqual(project.revenueCat?.connectionId, replacement)
+                    XCTAssertNil(previous)
+                    return RevenueDetail(projectId: project.id, days: [])
+                }
+                XCTAssertNotNil(model.revenueDetails[id])
             }
         }
     }
