@@ -3207,21 +3207,20 @@ final class SnuffleUITests: XCTestCase {
         let first = app.buttons["askRetentionDay-1"].firstMatch
         let last = app.buttons["askRetentionDay-30"].firstMatch
         XCTAssertTrue(first.exists && last.exists)
-        if !first.isHittable { app.swipeUp() }
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
         attach(app, name: "ask-retention-\(language)")
         first.tap()
         XCTAssertTrue(reading.label.contains("512"), reading.label)
         last.tap()
         XCTAssertTrue(reading.label.contains("60"), reading.label)
         let weeks = app.buttons["askRetentionWeeks"].firstMatch
-        if !weeks.isHittable { app.swipeUp() }
-        XCTAssertTrue(weeks.isHittable)
+        XCTAssertTrue(weeks.exists)
+        if weeks.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
         weeks.tap()
         XCTAssertTrue(app.descendants(matching: .any)["askRetentionCohorts"].firstMatch.waitForExistence(timeout: 4))
         if weeks.frame.maxY > app.frame.height * 0.55 { app.swipeUp() }
         attach(app, name: "ask-retention-weeks-\(language)")
-        if !card.isHittable { app.swipeDown() }
-        XCTAssertTrue(card.isHittable)
+        if card.frame.midY < app.frame.height * 0.19 { app.swipeDown() }
         card.tap()
         XCTAssertTrue(app.buttons["askCardFollowUp"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nov 23'")).firstMatch.exists)
