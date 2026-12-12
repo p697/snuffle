@@ -60,6 +60,63 @@ it came from; the answer solves the question; it admits missing data instead of 
 Graders that are language models favor lists, headings and length over what people prefer: tell them not to reward
 form for its own sake, put the two answers in random order, and use a model from another family when you can.
 
+## Replay and holdout grading
+
+From the package root, build once and test the grader without credentials. The fixture script runs paired
+positive and mutated examples against the binary. No paid runs or historical model outcomes gate a build.
+
+```bash
+swift build --product AskEval
+suite=Tests/SnuffleKitTests/Fixtures/AskEval
+python3 -B "$suite/test_eval.py"
+.build/debug/AskEval --questions="$suite/quality.json" --replay="$old/results.json" --out="$report"
+```
+
+Replay is offline, writes only `checks.json` and exits nonzero on a failed expectation or missing turn. It
+recomputes checks from the submitted question, answer and actual steps. It ignores saved verdicts. Use `--only=Daily,Chart`
+for a subset. Replay each repeat separately. The configuration, turn id and question text must match, and ids
+must be unique. The three conversation starters formerly sharing C1–C3 with attachment cases are Chat1–Chat3.
+Keep the original question file with each recording. Recheck the demo clock, project settings and underlying
+facts before comparing different revisions. In particular, an older demo split revenue by fixed percentages.
+
+`quality.json` is a targeted, opt-in regression suite. Run it against models by using the existing live command
+with this question file, omitting `--replay` and keeping the default demo and clock. Each `followUpChecks` slot
+matches one `then` entry, with null for an unchecked turn. A missing verdict never counts as a pass.
+
+- `firstMatches`, `matches` and `rejects` use case-insensitive regular expressions on visible text with numeric grouping
+  commas removed. Check the direction and subject of a claim by hand too. A hedging word alone cannot establish causality.
+- `evidence` requires successful reads with the requested arguments and output together. Paths may index arrays from
+  zero. `includes` matches whole rows regardless of ordering. `anyOf` allows equivalent evidence. `noRedundantReads` flags
+  identical successful reads or an already supplied comparison window with the same dimensions, within a turn.
+- `cards` binds each value and optional comparison to its own call and output field. Old recordings lacking a
+  field path require the exact value in the specified output assertions. `chart` resolves the cited visual using
+  SnuffleKit and checks fields, labeled points or a retention day's maturity and totals. An earlier turn must
+  still be drawable in the active thread. Verify actual visibility, interaction and accessibility separately on iOS.
+- `memoryScopes` expects the scopes of applied edits, using a project name or * for personal notes. Older results
+  with edits but no scope metadata cannot prove the check. `firstRead` records the first successful tool result.
+  `firstSentence` records the first sentence boundary streamed by the final answer call when observed.
+  Neither measures the time until a verified result is visible on the device.
+
+For a blind comparison, use a fresh private folder and one configuration per file. Supply matched repeats with
+additional pairs of left/right options. Use `--config` to isolate a configuration, or `--product` for a separate
+cross-model comparison. Freeze the prompts, truth notes, clock, permissions, data, budget and cache conditions first.
+
+```bash
+python3 -B "$suite/blind.py" pair --questions "$suite/quality.json" \
+  --left "$old/results.json" --right "$new/results.json" --out "$private"
+# Give the reviewer only pairs.json and votes.json.
+python3 -B "$suite/blind.py" score --key "$private/key.json" --votes "$private/votes.json"
+```
+
+Review every pair for facts, scope, arithmetic, evidence, task completion, tone and usability. Mark `severeA` and
+`severeB` true or false for a material mistake, missing result or privacy failure, add a reason, then enter A, B or
+tie in `prefer`. One severe error loses. Two severe errors count as a double failure. Both double failures and ties
+stay in the denominator. Net preference for the right-hand candidate is wins minus losses divided by all pairs,
+averaging repeats within a session first. The 95% interval uses 10,000 seeded bootstrap samples of sessions
+within domains. Report sample sizes, failures, timing and total cost beside preference. Use independent held-out
+sessions for a quality claim. Provider ids are masked, but writing and tool style may still reveal identity.
+All recordings, grading packets and keys stay private, outside this repository.
+
 ## Platform attribution and complete days
 
 For a business outcome by platform, compare the event's own origin property with the SDK that sent the event.
