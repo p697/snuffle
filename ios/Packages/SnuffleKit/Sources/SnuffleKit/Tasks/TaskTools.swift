@@ -32,7 +32,7 @@ public enum TaskTools {
             ToolParameter("weekday", ["type": "integer", "description": "For weekly: 1 Monday … 7 Sunday; default 1."]),
             ToolParameter("day", ["type": "integer", "description": "For monthly: 1–31; a shorter month uses its last day."]),
             ToolParameter("date", string("For once: YYYY-MM-DD.")),
-            ToolParameter("project", string("Project id from this conversation. Omit to use the question's scope on creation or keep the task's scope on update.")),
+            ToolParameter("project", string("A project id, or \"all\" in an all-project conversation. Omit to inherit the question's scope on creation or keep the task's scope on update.")),
             ToolParameter(
                 "sections",
                 ["type": "array", "items": ["type": "string", "enum": .array(ScheduledTask.Section.allCases.map { .string($0.rawValue) })], "description": "For brief: what it covers; default all."]
@@ -195,10 +195,15 @@ public struct TaskBook: Sendable {
 
         let input = ToolArguments(arguments)
         if input.has("project") {
-            guard let id = try? input.text("project"), let project = AskRun.project(id, in: projects) else {
+            guard let id = try? input.text("project") else { return "project must be a non-empty id." }
+            if AskRun.normalized(id) == "all" {
+                guard scope == nil else { return "An all-project task requires an all-project conversation." }
+                task.projects = []
+            } else if let project = AskRun.project(id, in: projects) {
+                task.projects = [project.id]
+            } else {
                 return "Use a project id from this conversation: \(projects.map(AskRun.id(of:)).joined(separator: ", "))."
             }
-            task.projects = [project.id]
         } else if creating {
             task.projects = scope.map { [$0] } ?? []
         }

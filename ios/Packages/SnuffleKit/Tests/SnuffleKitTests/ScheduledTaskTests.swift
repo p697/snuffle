@@ -174,6 +174,30 @@ struct ScheduledTaskTests {
         #expect(deleted.changed == task.id && book.tasks.isEmpty)
     }
 
+    @Test func returningToAllProjectsRequiresAnExplicitChoiceInAnAllProjectConversation() throws {
+        var book = Self.book()
+        let project = Self.ferry.id
+        let create = #"{"kind":"brief","repeat":"daily","time":"08:00","project":null}"#
+        _ = try Self.run(&book, TaskTools.create, create, scope: project)
+        let task = try #require(book.tasks.first)
+        #expect(task.projects == [project])
+        let id = TaskTools.shortId(task)
+        _ = try Self.run(&book, TaskTools.update, #"{"id":"\#(id)","time":"07:30"}"#)
+        #expect(book.tasks[0].projects == [project])
+        let all = #"{"id":"\#(id)","project":"all","paused":true}"#
+        let denied = try Self.run(&book, TaskTools.update, all, scope: project)
+        #expect(denied.changed == nil && !book.tasks[0].paused && book.tasks[0].projects == [project])
+        let createAll = #"{"kind":"brief","repeat":"daily","time":"08:00","project":"all"}"#
+        let made = try Self.run(&book, TaskTools.create, createAll, scope: project)
+        #expect(made.changed == nil && book.tasks.count == 1)
+        let changed = try Self.run(&book, TaskTools.update, all)
+        #expect(changed.changed == task.id && book.tasks[0].paused && book.tasks[0].projects.isEmpty)
+        let updated = try #require(changed.json["updated"] as? [String: Any])
+        #expect(updated["projects"] as? String == "all")
+        let global = try Self.run(&book, TaskTools.create, createAll)
+        #expect(global.changed == book.tasks.last?.id && book.tasks.count == 2 && book.tasks.last?.projects == [])
+    }
+
     @Test func updatesAndDeletesByShortId() throws {
         let task = ScheduledTask(kind: .brief, schedule: .morning, created: Self.now)
         var book = Self.book([task])

@@ -488,7 +488,9 @@ none of those that change anything (`{ "error": "not_allowed" }`):
 Task lists, errors, replacement suggestions and edits use the same scope. A project question can see only
 tasks for that project. An all-project question can also manage all-project tasks and tasks for any readable
 project. A missing or null `project` uses the current scope for `task_create` and keeps the existing scope for
-`task_update`. The plan limit counts every task on the phone even if there is no visible replacement to suggest.
+`task_update`. Only an all-project conversation accepts `"project": "all"` to schedule across all projects or
+move a task back to all projects. The plan limit counts every task on the phone even if there is no visible
+replacement to suggest.
 
 Change tools change something outside the conversation: the project's PostHog (charts, dashboards, annotations,
 its settings) or how Snuffle counts the project. Each first reads what it would change and shows the person each
