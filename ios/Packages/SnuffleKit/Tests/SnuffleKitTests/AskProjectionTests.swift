@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+@Suite("Ask: constrained native presentations")
+struct AskProjectionTests {
+    private static let project = UUID()
+    private static let visual = AskVisual(kind: .trend, points: [
+        .init(label: "2026-02-27", value: 27), .init(label: "2026-02-28", value: 25), .init(label: "2026-03-01", value: 20)
+    ])
+    private static let days: JSONValue = [
+        "columns": ["day", "total", "classic", "next"],
+        "rows": [["2026-02-27", 27, 24, 6], ["2026-02-28", 25, 19, 9], ["2026-03-01", 20, 7, 16]],
+        "partialDay": "2026-03-01"
+    ]
+    private static let selection: JSONValue = [
+        "ref": "r1", "view": "days", "columns": [2, 3], "labels": ["Classic", "Next"],
+        "text": "Distinct opens per edition.", "question": .null
+    ]
+    private static let note: JSONValue = [
+        "ref": "r1", "view": "note", "columns": [], "labels": [],
+        "question": "Can I add the bars?", "text": "People who opened both appear twice."
+    ]
+
+    private func step(_ output: JSONValue, id: String = "daily", tool: String = "metric_daily", project: UUID = Self.project) throws -> AskThread.Step {
+        let text = String(decoding: try JSONEncoder().encode(output), as: UTF8.self)
+        return .init(callId: id, name: tool, arguments: [:], output: text, visual: Self.visual, source: .posthog, projectId: project)
+    }
+
+    private func answer(_ plans: [JSONValue], extra: AskThread.Step? = nil, place: Bool = true) throws -> AskAnswer {
+        let raw: JSONValue = ["answer": .string(place ? "Here.\n[[r1]]" : "Only text."), "panels": .array(plans)]
+        let data = try JSONEncoder().encode(raw)
+        let read = try #require(AskAnswer.read(String(decoding: data, as: UTF8.self), pages: [:]))
+        #expect(read.exploration == nil)
+        var steps = [try step(Self.days)]
+        if let extra { steps.append(extra) }
+        return read.verified(in: AskEvidenceTests.thread(steps))
+    }
+
+    @Test func groupedDaysRemainSeparateThroughPersistence() throws {
+        let answer = try answer([Self.selection, Self.note])
+        let display = try #require(answer.exploration)
+        #expect(answer.charts == ["daily"] && display.callId == "daily")
+        #expect(display.panel.style == .days && display.panel.labels == ["Classic", "Next"])
+        #expect(display.panel.rows.map(\.values) == [[24, 6], [19, 9], [7, 16]])
+        #expect(display.panel.rows.last?.day == AskDay("2026-03-01")?.start(in: .gmt))
+        #expect(display.panel.partialLast && display.detail?.question == "Can I add the bars?")
+        #expect(display.panel.caption == "Distinct opens per edition.")
+        let encoded = try JSONEncoder().encode(answer)
+        #expect(JSONValue.parse(encoded)?["plan"] == nil)
+        #expect(try JSONDecoder().decode(AskAnswer.self, from: encoded) == answer)
+        #expect(try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"Legacy"}"#.utf8)).exploration == nil)
+    }
+
+    @Test func aSecondLocalPanelMustBeAuthorizedAndRelevant() throws {
+        let split: JSONValue = ["ref": "r2", "view": "split", "columns": [1], "labels": ["Calls"],
+                                "question": "Which step failed?", "text": "Most failures happened before recording."]
+        let rows: JSONValue = ["columns": ["step", "count"], "rows": [["Start", 12], ["Upload", 2]]]
+        let trusted = try step(rows, id: "failures", tool: "sql")
+        let result = try answer([Self.selection, split], extra: trusted)
+        #expect(result.charts == ["daily"])
+        #expect(result.exploration?.detail?.callId == "failures")
+        #expect(result.exploration?.detail?.panel?.rows.map(\.values) == [[12], [2]])
+        let foreign = try step(rows, id: "failures", tool: "sql", project: UUID())
+        #expect(try answer([Self.selection, split], extra: foreign).exploration?.detail == nil)
+        #expect(try answer([Self.selection, split]).exploration?.detail == nil)
+        #expect(try answer([Self.selection], place: false).exploration == nil)
+    }
+
+    @Test func theLocalAnswerCanQuoteOneMeasuredCell() throws {
+        var plan = Self.note
+        plan.set("ref", "r2")
+        plan.set("columns", [0, 0])
+        plan.set("text", "I would wait. {value} people still rely on it.")
+        let rows: JSONValue = ["columns": ["repeat_only"], "rows": [[39]]]
+        let read = try step(rows, id: "repeat", tool: "sql")
+        let result = try answer([Self.selection, plan], extra: read)
+        #expect(result.exploration?.detail?.answer == "I would wait. \(Format.number(39)) people still rely on it.")
+        #expect(result.exploration?.detail?.callId == "repeat")
+        let other = try step(rows, id: "repeat", tool: "sql", project: UUID())
+        #expect(try answer([Self.selection, plan], extra: other).exploration?.detail == nil)
+        for (name, value): (String, JSONValue) in [
+            ("columns", [1, 0]), ("columns", [0, 3]), ("columns", [0.3, 0]),
+            ("text", "{value} or {value}."), ("text", "{value} of 87."), ("action", "delete")
+        ] {
+            var bad = plan
+            bad.set(name, value)
+            #expect(try answer([Self.selection, bad], extra: read).exploration?.detail == nil)
+        }
+        for (name, value): (String, JSONValue) in [
+            ("columns", ["person_id"]), ("rows", [[.null]]), ("rows", [["99"]]), ("truncated", true), ("more", true)
+        ] {
+            var edited = rows
+            edited.set(name, value)
+            let bad = try step(edited, id: "edited", tool: "sql")
+            #expect(try answer([Self.selection, plan], extra: bad).exploration?.detail == nil)
+        }
+    }
+
+    @Test func autoPairIgnoresOnlyUnclassifiedTailsOfExplicitGroups() throws {
+        var body = Self.days
+        body.set("columns", ["day", "total", "classic", "next", "(other)"])
+        body.set("rows", .array((body["rows"]?.items ?? []).map { .array(($0.items ?? []) + [3]) }))
+        let answer = AskAnswer(answer: "Compare.\n[[r1]]")
+        #expect(try answer.verified(in: AskEvidenceTests.thread([step(body)])).exploration == nil)
+        body.set("groups", [["label": "classic"], ["label": "next"]])
+        let result = try answer.verified(in: AskEvidenceTests.thread([step(body)]))
+        #expect(result.exploration?.panel.labels == ["classic", "next"])
+        #expect(result.exploration?.panel.rows.last?.values == [7, 16])
+    }
+
+    @Test func invalidInstructionsKeepTheOriginalChart() throws {
+        for (field, value): (String, JSONValue) in [
+            ("view", "script"), ("ref", "r8"), ("action", "app_change"), ("values", [900]),
+            ("labels", ["Next", "Classic"]), ("labels", ["fake://data", "Team"]), ("labels", ["A", "A"]), ("columns", [1, 2]),
+            ("columns", [0, 1]), ("columns", [2, 2]), ("columns", [4, 9]), ("columns", [true, 3]),
+            ("columns", [2.5, 3]), ("columns", [3, 4, 5])
+        ] {
+            var selection = Self.selection
+            selection.set(field, value)
+            let result = try answer([selection])
+            #expect(result.exploration == nil && result.charts == ["daily"])
+        }
+        for text in ["There were 900 today", "Visit https://example.org", "a\nb", "[[r4]]", String(repeating: "x", count: 300)] {
+            var note = Self.note
+            note.set("text", .string(text))
+            #expect(try answer([Self.selection, note]).exploration?.detail == nil)
+        }
+    }
+
+    @Test func gapsMissingValuesAndExcessRowsAreNotZero() throws {
+        let selection: JSONValue = ["ref": "r1", "view": "days", "columns": [1], "labels": ["Visits"]]
+        let good: [JSONValue] = [["2026-02-27", 0], ["2026-02-28", 8], ["2026-03-01", 2]]
+        func projected(_ rows: [JSONValue]) -> AskExploration.Panel? {
+            AskProjection.panel(selection, tool: "sql", body: ["columns": ["day", "visits"], "rows": .array(rows)])
+        }
+        #expect(projected(good)?.rows.first?.values == [0])
+        for cell: JSONValue in [.null, .bool(true), "12", -4, 1e16] {
+            #expect(projected([good[0], ["2026-02-28", cell], good[2]]) == nil)
+        }
+        #expect(projected([good[0], good[1], good[1]]) == nil)
+        #expect(projected([good[0], good[1], ["2026-03-02", 4]]) == nil)
+        #expect(projected(Array(repeating: good, count: 6).flatMap { $0 }) == nil)
+        #expect(AskProjection.panel(Self.selection, tool: "code", body: Self.days) == nil)
+    }
+
+    @Test func comparisonsAndFunnelUseDeclaredUnitsAndDirection() throws {
+        let change: JSONValue = ["ref": "r1", "view": "change", "columns": [], "labels": ["Prior", "Now"]]
+        let amounts: JSONValue = ["currency": "EUR", "byProduct": [
+            ["part": "Basic", "revenue": 3.43, "revenueBefore": 3.42],
+            ["part": "Plus", "revenue": 12, "revenueBefore": 14.25]
+        ]]
+        let result = try #require(AskProjection.panel(change, tool: "revenue_breakdown", body: amounts))
+        #expect(result.rows.map(\.delta) == [0.01, -2.25])
+        #expect(result.money && result.currency == "EUR")
+        #expect(result.text(3.43) == Format.money(3.43, currency: "EUR"))
+        let periods: JSONValue = ["columns": ["platform", "current", "previous", "changePercent"], "rows": [["web", 105, 100, 5], ["app", 4, 5, -20]]]
+        let window = try #require(AskProjection.panel(change, tool: "metric_window", body: periods))
+        #expect(window.rows.map(\.values) == [[100, 105], [5, 4]])
+        var flipped = change
+        flipped.set("columns", [1, 2])
+        #expect(AskProjection.panel(flipped, tool: "metric_window", body: periods) == nil)
+        let stages: JSONValue = ["view": "stages", "columns": [], "labels": ["Open", "Start", "Finish"]]
+        let body: JSONValue = ["steps": ["app_open", "start", "done"], "total": ["people": [100, 60, 0]]]
+        #expect(AskProjection.panel(stages, tool: "funnel", body: body)?.rows.map(\.values) == [[100], [60], [0]])
+        var broken = body
+        broken.set("observationComplete", false)
+        #expect(AskProjection.panel(stages, tool: "funnel", body: broken)?.partialLast == true)
+        broken.set("total", ["people": [100, 60, 61]])
+        #expect(AskProjection.panel(stages, tool: "funnel", body: broken) == nil)
+    }
+    @Test func onlyExplicitShortSummariesAreEligible() throws {
+        for count in ["-1", "0", "1", "2", "3", "1.1", "true", "null"] {
+            let raw = #"{"answer":"Summary.\n\nDetails.","summaryParagraphs":\#(count)}"#
+            let parsed = try #require(AskAnswer.read(raw, pages: [:]))
+            let wanted = count == "1" || count == "2" ? Int(count) : nil
+            #expect(parsed.summaryParagraphs == wanted)
+            let saved = try JSONEncoder().encode(parsed)
+            #expect(try JSONDecoder().decode(AskAnswer.self, from: saved).summaryParagraphs == wanted)
+        }
+    }
+
+    @Test func onlyLikeForLikeAdjacentPlatformChartsShareAnAxis() throws {
+        func series(_ name: String, project: UUID = Self.project, timeZone: String = "UTC",
+                    arguments: JSONValue = [:]) throws -> AskThread.Step {
+            let body: JSONValue = [
+                "project": .string(String(project.uuidString.lowercased().suffix(8))), "platform": .string(name),
+                "metric": "active_users", "timeZone": .string(timeZone), "columns": ["day", "active_users"],
+                "rows": [["2026-02-27", 7], ["2026-02-28", 3], ["2026-03-01", name == "ios" ? 15 : 24]]
+            ]
+            var read = try step(body, id: name, project: project)
+            read.arguments = arguments
+            return read
+        }
+        let first = try series("ios")
+        let second = try series("android")
+        let text = AskAnswer(answer: "The comparison.\n[[r1]]\n[[r2]]")
+        let result = text.verified(in: AskEvidenceTests.thread([first, second]))
+        let view = try #require(result.exploration)
+        #expect(result.answer == "The comparison.\n[[chart1]]")
+        #expect(result.charts == ["ios"] && view.companionCallId == "android")
+        #expect(view.panel.labels == ["iOS", "Android"] && view.panel.rows.last?.values == [15, 24])
+        for other in [try series("android", project: UUID()), try series("android", timeZone: "America/Chicago"),
+                      try series("android", arguments: ["where": [["property": "tier", "value": "pro"]]])] {
+            let separate = text.verified(in: AskEvidenceTests.thread([first, other]))
+            #expect(separate.charts == ["ios", "android"] && separate.exploration == nil)
+        }
+        let narrative = AskAnswer(answer: "First\n[[r1]]\nThen\n[[r2]]")
+        #expect(narrative.verified(in: AskEvidenceTests.thread([first, second])).charts.count == 2)
+    }
+
+}

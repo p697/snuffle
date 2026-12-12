@@ -7,6 +7,11 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var cards: [AskCard]
     /// Function calls to draw (`AskVisual`), by id: those the text places first, in its order.
     public var charts: [String]
+    /// A verified alternative presentation of one of the charts. The plan itself is never persisted.
+    public var exploration: AskExploration?
+    /// Number of introductory paragraphs when the model deliberately structured a long investigation.
+    public var summaryParagraphs: Int?
+    private var plan: [JSONValue]?
     /// Reviews to show, each with a reply 问问 drafted for it.
     public var reviews: [AskReviewPick]
     /// Pictures from pull requests and issues to show, by `AskImage.id` once checked.
@@ -37,13 +42,17 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         self.forget = forget
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, choices, links, mood, remember, forget }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, exploration, summaryParagraphs, reviews, images, followUps, choices, links, mood, remember, forget }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answer = try container.decodeIfPresent(String.self, forKey: .answer) ?? ""
         cards = (try? container.decodeIfPresent([AskCard].self, forKey: .cards)) ?? []
         charts = (try? container.decodeIfPresent([String].self, forKey: .charts)) ?? []
+        exploration = try? container.decodeIfPresent(AskExploration.self, forKey: .exploration)
+        if let count = try? container.decode(Int.self, forKey: .summaryParagraphs), (1...2).contains(count) {
+            summaryParagraphs = count
+        }
         reviews = (try? container.decodeIfPresent([AskReviewPick].self, forKey: .reviews)) ?? []
         images = (try? container.decodeIfPresent([String].self, forKey: .images)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
@@ -137,13 +146,20 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             remember.append(AskNote(text: text, project: project?.isEmpty == false ? project : nil))
         }
         let forget = (raw["forget"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-        return AskAnswer(
+        var result = AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
             followUps: choices.isEmpty ? Array(followUps.prefix(3)) : [], choices: Array(choices.prefix(AskChoice.limit)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
             remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
+        if case .number(let n) = raw["summaryParagraphs"], n == 1 || n == 2 {
+            result.summaryParagraphs = Int(n)
+        }
+        if let panels = raw["panels"]?.items, (1...2).contains(panels.count) {
+            result.plan = panels
+        }
+        return result
     }
 
     /// The answer object a Chat Completions model wrote after some text of its own.
@@ -195,8 +211,19 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 
     /// Check against the phone's scoped results, including only earlier reads that this follow-up kept.
     public func verified(in thread: AskThread) -> AskAnswer {
-        verified(evidence: AskEvidence(thread, cards: cards), charts: thread.charts,
-                 reviews: thread.listed(.review), images: thread.listed(.image))
+        let charts = thread.charts
+        var result = verified(evidence: AskEvidence(thread, cards: cards), charts: charts,
+                              reviews: thread.listed(.review), images: thread.listed(.image))
+        result.plan = nil
+        if result.charts.count == 2, result.answer.contains(/\[\[chart1\]\]\s*\[\[chart2\]\]/),
+           let paired = AskProjection.pair(result.charts, in: thread) {
+            result.exploration = paired
+            result.charts = [paired.callId]
+            result.answer = result.answer.replacing(/\[\[chart1\]\]\s*\[\[chart2\]\]/, with: "[[chart1]]")
+        } else {
+            result.exploration = AskProjection.resolve(plan ?? [], charts: charts, visible: result.charts, in: thread)
+        }
+        return result
     }
 
     /// Kept cards and figures in the order they appear, with missing references removed and markers renumbered.

@@ -25,7 +25,7 @@ extension AskThread {
 
     /// Duplicate provider ids cannot establish which step to show. Nor can a stale origin without the
     /// corresponding tool result and turn in the retained history.
-    fileprivate var reads: [String: Origin] {
+    var reads: [String: Origin] {
         let turns = Set(history.compactMap(\.turnId))
         var result = (origins ?? [:]).filter { id, origin in
             earlier?[id] != nil && origin.turnId.map(turns.contains) == true

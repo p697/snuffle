@@ -490,6 +490,8 @@ whole object:
     "callId": "r2.rows.0.1",
     "previousCallId": "r2.rows.0.2"
   }],
+  "summaryParagraphs": 0,
+  "panels": [],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "choices": [],
@@ -540,6 +542,21 @@ whole object:
 - `reviews`: the reviews the answer shows, each with `reply`, a draft for an unanswered review in the reviewer's
   language (≤ 350 characters), else null. While the answer streams, an unanswered review keeps room for the draft;
   nothing is published without the person sending it. A review listed here but not placed shows after the text.
+- `summaryParagraphs` is zero unless a longer investigation starts with a self-contained answer of one
+  or two paragraphs. It does not replace or truncate the original text.
+- Optional `panels` select how to present one existing chart. An empty or unsupported selection uses the
+  original figure. The phone accepts up to two selections containing `ref`, `view`, zero-based numeric
+  `columns`, display `labels`, `question` and `text`. The first must resolve to an authorized chart included
+  in the answer. A second can offer one inline local question, using another projection for that project
+  or a short `note`. A note on the main chart can use plain prose. A single `{value}` in a note can also
+  reference a numeric cell from an authorized table using `columns: [row, column]` (both zero-based).
+  No script, URL, tool execution or new read is permitted. An eligible pair of adjacent platform charts
+  with the same project, source, population filters, dates and calendar can share a single day axis.
+  The answer retains both original step IDs.
+  `days` uses one or two measures over 3–14 consecutive dates. `change` uses previous and current values,
+  `split` a single measure over 2–8 categories, and `stages` 2–6 ordered funnel counts. These shapes use
+  numeric cells from the original read. Missing cells, mismatched ranges and unavailable references fail
+  closed. The local answer keeps the resolved view, never a model-provided numeric array or active control.
 - Answers from before figures went into the text (an app version older than this, or history) list `charts` and
   `images` by name instead; the app shows those after the text, in that order.
 - `followUps`: up to 3 short things the person is most likely to send next, in their voice and language: questions

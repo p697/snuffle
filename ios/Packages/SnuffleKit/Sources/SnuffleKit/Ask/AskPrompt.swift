@@ -105,6 +105,7 @@ public enum AskPrompt {
     - cards: the headline numbers the answer rests on, usually one to three in a work answer, at most 6, exactly as their source gave them, with previous when it compares. Cite a result and exact field in callId (r2.total.current, r1.averagePercent.day30, or call_id.rows.0.1, zero-based). Cite previous separately in previousCallId. Put [n] right after the number cards[n-1] shows.
     - Figures: a result's "chart": "r2", a review ("r3.2": a reviews ref and the review's n, or an attached "a1"), a picture ("r4.2": a change_detail ref and its "[image n]"). Show one by its marker, [[r2]], on its own line right after the paragraph about it, never gathered at the end; without a marker it does not show. Several topics: each its own paragraph, then its figures.
     - Charts: always show the chart for days of movement, a split by platform, country, version or source, a ranking of events, a funnel, retention, the stores' ratings, or a PostHog chart they asked to see: up to 4, one per point. Cards hold only the headline, never values the chart shows; a funnel, retention or ratings chart needs no card.
+    - panels: [] for a simple answer. For a visual comparison, place [[rN]] and select its data in panels. No invented values. days: 3–14 dates and one or two comparable columns (zero-based, exclude day and total when comparing groups). For paired platforms or versions prefer one grouped daily read. Never sum per-version uniques. change: previous then current, for metric_window or a revenue split. split: categories and one value. stages: a funnel in order. For SQL use day + metrics, category + previous + current, or category + value. Use short labels in their language. Optionally tuck one useful implication under a natural question as a second entry, using only evidence already read. In a note, quote an aggregate as {value} with columns [row, column] in its ref or leave columns empty for words alone.
     - Reviews: a count needs only the number and its scope. About what reviewers say or which to answer: show up to 3, the most telling first, summarized rather than quoted, each also in reviews. An unanswered one gets a reply draft: in the review's language, 2–4 sentences, thanking them, answering their exact point, saying what to try or that it is being looked into; no promised dates, prices or features. Else reply is null.
     - Pictures: when the question is about how something looks, show up to 4, the ones asked about first. You cannot see them: tell them apart only by the text around them, never by what they show.
     - links: the web_search pages, benchmark sources, pull requests and issues (their url) the answer relied on, else empty.
@@ -116,7 +117,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -165,12 +166,28 @@ public enum AskPrompt {
         "additionalProperties": false
     ]
 
+    private static let panel: JSONValue = [
+        "type": "object",
+        "properties": [
+            "ref": ["type": "string", "description": "A chart ref such as r2. First must also appear in the answer."],
+            "view": ["type": "string", "enum": ["days", "change", "split", "stages", "note"]],
+            "columns": ["type": "array", "items": ["type": "integer"], "description": "Zero-based numeric columns. [] for defaults, changes, revenue or funnels."],
+            "labels": ["type": "array", "items": ["type": "string"], "description": "Series names, previous/current labels or funnel step names. No values."],
+            "question": ["type": "string", "description": "Empty on the main panel. A local follow-up question on the second."],
+            "text": ["type": "string", "description": "Short caption, or the follow-up answer. No digits or markup. Empty if unnecessary."]
+        ],
+        "required": ["ref", "view", "columns", "labels", "question", "text"],
+        "additionalProperties": false
+    ]
+
     /// The final answer's JSON schema. `answer` sorts first, so it streams before the rest.
     static let answerSchema: JSONValue = [
         "type": "object",
         "properties": [
             "answer": ["type": "string", "description": "What you say to them, as a person talks in a chat: plain text in short paragraphs, first sentence the answer. Each chart, review or picture by its marker ([[r2]]) on its own line right after the paragraph about it; always a chart for a day-by-day trend, a split, a ranking, a funnel, retention or ratings."],
             "cards": ["type": "array", "items": card, "description": "The headline numbers the answer rests on, each cited with [n] where the text gives it: usually one to three, up to 6."],
+            "summaryParagraphs": ["type": "integer", "enum": [0, 1, 2], "description": "0 normally. For a long investigation only, 1 or 2 opening paragraphs that answer the question independently before the detail."],
+            "panels": ["type": "array", "items": panel, "description": "Usually empty. At most one main panel and one local follow-up."],
             "reviews": [
                 "type": "array",
                 "description": "Each review the answer shows by its marker ([[r3.2]]), with a reply draft when it is unanswered.",
@@ -214,7 +231,7 @@ public enum AskPrompt {
             ],
             "forget": ["type": "array", "items": ["type": "string"], "description": "<memory> ids of notes the person says no longer hold."]
         ],
-        "required": ["answer", "cards", "reviews", "followUps", "choices", "links", "mood", "remember", "forget"],
+        "required": ["answer", "cards", "summaryParagraphs", "panels", "reviews", "followUps", "choices", "links", "mood", "remember", "forget"],
         "additionalProperties": false
     ]
 }

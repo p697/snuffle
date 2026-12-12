@@ -1,0 +1,274 @@
+import Foundation
+
+/// Compile at most two selections once, at answer completion. No expressions, network actions,
+/// user-provided values or arbitrary view trees. A rejected plan leaves the existing figure intact.
+enum AskProjection {
+    typealias Panel = AskExploration.Panel
+    typealias Row = AskExploration.Row
+
+    /// A model may request a result per platform instead of a single grouped read. Only pair
+    /// immediately adjacent figures, from the same project, same turn, same source and equal filters.
+    static func pair(_ visible: [String], in thread: AskThread) -> AskExploration? {
+        guard visible.count == 2 else { return nil }
+        let steps = visible.compactMap { id in thread.steps.first { $0.callId == id } }
+        guard steps.count == 2, let project = steps[0].projectId,
+              steps.allSatisfy({ $0.name == "metric_daily" && $0.source == .posthog && $0.projectId == project }) else { return nil }
+        let inputs = steps.map { step in
+            step.arguments.fields?.filter { !["project", "from", "to", "whole_days", "platform"].contains($0.key) }
+        }
+        guard inputs[0] != nil && inputs[0] == inputs[1] else { return nil }
+        let bodies = steps.compactMap { JSONValue.parse($0.output) }
+        guard bodies.count == 2, bodies[0]["metric"]?.text != nil, bodies[0]["timeZone"]?.text != nil,
+              ["metric", "event", "count", "columns", "timeZone", "currency", "from", "to", "partialDay"].allSatisfy({
+                  bodies[0][$0] == bodies[1][$0]
+              }), bodies.allSatisfy({ body in
+                  body["columns"]?.items?.count == 2 && body["error"] == nil && body["truncated"] != true && body["moreRows"] == nil &&
+                      body["project"]?.text == String(project.uuidString.lowercased().suffix(8))
+              }) else { return nil }
+        let aliases = bodies.compactMap { $0["platform"]?.text }.map { key -> String in
+            switch key {
+            case "ios", "app:ios": "iOS"
+            case "android", "app:android": "Android"
+            default: key
+            }
+        }
+        guard aliases.count == 2, let headings = names(aliases) else { return nil }
+        let panels = bodies.compactMap { table($0, tool: "metric_daily", view: .days, columns: [1], labels: [], note: nil) }
+        guard panels.count == 2, panels[0].rows.map(\.label) == panels[1].rows.map(\.label) else { return nil }
+        let rows = zip(panels[0].rows, panels[1].rows).map { Row(label: $0.label, values: $0.values + $1.values) }
+        let panel = Panel(style: .days, labels: headings, rows: rows, money: panels[0].money,
+                          currency: panels[0].currency, partialLast: panels[0].partialLast)
+        return AskExploration(callId: visible[0], panel: panel, companionCallId: visible[1])
+    }
+
+    static func resolve(_ plans: [JSONValue], charts: [String: String], visible: [String],
+                        in thread: AskThread) -> AskExploration? {
+        guard !visible.isEmpty, plans.count <= 2 else { return nil }
+        let main: String
+        if let first = plans.first {
+            guard let ref = first["ref"]?.text, let id = charts[ref], visible.contains(id) else { return nil }
+            main = id
+        } else {
+            guard visible.count == 1 else { return nil }
+            main = visible[0]
+        }
+        let reads = thread.reads
+        let outputs = thread.outputs
+        guard let project = reads[main]?.projectId else { return nil }
+        func data(_ id: String) -> (String, JSONValue)? {
+            guard let read = reads[id], read.projectId == project, read.source != nil, read.chart,
+                  let output = outputs[id] ?? thread.earlier?[id], let body = JSONValue.parse(output),
+                  body["error"] == nil, body["truncated"] != true, body["moreRows"] == nil,
+                  body["project"]?.text.map({ $0 == project.uuidString.lowercased().suffix(8) }) != false else { return nil }
+            return (read.name, body)
+        }
+        guard let (tool, result) = data(main) else { return nil }
+        let first: JSONValue
+        if let plan = plans.first {
+            first = plan
+        } else if tool == "funnel" {
+            first = ["view": "stages", "columns": [], "labels": []]
+        } else if tool == "metric_daily", pairedGroups(result) {
+            first = ["view": "days", "columns": [2, 3], "labels": []]
+        } else {
+            return nil
+        }
+        guard let primary = panel(first, tool: tool, body: result) else { return nil }
+
+        func more() -> AskExploration.Detail? {
+            guard plans.count == 2, let second = plans.last, let name = second["ref"]?.text,
+                  let id = charts[name], let question = copy(second["question"], limit: 80),
+                  let answer = copy(second["text"], limit: 260) else { return nil }
+            guard id == main || !visible.contains(id),
+                  let (toolName, body) = id == main ? (tool, result) : data(id) else { return nil }
+            if second["view"]?.text == "note" {
+                guard let text = note(answer, plan: second, tool: toolName, body: body, sameRead: id == main) else { return nil }
+                return .init(question: question, answer: text, callId: id)
+            }
+            guard !answer.contains("{"), !answer.contains("}"),
+                  let extra = panel(second, tool: toolName, body: body, caption: false), extra != primary else { return nil }
+            return .init(question: question, answer: answer, panel: extra, callId: id)
+        }
+        return AskExploration(callId: main, panel: primary, detail: more())
+    }
+
+    /// Select the two requested groups even if the source also includes unclassified values.
+    /// Never choose the first two categories of a longer, ranked breakdown.
+    private static func pairedGroups(_ body: JSONValue) -> Bool {
+        guard let cells = body["columns"]?.items, cells.count >= 4, cells[1] == "total" else { return false }
+        let keys = cells[2...3].compactMap(\.text)
+        guard keys.count == 2, !keys.contains(AskQueries.other), !keys.contains(AskQueries.missing) else { return false }
+        if let groups = body["groups"]?.items {
+            return groups.count == 2 && groups.compactMap { $0["label"]?.text } == keys
+        }
+        return cells.count == 4
+    }
+
+    private static let fields: Set<String> = ["ref", "view", "columns", "labels", "question", "text"]
+
+    /// A disclosure can quote one aggregate cell. The model supplies only its coordinates.
+    /// Plain notes stay with the first read. Do not expand identifiers or partial, truncated lists.
+    private static func note(_ text: String, plan: JSONValue, tool: String, body: JSONValue, sameRead: Bool) -> String? {
+        guard let planFields = plan.fields, Set(planFields.keys).isSubset(of: fields),
+              plan["labels"]?.items?.isEmpty == true, let cells = plan["columns"]?.items else { return nil }
+        if cells.isEmpty { return sameRead && !text.contains("{") && !text.contains("}") ? text : nil }
+        let parts = text.components(separatedBy: "{value}")
+        guard parts.count == 2, parts.allSatisfy({ !$0.contains("{") && !$0.contains("}") }),
+              cells.count == 2, ["sql", "metric_daily", "metric_window"].contains(tool),
+              let row = number(cells[0]).flatMap({ Int(exactly: $0) }),
+              let column = number(cells[1]).flatMap({ Int(exactly: $0) }),
+              let keys = body["columns"]?.items, keys.indices.contains(column), column < 24,
+              let rows = body["rows"]?.items, rows.indices.contains(row), row < 200,
+              let values = rows[row].items, values.count == keys.count, let value = number(values[column]),
+              body["more"] != true, body["partialDay"] == nil,
+              let name = keys[column].text, !["id", "uuid", "distinctid", "personid", "userid"].contains(name.lowercased()),
+              !name.lowercased().hasSuffix("_id") else { return nil }
+        return parts.joined(separator: Format.decimal(value))
+    }
+
+    /// Names and short prose are inert. Numeric claims belong in the source-bound cells or the answer.
+    private static func clean(_ text: String, limit: Int = 56) -> String? {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf8.count <= limit * 6, name.count <= limit,
+              !name.contains(where: { $0.isNewline }),
+              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              !["://", "www.", "@", "<", ">", "[[", "]", "`"].contains(where: name.contains) else { return nil }
+        return name
+    }
+
+    private static func copy(_ value: JSONValue?, limit: Int) -> String? {
+        guard let text = value?.text, !text.contains(where: \.isNumber) else { return nil }
+        return clean(text, limit: limit)
+    }
+
+    private static func number(_ cell: JSONValue) -> Double? {
+        guard case .number(let value) = cell, value.isFinite, (0...1e13).contains(value) else { return nil }
+        return value == 0 ? 0 : value
+    }
+
+    private static func names(_ list: [String]) -> [String]? {
+        let valid = list.compactMap { clean($0) }
+        return valid.count == list.count && Set(valid.map { $0.lowercased() }).count == valid.count ? valid : nil
+    }
+
+    /// Empty columns use the tool's canonical order. After validation every row has the same
+    /// shape. Data-dependent work is limited to 14 dates, 8 categories or 6 stages per panel.
+    static func panel(_ plan: JSONValue, tool: String, body: JSONValue, caption: Bool = true) -> Panel? {
+        guard let view = plan["view"]?.text.flatMap(Panel.Style.init(rawValue:)),
+              let fields = plan.fields,
+              Set(fields.keys).isSubset(of: Self.fields),
+              let raw = plan["columns"]?.items, raw.count <= 2,
+              let requested = plan["labels"]?.items, requested.count <= 6 else { return nil }
+        let columns = raw.compactMap { number($0).flatMap { Int(exactly: $0) } }
+        let labels = requested.compactMap(\.text)
+        guard columns.count == raw.count, Set(columns).count == columns.count,
+              labels.count == requested.count, names(labels) != nil else { return nil }
+        let note = caption ? copy(plan["text"], limit: 100) : nil
+        switch (tool, view) {
+        case ("funnel", .stages):
+            guard columns.isEmpty, let steps = body["steps"]?.items, (2...6).contains(steps.count),
+                  let cells = body["total"]?["people"]?.items, cells.count == steps.count else { return nil }
+            let values = cells.compactMap(number)
+            let titles = labels.isEmpty ? steps.compactMap(\.text) : labels
+            guard titles.count == steps.count, names(titles) != nil, values.count == titles.count,
+                  values.first.map({ $0 > 0 }) == true, values.allSatisfy({ $0.rounded() == $0 }),
+                  zip(values, values.dropFirst()).allSatisfy({ $0 >= $1 }) else { return nil }
+            let rows = zip(titles, values).map { Row(label: $0, values: [$1]) }
+            return Panel(style: view, labels: [], rows: rows, partialLast: body["observationComplete"] == false, caption: note)
+        case ("revenue_breakdown", .change), ("revenue_breakdown", .split):
+            return revenue(body, view: view, columns: columns, labels: labels, note: note)
+        case ("metric_daily", .days), ("metric_window", .change), ("metric_window", .split),
+             ("sql", .days), ("sql", .change), ("sql", .split), ("events", .split), ("traffic_sources", .split):
+            return table(body, tool: tool, view: view, columns: columns, labels: labels, note: note)
+        default:
+            return nil
+        }
+    }
+
+    private static func table(_ body: JSONValue, tool: String, view: Panel.Style, columns: [Int],
+                              labels: [String], note: String?) -> Panel? {
+        guard let header = body["columns"]?.items, (2...24).contains(header.count),
+              let rows = body["rows"]?.items, (view == .days ? 3...14 : 2...8).contains(rows.count) else { return nil }
+        let keys = header.compactMap(\.text)
+        guard keys.count == header.count, Set(keys).count == keys.count else { return nil }
+        let picks: [Int]
+        if tool == "metric_window", body["more"] == true { return nil }
+        switch view {
+        case .days:
+            if columns.isEmpty && pairedGroups(body) { picks = [2, 3] }
+            else if columns.isEmpty && keys.count == 3 && tool == "sql" { picks = [1, 2] }
+            else { picks = columns.isEmpty ? [1] : columns }
+            // The total is independently deduplicated. Never present it as one side of a breakdown.
+            if keys.count > 2, keys[1] == "total", picks.count > 1, picks.contains(1) { return nil }
+        case .change:
+            guard let before = keys.firstIndex(of: "previous"), let now = keys.firstIndex(of: "current"),
+                  columns.isEmpty || columns == [before, now] else { return nil }
+            picks = [before, now]
+        case .split:
+            guard columns.count <= 1 else { return nil }
+            picks = columns.isEmpty ? [1] : columns
+            if tool == "metric_window" && picks != [1] { return nil }
+        case .stages: return nil
+        }
+        guard picks.allSatisfy({ $0 > 0 && keys.indices.contains($0) }) else { return nil }
+        let originals = picks.map { key in body["labels"]?[keys[key]]?.text ?? keys[key] }
+        guard let headings = names(labels.isEmpty ? originals : labels), headings.count == picks.count else { return nil }
+        // Preserve the named group-to-column mapping. A reversed legend would invert the story.
+        if view == .days, !labels.isEmpty {
+            for (index, label) in labels.enumerated() {
+                if let original = originals.firstIndex(where: { $0.caseInsensitiveCompare(label) == .orderedSame }),
+                   original != index { return nil }
+            }
+        }
+        var items: [Row] = []
+        var last: AskDay?
+        var unique = Set<String>()
+        for row in rows {
+            guard let cells = row.items, cells.count == keys.count, let key = cells.first?.text,
+                  let label = clean(body["labels"]?[key]?.text ?? key), unique.insert(label).inserted else { return nil }
+            if view == .days {
+                guard let date = AskDay(label), last.map({ $0.days(through: date) == 2 }) != false else { return nil }
+                last = date
+            }
+            let values = picks.compactMap { number(cells[$0]) }
+            guard values.count == picks.count else { return nil }
+            items.append(Row(label: label, values: values))
+        }
+        let partial = body["partialDay"]?.text ?? body["current"]?["partialDay"]?.text
+        guard view != .days || partial == nil || items.last?.label == partial else { return nil }
+        let currency = body["metric"]?.text == "revenue" ? body["currency"]?.text : nil
+        return Panel(style: view, labels: headings, rows: items, money: currency != nil, currency: currency,
+                     partialLast: partial != nil, caption: note)
+    }
+
+    private static func revenue(_ body: JSONValue, view: Panel.Style, columns: [Int],
+                                labels: [String], note: String?) -> Panel? {
+        // Select an actual dimension, never an invented combination or a sum of overlapping splits.
+        let splits = ["byProduct", "byPlan", "byCountry", "byKind", "byStore"]
+        let total = view == .change ? 2 : 1
+        guard columns.count <= 1, labels.count == total, let currency = body["currency"]?.text else { return nil }
+        let key: String
+        if let index = columns.first {
+            guard splits.indices.contains(index) else { return nil }
+            key = splits[index]
+        } else {
+            guard let available = splits.first(where: { body[$0]?.items?.isEmpty == false }) else { return nil }
+            key = available
+        }
+        guard let parts = body[key]?.items, (2...8).contains(parts.count) else { return nil }
+        var rows: [Row] = []
+        var unique = Set<String>()
+        for part in parts {
+            guard let name = part["part"]?.text.flatMap({ clean($0) }), unique.insert(name).inserted,
+                  let value = part["revenue"].flatMap(number) else { return nil }
+            if view == .change {
+                guard let before = part["revenueBefore"].flatMap(number) else { return nil }
+                rows.append(Row(label: name, values: [before, value]))
+            } else {
+                rows.append(Row(label: name, values: [value]))
+            }
+        }
+        return Panel(style: view, labels: labels, rows: rows, money: true, currency: currency,
+                     partialLast: body["partialDay"] != nil, caption: note)
+    }
+}
