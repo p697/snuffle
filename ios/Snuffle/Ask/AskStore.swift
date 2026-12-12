@@ -1708,6 +1708,9 @@ final class AskStore {
         shown.images = shown.images.map { AskImage(id: $0)?.source.rawValue ?? "" }
         shown.remember = []
         shown.forget = []
+        // The local view can include a collapsed follow-up and rows from an earlier turn.
+        shown.exploration = nil
+        shown.summaryParagraphs = nil
         return (try? JSONValue.parse(AskClient.encoder.encode(shown))) ?? .null
     }
 

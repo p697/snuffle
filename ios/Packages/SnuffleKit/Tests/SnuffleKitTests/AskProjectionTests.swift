@@ -67,6 +67,35 @@ struct AskProjectionTests {
         #expect(try answer([Self.selection], place: false).exploration == nil)
     }
 
+    @Test func secondaryReadsRemainBoundToTheirRetainedTurn() throws {
+        let historical = UUID()
+        let steps = [try step(Self.days), try step(Self.days, id: "second"), try step(Self.days, id: "unused")]
+        let prior = AskEvidenceTests.thread(steps)
+        var next = AskEvidenceTests.thread([])
+        next.history = [.init(question: "Daily", answer: "Done", turnId: historical)]
+        next.earlier = prior.outputs
+        next.origins = prior.reads.mapValues { origin in
+            var kept = origin
+            kept.turnId = historical
+            return kept
+        }
+        var detail = Self.note
+        detail.set("ref", "r2")
+        detail.set("columns", [0, 1])
+        detail.set("text", "There were {value} in all.")
+        let complete: JSONValue = ["columns": ["day", "total"], "rows": [["2026-02-27", 27]]]
+        next.earlier?["second"] = AskContext.encode(complete)
+        let raw: JSONValue = ["answer": "Here.\n[[r1]]", "panels": .array([Self.selection, detail])]
+        let input = try #require(AskAnswer.read(AskContext.encode(raw), pages: [:]))
+        let checked = input.verified(in: next)
+        #expect(checked.exploration?.detail?.callId == "second")
+        #expect(Set(next.citedEarlier(by: checked).keys) == ["daily", "second"])
+        next.earlier?.removeValue(forKey: "second")
+        #expect(input.verified(in: next).exploration?.detail == nil)
+        next.history = []
+        #expect(input.verified(in: next).exploration == nil)
+    }
+
     @Test func theLocalAnswerCanQuoteOneMeasuredCell() throws {
         var plan = Self.note
         plan.set("ref", "r2")

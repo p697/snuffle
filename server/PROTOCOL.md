@@ -580,6 +580,7 @@ whole object:
   `split` a single measure over 2–8 categories, and `stages` 2–6 ordered funnel counts. These shapes use
   numeric cells from the original read. Missing cells, mismatched ranges and unavailable references fail
   closed. The local answer keeps the resolved view, never a model-provided numeric array or active control.
+  Local projections and collapsed follow-ups are excluded from feedback, including secondary reads from history.
 - Answers from before figures went into the text (an app version older than this, or history) list `charts` and
   `images` by name instead; the app shows those after the text, in that order.
 - `followUps`: up to 3 short things the person is most likely to send next, in their voice and language: questions
