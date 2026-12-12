@@ -65,6 +65,10 @@ struct ChartCheck: Codable, Sendable {
         if let day = retentionDay {
             guard visual.kind == .retention, let data = visual.retention, data.period == "Day",
                   data.mean.indices.contains(day), let mean = data.mean[day] else { return false }
+            if let days = visual.retentionDays {
+                return confirms(day: day, mean: mean, data: data, days: days, output: reading.output)
+            }
+            // Legacy charts carried only rates and full cohort sizes.
             var eligible = 0.0, returned = 0.0
             for row in data.rows where row.rates.indices.contains(day) && row.partial != day {
                 guard let rate = row.rates[day] else { continue }
@@ -84,6 +88,41 @@ struct ChartCheck: Codable, Sendable {
         case .insight: return visual.insight != nil && visual.result != nil
         }
     }
+
+    /// A weekly signup cohort may be only partly eligible for a given day. Validate against the original
+    /// returned / eligible cells, the rates the chart draws, and the totals exposed under the selection.
+    private func confirms(day: Int, mean: Double, data: InsightResult.Retention, days: [AskVisual.RetentionDay], output: JSONValue) -> Bool {
+        let key = "day\(day)"
+        let selected = days.filter { $0.day == day }
+        guard selected.count == 1, let value = selected.first,
+              let columns = output["columns"]?.items, let column = columns.firstIndex(of: .string(key)), column >= 2,
+              let rows = output["rows"]?.items, rows.count == data.rows.count else { return false }
+        var returned = 0.0, eligible = 0.0
+        func percent(_ raw: JSONValue?, _ rate: Double) -> Bool {
+            guard case .number(let actual) = raw else { return false }
+            return (0...100).contains(actual) && abs(actual - rate * 100) < 0.050001
+        }
+        for (line, row) in zip(rows, data.rows) {
+            guard let cells = line.items, cells.count == columns.count, cells[1] == .number(row.size),
+                  row.rates.indices.contains(day) else { return false }
+            if cells[column] == .null {
+                guard row.rates[day] == nil else { return false }
+                continue
+            }
+            guard let observed = cells[column].items, observed.count == 3,
+                  case .number(let n) = observed[0], case .number(let base) = observed[1],
+                  Int(exactly: n) != nil, Int(exactly: base) != nil, base > 0, base <= row.size,
+                  (0...base).contains(n), let rate = row.rates[day],
+                  abs(rate - n / base) < 0.000001, percent(observed[2], n / base) else { return false }
+            returned += n
+            eligible += base
+        }
+        return eligible > 0 && Double(value.eligible) == eligible && Double(value.returned) == returned
+            && abs(mean - returned / eligible) < 0.000001
+            && output["averageOverPeople"]?[key] == .number(eligible)
+            && output["returnedPeople"]?[key] == .number(returned)
+            && percent(output["averagePercent"]?[key], mean)
+    }
 }
 
 /// The same grader reads live and archived transcripts, including fields from versions of the app this executable
@@ -95,6 +134,7 @@ private struct Read {
     let arguments: JSONValue
     let output: JSONValue
     let visual: JSONValue?
+    let listed: JSONValue?
     let project: String?
     let sources: [String]
 
@@ -107,10 +147,18 @@ private struct Read {
         self.arguments = arguments
         output = result
         visual = step["visual"]
+        listed = step["listed"]
         project = step["projectId"]?.text.map { String($0.suffix(8)).lowercased() }
         sources = ((step["sources"]?.items ?? []) + [step["source"] ?? .null]).compactMap {
             $0.text.map { ConnectorID(rawValue: $0).connector?.wireName ?? $0 }
         }
+    }
+
+    func listedReview(_ id: String, matching expected: [String: JSONValue]) -> Bool {
+        guard listed?["kind"]?.text == "review", let ids = listed?["ids"]?.items,
+              let index = ids.firstIndex(of: .string(id)), ids.lastIndex(of: .string(id)) == index,
+              let rows = output["reviews"]?.items, rows.indices.contains(index) else { return false }
+        return rows[index]["n"] == .number(Double(index + 1)) && rows[index].matches(expected)
     }
 
     /// A preceding period already returned, with the same dimensions. Count it even if requests ran in parallel.
@@ -164,10 +212,32 @@ struct EvalChecks: Codable, Sendable {
     var cards: [CardCheck]?
     var chart: ChartCheck?
     var memoryScopes: [String]?
+    /// A direct response can be plain text. If a structured draft is shown, verify the review it belongs to.
+    var reviewIfShown: [String: JSONValue]?
+
+    /// A reply is visible even if the answer's only text is a review marker. Unplaced drafts follow the body.
+    private func includingReplies(_ text: String, _ reviews: [JSONValue]) -> String {
+        guard !reviews.isEmpty else { return text }
+        var shown = Set<Int>()
+        func draft(_ index: Int) -> String {
+            guard reviews.indices.contains(index), shown.insert(index).inserted,
+                  let reply = reviews[index]["reply"]?.string else { return "" }
+            return "\n" + reply + "\n"
+        }
+        let placed = text.replacing(AskText.figureMarker) { match in
+            let token = match.output.1
+            guard token.hasPrefix("review"), let n = Int(token.dropFirst(6)), n > 0 else { return String(match.output.0) }
+            return draft(n - 1)
+        }
+        return (placed + reviews.indices.map(draft).joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     func failures(_ turns: [JSONValue], project: String?) -> [String] {
         guard let result = turns.last, result["error"] == nil, let answer = result["answer"],
-              let text = answer["answer"]?.text, !text.isEmpty else { return ["No answer"] }
+              let body = answer["answer"]?.text else { return ["No answer"] }
+        let reviews = answer["reviews"]?.items ?? []
+        let text = includingReplies(body, reviews)
+        guard !text.isEmpty || !reviews.isEmpty else { return ["No answer"] }
         var failures: [String] = []
         let steps = result["steps"]?.items ?? []
         let reads = turns.enumerated().flatMap { offset, turn in
@@ -196,6 +266,12 @@ struct EvalChecks: Codable, Sendable {
                 guard let reading = reads.unique(id), available?.contains(id) ?? (reading.turn == turns.count) else { return false }
                 return chart.accepts(reading)
             }) { failures.append("No resolvable chart with expected evidence and visual data") }
+        }
+        if let reviewIfShown, !reviews.isEmpty || body.contains("[[review") {
+            if reviews.count != 1 || reviews.first?["reply"]?.string == nil
+                || !current.contains(where: { $0.listedReview(reviews.first?["review"]?.string ?? "", matching: reviewIfShown) }) {
+                failures.append("Draft does not match the expected review")
+            }
         }
         if let memoryScopes, (result["memoryScopes"]?.items?.compactMap(\.text) ?? []).sorted() != memoryScopes.sorted()
             || (result["memory"]?.items?.count ?? 0) != memoryScopes.count {

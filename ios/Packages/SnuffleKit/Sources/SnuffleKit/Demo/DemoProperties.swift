@@ -48,8 +48,10 @@ struct DemoSends: Sendable {
             case .greaterOrEqual: return left >= right
             case .less: return left < right
             case .lessOrEqual: return left <= right
+            case .startsWith: return false
             }
         default:
+            if filter.op == .startsWith { return text(value).hasPrefix(text(filter.value)) }
             let equal = text(value) == text(filter.value)
             return filter.op == .notEquals ? !equal : equal
         }
@@ -125,7 +127,7 @@ extension AskDemo {
 
     /// What the event carries, as `event_properties` reads it from the newest sends.
     func catalog(_ event: String, project: Project) -> EventCatalog {
-        guard let rate = perDay(event, project: project) else { return EventCatalog(event: event, sampled: 0, properties: []) }
+        guard let rate = perDay(event, project: project) else { return EventCatalog(event: event, sampled: 0, properties: [], hasSenders: false) }
         let sampled = min(EventCatalog.sample, Int(rate.perDay * Double(EventCatalog.days)))
         var properties: [EventProperty] = []
         let cells = sends(event, project: project)?.cells ?? []
@@ -148,7 +150,7 @@ extension AskDemo {
         properties.sort { ($0.sends, $1.name) > ($1.sends, $0.name) }
         let surface = DemoWorld.onlyOn[project.id]?[event]
         let reported = surface.flatMap { Self.sdk[$0] }.map { [EventProperty.Value(value: $0, sends: sampled)] } ?? []
-        return EventCatalog(event: event, sampled: sampled, properties: properties, reportingSDKs: reported)
+        return EventCatalog(event: event, sampled: sampled, properties: properties, reportingSDKs: reported, hasSenders: false)
     }
 
     func properties(_ event: String, project: Project) -> AskOutcome {

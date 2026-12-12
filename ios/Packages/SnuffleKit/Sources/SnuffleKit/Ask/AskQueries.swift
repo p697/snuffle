@@ -269,6 +269,15 @@ public enum AskQueries {
     /// The days after someone's first day that `retention` by day reads: each of the first two weeks, then day 30.
     public static let retentionDays = Array(0...14) + [30]
 
+    /// A platform is a property of the particular send, not of the person across all steps.
+    private static func scoped(_ filter: String, platform: String?, settings: MetricSettings) -> String {
+        guard let platform else { return filter }
+        if let systems = systems(platform, settings: settings) {
+            return "(\(filter)) AND (\(PostHogQueries.condition(.app(library: nil, systems: systems))))"
+        }
+        return "(\(filter)) AND \(named(platformExpression(settings, asked: platform))) = \(PostHogQueries.literal(platform))"
+    }
+
     /// One bounded event scan for first matching entry and distinct return dates per person.
     /// The lookback excludes repeat entrants. The entry end never cuts off later returns.
     static func retention(settings: MetricSettings, span: AskSpan, mode: Int, clock: ProjectClock,
@@ -277,19 +286,12 @@ public enum AskQueries {
         let returnScope = PeopleScope(counting(settings, platform: arguments.returnSurface))
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
         let day = "toDate(toTimeZone(timestamp, \(zone)))"
-        func scoped(_ filter: String, platform: String?) -> String {
-            guard let platform else { return filter }
-            if let systems = systems(platform, settings: settings) {
-                return "(\(filter)) AND (\(PostHogQueries.condition(.app(library: nil, systems: systems))))"
-            }
-            return "(\(filter)) AND \(named(platformExpression(settings, asked: platform))) = \(PostHogQueries.literal(platform))"
-        }
         let event = arguments.entryEvent(settings)
         let entry = scoped(event.map { sends(of: $0, arguments.startFilters) } ?? entryScope.activeFilter ?? "1",
-                           platform: arguments.entrySurface)
+                           platform: arguments.entrySurface, settings: settings)
         let activity = arguments.returning.map { sends(of: $0, arguments.returnFilters) }
             ?? ([returnScope.activeFilter ?? "1"] + arguments.returnFilters.map(condition)).joined(separator: " AND ")
-        let back = scoped(activity, platform: arguments.returnSurface)
+        let back = scoped(activity, platform: arguments.returnSurface, settings: settings)
         let unit = event == nil ? entryScope.unit : "person_id"
         let from = entryScope.lookback(from: span.start)
         let since = "timestamp >= \(PostHogQueries.at(span.start))"
@@ -339,13 +341,16 @@ public enum AskQueries {
 
     /// `funnel`: people (person_id) by the week they first did the first step within `span`, and how many of them went
     /// on through each later step in order within `windowDays` (`windowFunnel`, which needs whole-second times).
-    /// Later steps may come after the span, up to `windowDays` later or now. Event steps are what they name, wherever
-    /// sent from, like the card's event numbers; a step with conditions counts only the sends that meet them.
-    static func funnel(steps: [AskStep], span: AskSpan, windowDays: Int, mode: Int, clock: ProjectClock) -> String {
+    /// Only entry is limited to the span unless `throughEnd` caps every step at the same local midnight.
+    static func funnel(steps: [AskStep], span: AskSpan, windowDays: Int, mode: Int, clock: ProjectClock,
+                       settings: MetricSettings, throughEnd: Bool = false) -> String {
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
-        let entry = "\(sends(of: steps[0].event, steps[0].filters)) AND timestamp < \(PostHogQueries.at(span.end))"
-        let conditions = [entry] + steps.dropFirst().map { sends(of: $0.event, $0.filters) }
-        let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), clock.now)
+        func condition(_ step: AskStep) -> String {
+            scoped(sends(of: step.event, step.filters), platform: step.platform, settings: settings)
+        }
+        let entry = "\(condition(steps[0])) AND timestamp < \(PostHogQueries.at(span.end))"
+        let conditions = [entry] + steps.dropFirst().map(condition)
+        let until = min(throughEnd ? span.end : span.end.addingTimeInterval(Double(windowDays) * 86_400), clock.now)
         let reached = (1...steps.count).map { "countIf(level >= \($0)) AS step\($0)" }
         let names = Array(Set(steps.map(\.event))).sorted().map(PostHogQueries.literal).joined(separator: ", ")
         return "SELECT toString(week) AS week, \(reached.joined(separator: ", ")) FROM "

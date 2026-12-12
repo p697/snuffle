@@ -41,8 +41,7 @@ struct AskGroup: Equatable, Sendable {
             }
             var sdk: String?
             if let raw = row["sdk"], raw != .null {
-                guard breakdown == .appVersion, let name = raw.text, safe(name), !name.contains("*"),
-                      !["null", AskQueries.other, AskQueries.missing].contains(name.lowercased()) else {
+                guard breakdown == .appVersion, let name = raw.text, senderValue(name) else {
                     throw ToolInvalid(detail: "sdk requires app_version and an exact non-empty $lib string (64 bytes max).")
                 }
                 sdk = name
@@ -63,6 +62,10 @@ struct AskGroup: Equatable, Sendable {
             groups.append(Self(label: label, values: values, sdk: sdk))
         }
         return groups
+    }
+
+    static func senderValue(_ value: String) -> Bool {
+        safe(value) && !value.contains("*") && !["null", AskQueries.other, AskQueries.missing].contains(value.lowercased())
     }
 
     private static func safe(_ value: String) -> Bool {

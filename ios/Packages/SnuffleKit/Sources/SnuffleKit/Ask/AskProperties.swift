@@ -1,8 +1,8 @@
 import Foundation
 
 // Event properties for 问问: what an event carries (`event_properties`), conditions on them (`where`), splits by one
-// (breakdown `property`) and the spread of one (`property_stats`). Every name is checked against what the event was
-// found to carry, every value goes into HogQL as a literal, and only aggregates come back.
+// (breakdown `property`) and the spread of one (`property_stats`). Names come from the catalog or the two sender
+// fields below. Values go into HogQL as literals and only aggregates come back.
 
 /// A condition on one of an event's properties: `deck = "Kanji N4"`, `score >= 60`, `passed = true`.
 struct AskFilter: Equatable, Sendable {
@@ -13,6 +13,7 @@ struct AskFilter: Equatable, Sendable {
         case greaterOrEqual = ">="
         case less = "<"
         case lessOrEqual = "<="
+        case startsWith = "starts_with"
     }
 
     enum Value: Equatable, Sendable {
@@ -28,11 +29,13 @@ struct AskFilter: Equatable, Sendable {
     /// The most conditions a call (or a funnel step) takes.
     static let limit = 3
 
+    var sender: Bool { property == "$lib" || property == "$app_version" }
+
     /// The parameter's schema: a list of conditions, all of which a send must meet.
     static func parameter(_ what: String) -> JSONValue {
         [
             "type": "array",
-            "description": .string("\(what) Up to \(limit) conditions, all met; property names from event_properties. Text and true/false take = and !=; numbers any op. != also keeps sends without the property."),
+            "description": .string("\(what) Up to \(limit), all met. Sender: $lib = exact SDK, $app_version = exact version or starts_with '3.' for all 3.x. Other names from event_properties: =, != (includes missing), comparisons for numbers, starts_with for split text."),
             "items": [
                 "type": "object",
                 "properties": [
@@ -57,6 +60,10 @@ struct AskFilter: Equatable, Sendable {
     }
 }
 
+extension Array where Element == AskFilter {
+    var needsCatalog: Bool { contains { !$0.sender } }
+}
+
 extension ToolArguments {
     /// Conditions on the event's properties, as given; checked against the event when the call runs
     /// (`EventCatalog.check`).
@@ -69,7 +76,10 @@ extension ToolArguments {
 
     static func filter(_ item: JSONValue, key: String) throws(ToolInvalid) -> AskFilter {
         let read = ToolArguments(item)
-        guard let property = try read.text("property") else { throw ToolInvalid(detail: "Each of \"\(key)\" needs \"property\".") }
+        guard read.values.keys.allSatisfy({ ["property", "op", "value"].contains($0) }),
+              item["property"]?.text != nil, let property = try read.text("property") else {
+            throw ToolInvalid(detail: "Each condition in \"\(key)\" takes property, op and value.")
+        }
         let op = try read.choice("op", AskFilter.Op.self, default: .equals)
         let value: AskFilter.Value
         switch read.values["value"] {
@@ -79,7 +89,19 @@ extension ToolArguments {
         default: throw ToolInvalid(detail: "Each of \"\(key)\" needs \"value\": text, a number or true/false.")
         }
         if case .text(let text) = value, text.count > 200 { throw ToolInvalid(detail: "A value in \"\(key)\" is too long.") }
-        return AskFilter(property: property, op: op, value: value)
+        let filter = AskFilter(property: property, op: op, value: value)
+        if property.hasPrefix("$") {
+            guard filter.sender, case .text(let text) = value, AskGroup.senderValue(text),
+                  op == .equals || property == "$app_version" && op == .startsWith,
+                  property != "$app_version" || !text.lowercased().hasSuffix(".x") else {
+                throw ToolInvalid(detail: "Only $lib = exact SDK and $app_version = exact version or starts_with a literal prefix (e.g. '3.' for 3.x) are allowed; use text up to 64 bytes.")
+            }
+        } else if op == .startsWith {
+            guard case .text(let text) = value, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 200 else {
+                throw ToolInvalid(detail: "starts_with needs a non-empty text prefix (200 bytes max).")
+            }
+        }
+        return filter
     }
 }
 
@@ -87,10 +109,12 @@ extension ToolArguments {
 struct AskStep: Equatable, Sendable, ExpressibleByStringLiteral {
     var event: String
     var filters: [AskFilter] = []
+    var platform: String?
 
-    init(event: String, filters: [AskFilter] = []) {
+    init(event: String, filters: [AskFilter] = [], platform: String? = nil) {
         self.event = event
         self.filters = filters
+        self.platform = platform
     }
 
     init(stringLiteral event: String) {
@@ -99,7 +123,8 @@ struct AskStep: Equatable, Sendable, ExpressibleByStringLiteral {
 
     /// "review_shared (card = 'score')", as the funnel names the step.
     var label: String {
-        filters.isEmpty ? event : "\(event) (\(filters.map(\.text).joined(separator: ", ")))"
+        let conditions = [platform.map { "platform = '\($0)'" }].compactMap { $0 } + filters.map(\.text)
+        return conditions.isEmpty ? event : "\(event) (\(conditions.joined(separator: ", ")))"
     }
 
     static let schema: JSONValue = [
@@ -107,8 +132,11 @@ struct AskStep: Equatable, Sendable, ExpressibleByStringLiteral {
             ["type": "string"],
             [
                 "type": "object",
-                "properties": ["event": ["type": "string"], "where": AskFilter.parameter("Only its sends that meet these.")],
-                "required": ["event", "where"],
+                "properties": [
+                    "event": ["type": "string"], "where": AskFilter.parameter("For this step."),
+                    "platform": ["type": ["string", "null"], "description": "Sender for this step: app:ios (includes iPadOS), app:android, app:mobile, a project platform, or null for all."]
+                ],
+                "required": ["event", "where", "platform"],
                 "additionalProperties": false
             ]
         ]
@@ -122,12 +150,15 @@ extension ToolArguments {
         guard case .array(let items) = value else { throw ToolInvalid(detail: "\"\(key)\" must be a list of steps.") }
         return try items.map { item throws(ToolInvalid) in
             let read = ToolArguments(item)
-            var name = item.string
-            if name == nil { name = try read.text("event") }
-            guard let event = name?.trimmingCharacters(in: .whitespacesAndNewlines), !event.isEmpty, event.count <= 200 else {
+            let name = item.text ?? item["event"]?.text
+            guard read.values.keys.allSatisfy({ ["event", "where", "platform"].contains($0) }),
+                  let event = name?.trimmingCharacters(in: .whitespacesAndNewlines), !event.isEmpty, event.count <= 200 else {
                 throw ToolInvalid(detail: "Each of \"\(key)\" must be an event name, or an object with \"event\".")
             }
-            return AskStep(event: event, filters: item.string == nil ? try read.filters() : [])
+            guard !read.has("platform") || item["platform"]?.text != nil else {
+                throw ToolInvalid(detail: "Each step's platform must be a sender name or null.")
+            }
+            return AskStep(event: event, filters: try read.filters(), platform: try read.text("platform"))
         }
     }
 }
@@ -179,6 +210,8 @@ struct EventCatalog: Equatable, Sendable {
     var properties: [EventProperty]
     /// Reporting SDKs seen for at least two people in the same bounded sample.
     var reportingSDKs: [EventProperty.Value] = []
+    /// The demo only has independent distributions, not the sender of each event.
+    var hasSenders = true
 
     static let days = 30
     static let sample = 10_000
@@ -193,7 +226,7 @@ struct EventCatalog: Equatable, Sendable {
     func property(_ name: String) throws(ToolInvalid) -> EventProperty {
         if let property = self[name] { return property }
         if name.hasPrefix("$") {
-            throw ToolInvalid(detail: "PostHog's own $ properties are left out; platform, app_version and country are breakdowns of metric_daily and metric_window.")
+            throw ToolInvalid(detail: "Use $lib and $app_version in conditions only. Platform, app_version and country are breakdowns of metric_daily and metric_window.")
         }
         guard sampled > 0 else {
             throw ToolInvalid(detail: "\"\(event)\" was not sent in the last \(Self.days) days; check its name with events.")
@@ -211,11 +244,20 @@ struct EventCatalog: Equatable, Sendable {
         return property
     }
 
-    /// `filters` held to the properties' kinds: a number for a number, true or false for a true/false property, text
-    /// compared only for (in)equality.
+    /// Event properties must match the catalog. Sender filters are validated up front and never need sampling.
     func check(_ filters: [AskFilter]) throws(ToolInvalid) -> [AskFilter] {
         try filters.map { filter throws(ToolInvalid) in
+            if filter.sender {
+                guard hasSenders else { throw ToolInvalid(detail: "Demo events have no per-send SDK or app version.") }
+                return filter
+            }
             let property = try property(filter.property)
+            if filter.op == .startsWith {
+                guard property.kind == .text, property.splittable else {
+                    throw ToolInvalid(detail: "starts_with requires a text property with split true.")
+                }
+                return filter
+            }
             var checked = filter
             let equality = filter.op == .equals || filter.op == .notEquals
             switch property.kind {
@@ -414,7 +456,10 @@ extension AskQueries {
 
     /// A checked condition on an event's property.
     static func condition(_ filter: AskFilter) -> String {
-        let field = PostHogQueries.property(filter.property)
+        let field = filter.sender ? "properties.\(filter.property)" : PostHogQueries.property(filter.property)
+        if case .text(let text) = filter.value, filter.op == .startsWith {
+            return "startsWith(toString(\(field)), \(PostHogQueries.literal(text)))"
+        }
         return switch filter.value {
         case .number(let number): "toFloat(\(field)) \(filter.op.rawValue) \(AskJSON.plain(number))"
         case .bool(let flag): "toString(\(field)) \(filter.op.rawValue) \(flag ? "'true'" : "'false'")"

@@ -113,7 +113,8 @@ struct AskPropertiesTests {
         let byDeck = AskQueries.propertyStats(event: "review_finished", property: passed, filters: [], by: "deck", span: span)
         #expect(byDeck.contains("countIf(v = 'true')") && byDeck.hasSuffix("LIMIT \(AskQueries.windowTop + 2)"))
         #expect(!AskQueries.propertyStats(event: "e", property: deck, filters: [], by: nil, span: span).contains("OVER"))
-        let funnel = AskQueries.funnel(steps: ["a", AskStep(event: "b", filters: filters)], span: span, windowDays: 7, mode: 1, clock: AskToolsTests.clock)
+        let funnel = AskQueries.funnel(steps: ["a", AskStep(event: "b", filters: filters)], span: span, windowDays: 7, mode: 1,
+                                       clock: AskToolsTests.clock, settings: AskToolsTests.project().metrics)
         #expect(funnel.contains("event = 'b' AND toString(properties['deck']) = 'Kanji')") && funnel.contains("event IN ('a', 'b')"))
     }
 

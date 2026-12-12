@@ -312,7 +312,7 @@ struct RetentionTool: PostHogTool {
         ToolParameter("start", ToolParameter.string("First matching entry event; default the project's new-user definition.")),
         ToolParameter("returning", ToolParameter.string("Event for the requested return action. Discover its exact name with events.")),
         ToolParameter("use_activity", ["type": "boolean", "description": "Set true only to measure general activity as defined by the project. For dated or stage-specific cohorts choose this or a returning event."]),
-        ToolParameter("start_where", AskFilter.parameter("Attribution or other properties on the entry event, from event_properties.")),
+        ToolParameter("start_where", AskFilter.parameter("On the entry event, including attribution.")),
         ToolParameter("return_where", AskFilter.parameter("Properties on the return event only.")),
         ToolParameter("start_platform", ToolParameter.string("Sender of the entry event only. Omit for an outcome attributed across senders.")),
         ToolParameter("return_platform", ToolParameter.string("Sender of the return activity only. Use app:mobile across mobile SDKs, app:ios for iPhone and iPad across SDKs, app:android for Android across SDKs. A named SDK surface measures that implementation alone."))
@@ -425,6 +425,7 @@ struct FunnelTool: PostHogTool {
         var range: AskRange
         var windowDays: Int
         var byWeek: Bool
+        var throughEnd = false
     }
 
     private enum By: String, CaseIterable { case week, none }
@@ -432,14 +433,15 @@ struct FunnelTool: PostHogTool {
     let name = "funnel"
     let summary = "People who did the first step in the range and how many then did each later step in order, per week of the first step or overall, with conversion. Default: the last 28 days."
     let parameters = [
-        ToolParameter("steps", ["type": "array", "items": AskStep.schema, "description": "2–4 steps in order: an event name, or the event with \"where\" to count only its sends that meet those conditions."], optional: false),
+        ToolParameter("steps", ["type": "array", "items": AskStep.schema, "description": "2–4 events in order. Apply sender and property conditions separately to each relevant step."], optional: false),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("windowDays", ToolParameter.integer("Days allowed from the first step to the last: 1–30, default 7.")),
+        ToolParameter("through_end", ["type": "boolean", "description": "True when all steps must happen in the date range. Default false limits only entry; later steps may follow to + windowDays."]),
         ToolParameter("by", ToolParameter.string(values: By.allCases.map(\.rawValue)))
     ]
     let shapes: [ToolResultShape] = [.funnel]
     let doc = ToolDoc(
-        arguments: "`project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`)",
+        arguments: "`project`, `steps` (2–4 event names or `{event, where, platform}`, including sender `$lib` equality and `$app_version` equality or `starts_with`), `from`, `to` (entry dates, default last 28 days), `windowDays` (1–30, default 7), `through_end` (cap all steps at `to`), `by` (`week` or `none`)",
         result: "People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with step denominators, observed conversion and whether observation is complete."
     )
 
@@ -448,7 +450,12 @@ struct FunnelTool: PostHogTool {
         guard (2...4).contains(steps.count) else { throw ToolInvalid(detail: "\"steps\" takes 2 to 4 event names, in order.") }
         let by = try read.choice("by", By.self, default: .week)
         let range = try read.range()
-        return Arguments(steps: steps, range: range, windowDays: try read.int("windowDays", in: 1...30, default: 7), byWeek: by == .week)
+        let cap = read.values["through_end"]
+        guard !read.has("through_end") || cap == .bool(true) || cap == .bool(false) else {
+            throw ToolInvalid(detail: "through_end must be a boolean.")
+        }
+        return Arguments(steps: steps, range: range, windowDays: try read.int("windowDays", in: 1...30, default: 7),
+                         byWeek: by == .week, throughEnd: cap == .bool(true))
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
@@ -456,11 +463,13 @@ struct FunnelTool: PostHogTool {
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        try await provider.askFunnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek, project: project, now: provider.now())
+        try await provider.askFunnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek,
+                                     throughEnd: arguments.throughEnd, project: project, now: provider.now())
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        try world.funnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek, project: project)
+        try world.funnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek,
+                         throughEnd: arguments.throughEnd, project: project)
     }
 }
 
@@ -576,7 +585,7 @@ struct MetricArguments {
     ]
     static let platform = ToolParameter(
         "platform",
-        ToolParameter.string("Filter the sender of the event (or the configured platform property). For attributed outcomes, use where on the verified origin property. Sender names: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+        ToolParameter.string("Sender: app:ios (iOS and iPadOS), app:android, app:mobile, web, a surface id from counting.platforms or counting.watchedAlone, or a configured platform value. For attributed outcomes, use where on the verified origin property.")
     )
 
     static func day(_ name: String, _ what: String) -> ToolParameter {
