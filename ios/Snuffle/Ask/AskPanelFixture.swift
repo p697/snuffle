@@ -48,7 +48,8 @@ enum AskPanelFixture {
             question: UserDefaults.standard.string(forKey: "askPanelQuestion") ?? String(localized: "更多"),
             answer: [String(localized: "全部"), Format.number(665)].joined(separator: " · "), panel: split, callId: "sources") : nil
         let text = UserDefaults.standard.string(forKey: "askPanelAnswer") ?? title
-        var answer = AskAnswer(answer: text + "\n[[chart1]]", charts: ["a"])
+        let body = style == "scroll" ? "[[chart1]]\n" + text : text + "\n[[chart1]]"
+        var answer = AskAnswer(answer: body, charts: ["a"])
         answer.exploration = AskExploration(callId: "a", panel: panel, detail: detail,
                                             companionCallId: panel.style == .days ? "b" : nil)
         if style == "split" {

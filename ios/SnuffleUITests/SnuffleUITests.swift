@@ -3196,6 +3196,9 @@ final class SnuffleUITests: XCTestCase {
         case ("days", _):
             question = "3 月 6 日的新增用户从哪来？"
             answer = "前六个完整日里，iOS 的新增都高于 Android。"
+        case ("scroll", _):
+            question = ""
+            answer = Array(repeating: "Each platform counts a person once per day. One person can appear on more than one platform.", count: 10).joined(separator: "\n\n")
         case ("change", _):
             question = ""
             answer = "iOS 收入在涨，Android 下降了一些。"
@@ -3254,6 +3257,16 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["askDayColumn-13"].firstMatch.tap()
         XCTAssertTrue(reading.label.contains("147") && reading.label.contains("98"), reading.label)
         attach(app, name: "ask-fortnight-ar")
+    }
+
+    func testAskExplorationScrollStartsOnADay() {
+        let app = panel("scroll")
+        let column = app.buttons["askDayColumn-3"].firstMatch
+        XCTAssertTrue(column.waitForExistence(timeout: 7))
+        let y = column.frame.midY
+        let start = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.09, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -145)))
+        XCTAssertTrue(!column.exists || column.frame.midY < y - 60, "a vertical gesture inside the chart scrolls the transcript")
     }
 
     func testAskExplorationPairAttachment() {
