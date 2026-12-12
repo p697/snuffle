@@ -149,7 +149,14 @@ struct AskEngineTests {
         }
         checkType(try #require(answerTool["input_schema"]))
         let definition = try #require(answerTool["input_schema"]?["properties"]?["remember"]?["items"]?["properties"]?["definition"])
-        #expect(definition["type"] == ["string", "null"])
+        #expect(definition["type"] == "string" && definition["enum"] == ["note", "event", "revenue"])
+        #expect(answerTool["input_schema"]?["properties"]?["remember"]?["items"]?["properties"]?["quote"]?["type"] == "string")
+        #expect(answerTool["input_schema"]?["properties"]?["remember"]?["items"]?["properties"]?["text"] == nil)
+        let preference = #"{"answer":"OK","remember":[{"project":"all","definition":"note","quote":"use short replies"}]}"#
+        let note = try #require(AskAnswer.read(preference, pages: [:])?.remember.first)
+        #expect(note.definition == nil && note.isAnchored(in: "Please use short replies"))
+        #expect(!note.isAnchored(in: "Please use long replies"))
+        #expect(note.text == "use short replies")
         let unsupported = #"{"answer":"OK","remember":[{"text":"sample definition","project":null,"definition":"other","quote":"sample definition"}]}"#
         #expect(AskAnswer.read(unsupported, pages: [:])?.memoryRejected == true)
 
