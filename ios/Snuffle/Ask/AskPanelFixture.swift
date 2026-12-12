@@ -9,8 +9,10 @@ enum AskPanelFixture {
         let revenue = String(localized: "收入")
         let platforms = ["iOS", "Android"]
         let counts = [[210, 305, 239, 356, 284, 394, 147], [167, 182, 148, 201, 236, 271, 98]]
-        let daily = (1...7).map { index in
-            AskExploration.Row(label: "2026-03-0\(index)", values: counts.map { Double($0[index - 1]) })
+        let days = style == "fortnight" ? 14 : 7
+        let daily = (1...days).map { index in
+            let iso = index < 10 ? "2026-03-0\(index)" : "2026-03-\(index)"
+            return AskExploration.Row(label: iso, values: counts.map { Double($0[(index - 1) % 7]) })
         }
         let split = AskExploration.Panel(style: .split, labels: [primary], rows: [
             .init(label: String(localized: "直接访问"), values: [297]),

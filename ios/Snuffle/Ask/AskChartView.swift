@@ -224,10 +224,10 @@ private struct AskRetentionDays: View {
         ForEach(days) { day in
             let active = day.day == selected
             Button {
-                guard !active else { return }
+                guard selection != day.day else { return }
                 selection = day.day
                 onSelection?(.init(day: day.day, expanded: expanded))
-                if !trackedSelection {
+                if !active && !trackedSelection {
                     trackedSelection = true
                     Analytics.askEvidence(.selectDay)
                 }

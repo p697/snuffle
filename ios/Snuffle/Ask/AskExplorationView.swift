@@ -101,7 +101,7 @@ struct AskExplorationView: View {
             }
             switch panel.style {
             case .days:
-                AskDayPanel(panel: panel, index: primary ? display.row : display.detailRow) { index in
+                AskDayPanel(panel: panel, index: primary ? display.row : display.detailRow) { index, switched in
                     if primary {
                         selected.row = index
                         selected.date = panel.rows[safe: index]?.label
@@ -110,7 +110,7 @@ struct AskExplorationView: View {
                         selected.detailDate = panel.rows[safe: index]?.label
                     }
                     onSelection?(display)
-                    if !trackedDay {
+                    if switched && !trackedDay {
                         trackedDay = true
                         Analytics.askEvidence(.selectDay)
                     }
@@ -139,7 +139,7 @@ struct AskExplorationView: View {
 private struct AskDayPanel: View {
     let panel: AskExploration.Panel
     let index: Int?
-    let choose: (Int) -> Void
+    let choose: (_ row: Int, _ switched: Bool) -> Void
     @Environment(\.accent) private var accent
     private var focus: Int {
         if let index, panel.rows.indices.contains(index) { return index }
@@ -167,8 +167,8 @@ private struct AskDayPanel: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
-                    case .increment where focus < panel.rows.count - 1: choose(focus + 1)
-                    case .decrement where focus > 0: choose(focus - 1)
+                    case .increment where focus < panel.rows.count - 1: choose(focus + 1, true)
+                    case .decrement where focus > 0: choose(focus - 1, true)
                     default: break
                     }
                 }
@@ -178,7 +178,9 @@ private struct AskDayPanel: View {
                         let row = panel.rows[i]
                         let active = i == focus
                         Button {
-                            if !active { choose(i) }
+                            // The latest whole day is visible before anyone chooses it. A tap
+                            // makes that day explicit for a follow-up too.
+                            if index != i { choose(i, !active) }
                         } label: {
                             VStack(spacing: 5) {
                                 GeometryReader { proxy in
@@ -191,9 +193,10 @@ private struct AskDayPanel: View {
                                     .font(.caption.monospacedDigit().weight(active ? .bold : .regular))
                                     .foregroundStyle(active ? Palette.ink : Palette.ink2)
                                     .lineLimit(1).minimumScaleFactor(0.7)
+                                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                             }
                             .padding(.vertical, 7)
-                            .frame(maxWidth: .infinity)
+                            .frame(minWidth: 0, maxWidth: .infinity)
                             .background(active ? Palette.pill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
                         }

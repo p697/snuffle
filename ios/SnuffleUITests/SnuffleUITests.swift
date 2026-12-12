@@ -3190,7 +3190,7 @@ final class SnuffleUITests: XCTestCase {
         case ("days", "de"):
             question = "Woher kamen die neuen Nutzer am 6. März?"
             answer = "An jedem vollen Tag gab es auf iOS mehr neue Nutzer als auf Android."
-        case ("days", "ar"):
+        case ("days", "ar"), ("fortnight", "ar"):
             question = "من أين أتى المستخدمون الجدد في 6 مارس؟"
             answer = "كان عدد المستخدمين الجدد على iOS أكبر من عددهم على Android في كل يوم مكتمل."
         case ("days", _):
@@ -3240,10 +3240,25 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-pair-sources-\(language)")
     }
 
+    func testAskExplorationFortnight() {
+        let app = panel("fortnight", language: "ar")
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 7))
+        XCTAssertTrue(reading.label.contains("394"), reading.label)
+        let first = app.buttons["askDayColumn-0"].firstMatch
+        if first.frame.midY > app.frame.height * 0.73 { app.swipeUp() }
+        first.tap()
+        XCTAssertTrue(reading.label.contains("210") && reading.label.contains("167"), reading.label)
+        app.buttons["askDayColumn-13"].firstMatch.tap()
+        XCTAssertTrue(reading.label.contains("147") && reading.label.contains("98"), reading.label)
+        attach(app, name: "ask-fortnight-ar")
+    }
+
     func testAskExplorationPairAttachment() {
         let app = panel("days")
         let attachCharts = app.buttons["askAttachChart"].firstMatch
         XCTAssertTrue(attachCharts.waitForExistence(timeout: 7))
+        app.buttons["askDayColumn-5"].firstMatch.tap()
         attachCharts.tap()
         for suffix in ["-a", "-b"] {
             let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachment-step-' AND identifier ENDSWITH %@", suffix)
