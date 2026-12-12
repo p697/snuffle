@@ -97,6 +97,10 @@ public struct AskAnswerText: Sendable {
         let piece = call.filter(next(chunk))
         let text = held.isEmpty ? piece : held + piece
         held = ""
+        if text.contains("```"), let marker = text.firstMatch(of: AskText.metadataFence) {
+            phase = .closed
+            return String(text[..<marker.range.lowerBound]).replacing(/\s+$/, with: "")
+        }
         guard phase != .closed else { return AskText.droppingEmptyFences(text) }
         // `emptyFenceStart` always starts with `\n`, so skip regex matching on chunks without a newline.
         guard text.utf8.contains(0x0A), let start = text.firstMatch(of: AskText.emptyFenceStart)?.range.lowerBound else { return text }
