@@ -44,6 +44,9 @@ public struct RevenueDetail: Hashable, Sendable {
             self.sales = sales
         }
 
+        /// A revenue chart may carry amounts without counts. Never use that zero for an average.
+        var ordersKnown = true
+
         /// Stripe counts refunds even for a daily summary that does not list the underlying orders.
         var refundSummary: Slice?
         var refunded: Slice {
@@ -62,6 +65,7 @@ public struct RevenueDetail: Hashable, Sendable {
             }
             revenue += other.revenue
             orders += other.orders
+            ordersKnown = ordersKnown && other.ordersKnown
             proceeds = proceeds.flatMap { mine in other.proceeds.map { mine + $0 } }
             for (way, parts) in other.split {
                 for (key, slice) in parts {

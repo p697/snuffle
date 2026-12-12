@@ -51,37 +51,50 @@ struct RevenueTool: SourceTool {
     }
 }
 
-/// `revenue_breakdown` (`AskSales`): the last days against as many before, split, from the 30 days the 收入 tab reads.
+/// Compares two non-overlapping periods within the source's most recent 30 calendar days.
 struct RevenueBreakdownTool: SourceTool {
     struct Arguments: Equatable, Sendable {
         var days: Int
-        /// The split to chart; nil charts the one where a part moved most.
         var split: RevenueDetail.Split?
+        var to: AskDay?
+        var compareTo: AskDay?
     }
 
     let name = "revenue_breakdown"
-    let summary = "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (Stripe payments less refunds, RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store. The way to explain a change in revenue."
+    let summary = "Explain a revenue change: sales, orders and revenue per order vs an earlier period by country, plan or product, sale kind and store where available. Uses the configured revenue source. Both periods must fit the last 30 calendar days (Stripe and RevenueCat UTC, PostHog project time)."
     let parameters = [
-        ToolParameter("days", ToolParameter.integer("1–\(AskSales.maxDays), default 7: the days through today, set against as many before.")),
-        ToolParameter("by", ToolParameter.string("The split to chart; default the one where a part moved most.", values: RevenueDetail.Split.allCases.map(\.rawValue)))
+        ToolParameter("days", ToolParameter.integer("Days per period, 1–\(AskSales.maxDays), default 7. For one day set 1.")),
+        ToolParameter("to", ToolParameter.string("Last day YYYY-MM-DD. Default today (partial). For a past change use the actual day.")),
+        ToolParameter("compare_to", ToolParameter.string("Last day YYYY-MM-DD of a separate earlier period. Default immediately preceding. Use for same weekday.")),
+        ToolParameter("by", ToolParameter.string("Split to chart, if available.", values: RevenueDetail.Split.allCases.map(\.rawValue)))
     ]
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `by` (`country`, `plan`, `kind`, `store`)",
-        result: "The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (Stripe or RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most." // l10n-ignore: the protocol's doc, never shown
+        arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `to` (default today), `compare_to` (default the day before the range starts), `by` (`country`, `plan`, `kind`, `store`)",
+        result: "Two non-overlapping, equal periods within the last 30 days (Stripe or RevenueCat UTC, PostHog project time). Revenue, orders, revenue per order when known, and available splits (top 8 and other). Stripe includes successful refund totals. Aggregates only. Today is partial."
     )
 
     func offered(to project: Project) -> Bool { project.metrics.revenue != .none }
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
-        Arguments(
-            days: try read.int("days", in: 1...AskSales.maxDays, default: 7),
-            split: read.has("by") ? try read.choice("by", RevenueDetail.Split.self, default: nil) : nil
+        let days = try read.int("days", in: 1...AskSales.maxDays, default: 7)
+        guard !read.has("days") || read.values["days"]?.double == Double(days) else {
+            throw ToolInvalid(detail: "Use 1–\(AskSales.maxDays) whole days per period. Use daily revenue for longer spans.")
+        }
+        guard !read.has("from") else { throw ToolInvalid(detail: "Use days and to, not from.") }
+        return Arguments(
+            days: days,
+            split: read.has("by") ? try read.choice("by", RevenueDetail.Split.self, default: nil) : nil,
+            to: try read.day("to"), compareTo: try read.day("compare_to")
         )
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
-        String(localized: "近 \(arguments.days) 天的钱从哪来", bundle: .module)
+        guard let to = arguments.to else { return String(localized: "近 \(arguments.days) 天的钱从哪来", bundle: .module) }
+        let label = MetricTitle.noun(AskMeasure(.revenue))
+        if arguments.days == 1 { return MetricTitle.day(to) + " · " + label }
+        let range = AskRange(from: to.adding(days: 1 - arguments.days, in: .gmt), to: to)
+        return MetricTitle.label(.custom, range: range, noun: label)
     }
 
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? {
@@ -94,11 +107,11 @@ struct RevenueBreakdownTool: SourceTool {
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        await provider.askSales(arguments.days, split: arguments.split, project: project, now: provider.now())
+        try await provider.askSales(arguments, project: project, now: provider.now())
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        world.sales(arguments.days, split: arguments.split, project: project)
+        try world.sales(arguments, project: project)
     }
 }
 
@@ -108,7 +121,7 @@ struct SubscriptionHealthTool: SourceTool {
     let summary = "RevenueCat subscription health now: active, set to renew, set to cancel (auto-renew off), and billing issues. Add days for started and churned subscriptions. Null counts are unknown."
     let parameters = [ToolParameter("days", ToolParameter.integer("Only for movement: started (including reactivated) and churned over 1–30 UTC days through today."))]
     let shapes: [ToolResultShape] = [.numbers]
-    let doc = ToolDoc(arguments: "`project`, optional `days` (1–30 for movement)", result: "Current RevenueCat subscription status counts: active, renewing, cancelling, billing issues, plus started and churned in the optional UTC window. Null means the measure was unavailable.")
+    let doc = ToolDoc(arguments: "`project`, optional `days` (1–30 for movement)", result: "Current RevenueCat status counts, auto-renew off as a percentage of active subscriptions when known, plus actual starts and churn in the optional UTC window. Settings can change. Null means unavailable.")
     func offered(to project: Project) -> Bool { project.revenueCat != nil }
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Int? {
         try read.has("days") ? read.int("days", in: 1...30, default: 7) : nil
@@ -142,6 +155,7 @@ struct SubscriptionHealthTool: SourceTool {
     }
 
     func demo(_ days: Int?, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        guard project.revenueCat != nil else { return AskRun.noRevenueCat() }
         let counts = DemoWorld.subscriptions(at: world.now)
         let movement = days.map { days in
             Self.range(days, today: world.now, started: counts.started.prefix(days).reduce(0, +), churned: counts.churned.prefix(days).reduce(0, +))
@@ -156,7 +170,14 @@ struct SubscriptionHealthTool: SourceTool {
     }
 
     private func output(active: Int?, renewing: Int?, cancelling: Int?, billing: Int?, movement: AskJSON?) -> AskOutcome {
-        AskOutcome(json: .obj(["active": active.map(AskJSON.int) ?? .null, "renewing": renewing.map(AskJSON.int) ?? .null,
-                               "cancelling": cancelling.map(AskJSON.int) ?? .null, "billingIssue": billing.map(AskJSON.int) ?? .null, "movement": movement]), source: .revenueCat)
+        let share = active.flatMap { total in
+            cancelling.flatMap { count in total > 0 && (0...total).contains(count) ? AskJSON.percent(Double(count) / Double(total)) : nil }
+        }
+        return AskOutcome(json: .obj([
+            "definition": "Counts of subscriptions now. Cancelling and renewing are still active, with auto-renew off or on. Either setting may change. No switch dates, future transactions or revenue loss can be inferred. Movement alone records actual starts and churn.",
+            "cancellingPercent": share,
+            "active": active.map(AskJSON.int) ?? .null, "renewing": renewing.map(AskJSON.int) ?? .null,
+            "cancelling": cancelling.map(AskJSON.int) ?? .null, "billingIssue": billing.map(AskJSON.int) ?? .null, "movement": movement
+        ]), source: .revenueCat)
     }
 }
