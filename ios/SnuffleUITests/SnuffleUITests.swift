@@ -2428,6 +2428,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(scope.label.contains("Lumen Notes"))
         field.tap()
         field.typeText("Use UTC")
+        checkMemoryKeyboard(app, editing: false)
         app.buttons["memoryAdd"].tap()
         let row = app.buttons["memoryNote-0"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -2439,6 +2440,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText(" time")
+        checkMemoryKeyboard(app, editing: true)
         app.buttons["memoryEditScope"].tap()
         tapMemoryScope(app, named: "全部项目")
         app.buttons["memoryEditSave"].tap()
@@ -2468,6 +2470,10 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Lumen Notes"))
         XCTAssertTrue(row.label.contains("Original rule"))
         attach(app, name: "memory-restored")
+        row.tap()
+        checkMemoryKeyboard(app, editing: true)
+        attach(app, name: "memory-edit-zh")
+        app.buttons["memoryEditCancel"].tap()
         app.buttons["memoryClear"].tap()
         app.buttons["memoryConfirmClear"].tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
@@ -2484,14 +2490,24 @@ final class SnuffleUITests: XCTestCase {
             let row = app.buttons["memoryNote-0"]
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.tap()
-            let scope = app.buttons["memoryEditScope"]
-            XCTAssertTrue(scope.waitForExistence(timeout: 5))
+            checkMemoryKeyboard(app, editing: true)
             XCTAssertTrue(app.buttons["memoryEditCancel"].isHittable)
-            XCTAssertTrue(app.frame.contains(scope.frame))
-            XCTAssertTrue(app.frame.contains(app.buttons["memoryEditSave"].frame))
             attach(app, name: "memory-edit-" + language)
             app.terminate()
         }
+    }
+
+    private func checkMemoryKeyboard(_ app: XCUIApplication, editing: Bool) {
+        let keys = app.keyboards.firstMatch
+        let field = app.descendants(matching: .any)[editing ? "memoryEditField" : "memoryField"].firstMatch
+        let scope = app.buttons[editing ? "memoryEditScope" : "memoryScope"]
+        let save = app.buttons[editing ? "memoryEditSave" : "memoryAdd"]
+        XCTAssertTrue(keys.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(5) {
+            let top = keys.frame.minY
+            return top < app.frame.maxY - 100 && field.isHittable && scope.isHittable &&
+                [field, scope, save].allSatisfy { app.frame.contains($0.frame) && $0.frame.maxY <= top }
+        }, "Text, project and save must remain visible above the keyboard")
     }
 
     private func tapMemoryScope(_ app: XCUIApplication, named label: String) {

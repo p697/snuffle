@@ -169,13 +169,13 @@ struct MemoryScopes {
     private let readable: Set<UUID>
 
     init(projects: [Project], canRead: (Project) -> Bool) {
-        let reserved = [String(localized: "全部项目"): 1, String(localized: "项目已移除"): 1]
-        let counts = projects.reduce(into: reserved) { $0[$1.name, default: 0] += 1 }
+        let reserved: Set<String> = [String(localized: "全部项目"), String(localized: "项目已移除")]
+        let counts = projects.reduce(into: [String: Int]()) { $0[$1.name, default: 0] += 1 }
         var names: [UUID: String] = [:]
         var choices: [UUID] = []
         for (index, project) in projects.enumerated() {
             var name = project.name
-            if counts[name, default: 0] > 1 {
+            if reserved.contains(name) || counts[name, default: 0] > 1 {
                 name = Format.number(index + 1) + " · " + name
                 if let resource = project.links.first?.name, resource != project.name, !resource.isEmpty {
                     name += " · " + resource
