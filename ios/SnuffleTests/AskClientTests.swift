@@ -265,7 +265,7 @@ final class AskClientTests: XCTestCase {
         XCTAssertTrue(second.memory?.contains(visibleNote.text) == true)
         XCTAssertFalse(second.memory?.contains(hiddenNote.text) == true)
         XCTAssertNoThrow(try second.validate(in: ask))
-        let chart = AskAttachment.screenChart(id: "private", title: "Private", about: "", values: .null, visual: nil, project: hidden.id)
+        let chart = AskAttachment.screenChart(id: "private", title: "Private", about: "", values: .null, visual: nil, project: hidden.id, readAt: .now)
         XCTAssertFalse(second.permits([chart]))
         var aggregate = chart
         aggregate.projectId = nil
