@@ -2241,7 +2241,7 @@ final class SnuffleUITests: XCTestCase {
         input.typeText("为什么")
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
-        let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-4242-'")).firstMatch
         XCTAssertTrue(chip.exists)
         attach(app, name: "ask-quote-typing")
     }
@@ -4107,7 +4107,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(askChart.waitForExistence(timeout: 10))
         askChart.tap()
 
-        let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-1011-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the chart opens the input ready to type")
         XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the chart wait in the input")
@@ -4115,7 +4115,7 @@ final class SnuffleUITests: XCTestCase {
         askField(in: app).typeText("这张图是怎么算的？")
         app.buttons["askSend"].tap()
 
-        let sent = app.buttons["askAttached-chart-1011"]
+        let sent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-1011-'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 5))
         XCTAssertFalse(chip.exists, "the input starts empty again")
         attach(app, name: "chart-sent")
@@ -4124,6 +4124,139 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         attach(app, name: "chart-as-it-was")
         done.tap()
+    }
+
+    func testAskPickerSeparatesProjectsWithTheSameName() {
+        let app = launch(["-askConsented", "-askDuplicateProjects", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        app.buttons["askQuickAttach"].tap()
+        let names = ["1 · Twin", "2 · Twin"]
+        for name in names {
+            let chip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachProject-" + name)).firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-projects")
+        app.buttons["askAttachSearch"].tap()
+        let search = app.textFields["askAttachSearchField"]
+        search.typeText("累计用户")
+        let done = app.buttons["askAttachDone"]
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'"))
+        var ids = Set<String>()
+        for (index, name) in names.enumerated() {
+            let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            let row = rows.element(boundBy: index)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(ids.insert(row.identifier).inserted)
+            // On the outer display XCTest can report a hit through the selection tray above
+            // the keyboard. Scroll from the first visible row to reveal the entire next one.
+            if index > 0 {
+                XCTAssertTrue(done.waitForExistence(timeout: 5))
+                if !row.isHittable || row.frame.maxY > done.frame.minY - 8 {
+                    attach(app, name: "twin-before-scroll")
+                    rows.element(boundBy: 0).swipeUp(velocity: .slow)
+                }
+                XCTAssertTrue(waitUntil(5) {
+                    row.isHittable && row.frame.minY >= search.frame.maxY && row.frame.maxY <= done.frame.minY - 8
+                })
+            }
+            row.tap()
+            XCTAssertTrue(row.isSelected)
+        }
+        attach(app, name: "twin-results")
+        // Quiet Atlas is the last result. It must also remain reachable while two items are picked.
+        let last = rows.element(boundBy: 2)
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        if !last.isHittable || last.frame.maxY > done.frame.minY - 8 {
+            rows.element(boundBy: 1).swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(waitUntil(5) {
+            last.isHittable && last.frame.minY >= search.frame.maxY && last.frame.maxY <= done.frame.minY - 8
+        })
+        last.tap()
+        XCTAssertTrue(last.isSelected)
+        attach(app, name: "twin-last-picked")
+        last.tap()
+        XCTAssertFalse(last.isSelected)
+        done.tap()
+        for name in names {
+            let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label BEGINSWITH %@", name)
+            XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "twin-metrics")
+    }
+
+    /// Equal metric ids must stay distinct and removable in a cross-project comparison.
+    func testAskPickerKeepsMatchingMetricsForTwoProjects() {
+        let arguments = ["-askConsented", "-askServer", "http://127.0.0.1:1"]
+        let app = launch(arguments)
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        checkMatchingMetrics(in: app, language: "zh-Hans")
+        app.terminate()
+        // Reuse the same local demo refresh for the long-label and right-to-left layouts.
+        for language in ["de", "ar"] {
+            let localized = makeApp(["-demo", "-tab", "ask"] + arguments, language: language)
+            localized.launch()
+            checkMatchingMetrics(in: localized, language: language)
+            localized.terminate()
+        }
+    }
+
+    private func checkMatchingMetrics(in app: XCUIApplication, language: String) {
+        let open = app.buttons["askQuickAttach"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        let matching = NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'")
+        var keys: [String] = []
+        for project in ["Lumen Notes", "Pocket Ferry"] {
+            let chip = app.buttons["askAttachProject-" + project]
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            chip.tap()
+            let tile = app.buttons.matching(matching).firstMatch
+            XCTAssertTrue(waitUntil(5) { tile.exists && !keys.contains(tile.identifier) && tile.isHittable })
+            keys.append(tile.identifier)
+            tile.tap()
+            XCTAssertTrue(tile.isSelected)
+        }
+        XCTAssertEqual(keys.count, 2)
+        app.buttons["askAttachDone"].tap()
+        // The plus and send controls mark the two inside edges, also with a side rail and in RTL.
+        let plus = app.buttons["askAddAttachment"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 5) && send.waitForExistence(timeout: 5), language)
+        let bounds = plus.frame.union(send.frame)
+        let metric = ["de": "Nutzer gesamt", "ar": "إجمالي المستخدمين"][language] ?? "累计用户"
+        for (index, key) in keys.enumerated() {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            let chip = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            let value = chip.staticTexts["askAttachmentValue"].firstMatch
+            XCTAssertTrue(value.exists && !value.label.isEmpty, language)
+            XCTAssertTrue(value.frame.minX >= bounds.minX && value.frame.maxX <= bounds.maxX,
+                          "\(language) value \(value.frame) clipped in \(bounds)")
+            let remove = chip.buttons.firstMatch
+            XCTAssertTrue(remove.isHittable, language)
+            XCTAssertTrue(remove.label.contains(metric) && remove.label.contains(index == 0 ? "Lumen Notes" : "Pocket Ferry"),
+                          "The accessible name must include both the full project and metric: \(remove.label)")
+            XCTAssertTrue(remove.frame.midX - 7 >= bounds.minX && remove.frame.midX + 7 <= bounds.maxX,
+                          "\(language) remove icon \(remove.frame) clipped in \(bounds)")
+        }
+        for name in ["Lumen Notes", "Pocket Ferry"] {
+            let named = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label CONTAINS %@", name)
+            XCTAssertTrue(app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 5))
+        }
+        attach(app, name: "two-project-metrics-\(language)")
+        guard language == "zh-Hans" else { return }
+        let removeFirst = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Lumen Notes' AND label CONTAINS '移除'")).firstMatch
+        XCTAssertTrue(removeFirst.waitForExistence(timeout: 3))
+        removeFirst.tap()
+        for (index, key) in keys.enumerated() {
+            let id = key.replacingOccurrences(of: "askAttachRow-", with: "askAttachment-")
+            let item = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(index == 0 ? item.waitForNonExistence(timeout: 3) : item.exists)
+        }
     }
 
     /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
@@ -4222,7 +4355,7 @@ final class SnuffleUITests: XCTestCase {
             let project = app.buttons["askAttachProject-Lumen Notes"]
             XCTAssertTrue(project.waitForExistence(timeout: 5))
             project.tap()
-            let table = app.buttons["askAttachRow-chart-10111"]
+            let table = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-10111-'")).firstMatch
             for _ in 0..<5 where !table.exists || !table.isHittable { app.swipeUp() }
             XCTAssertTrue(table.waitForExistence(timeout: 10), "table tile should load in \(language)")
             attach(app, name: "at-table-\(language)")
@@ -4237,12 +4370,27 @@ final class SnuffleUITests: XCTestCase {
     func testAnAttachedChartOpensAsItWas() {
         let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        let attached = app.buttons["askAttached-chart-4242"]
+        let attached = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
         XCTAssertTrue(attached.waitForExistence(timeout: 5))
         attach(app, name: "attached-question")
         attached.tap()
         XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
         attach(app, name: "attached-opened")
+    }
+
+    func testAskLegacyAttachmentNeedsReselection() {
+        let app = launch(["-askConsented", "-askAttachedFixture", "-askFailedAttachment", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "A regular invalid request still offers retry.")
+        retry.tap()
+        let reason = app.staticTexts["原来的数据已无法访问，请重新选择。"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
+        attach(app, name: "attachment-needs-selection")
+        let old = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttached-chart-4242-'")).firstMatch
+        old.tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5), "The original chart is still readable on this phone.")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.

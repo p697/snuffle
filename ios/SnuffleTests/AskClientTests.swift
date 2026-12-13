@@ -98,13 +98,13 @@ final class AskClientTests: XCTestCase {
         XCTAssertNil(ask.ask("Another", about: nil, in: chat.id, attachments: items, from: .followUp))
         XCTAssertEqual(ask.projectIssue?.code, "invalid")
         ask.retry(retry.id)
-        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure?.code, "invalid")
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure, .attachment)
         let end = ContinuousClock.now + .seconds(3)
-        while history.load()?.first?.turns.last?.failure?.code != "invalid" && ContinuousClock.now < end {
+        while history.load()?.first?.turns.last?.failure != .attachment && ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(history.load()?.first?.turns.count, 3)
-        XCTAssertEqual(history.load()?.first?.turns.last?.failure?.code, "invalid")
+        XCTAssertEqual(history.load()?.first?.turns.last?.failure, .attachment)
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -162,11 +162,13 @@ final class AskClientTests: XCTestCase {
             AskAttachment.screenChart(id: "test-\(index)", title: "Sales", about: "", values: [:],
                                       visual: nil, project: project.id, readAt: .now)
         }
-        ask.setAttached(cards, from: .picker)
+        let picked = cards.compactMap { ask.selectedAttachment($0, in: chat) }
+        XCTAssertEqual(picked.count, cards.count)
+        ask.setAttached(picked, from: .picker)
         XCTAssertFalse(ask.attachCharts(pair, selection: selection))
-        XCTAssertEqual(ask.attached, cards)
+        XCTAssertEqual(ask.attached, picked)
         XCTAssertFalse(ask.attachCharts([item(first), item(first)], selection: selection))
-        XCTAssertEqual(ask.attached, cards)
+        XCTAssertEqual(ask.attached, picked)
     }
 
     func testEarlierReferencesSurviveStorageWithoutDuplicatingAQueryOrInventingARead() throws {
@@ -539,6 +541,10 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(matches(), "An old explanation without a counting stamp needs a fresh read.")
         turn.counting = counting
         XCTAssertTrue(matches())
+        turn.attachments = [.screenChart(id: "old", title: "Old", about: "", values: [:],
+                                         visual: nil, project: project.id, readAt: .now)]
+        XCTAssertFalse(matches())
+        turn.attachments = nil
         XCTAssertFalse(matches(after: turn.askedAt))
         project.name = "Renamed"
         XCTAssertTrue(matches())
@@ -628,6 +634,28 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(scopes.allows(two.id))
     }
 
+    func testDeferredCountingKeepsTheWorkspaceThatNamedEachProject() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let memory = MemoryStore(model: model)
+        let before = model.projects
+        let first = memory.scopes
+        var changed = try XCTUnwrap(before.first)
+        XCTAssertEqual(first.label(for: changed.id), changed.name)
+        XCTAssertTrue(memory.scopes === first)
+        changed.name = "Renamed"
+        changed.metrics.activityEvent = "new_event"
+        model.save(project: changed)
+        let next = memory.scopes
+        XCTAssertFalse(first === next)
+        XCTAssertEqual(next.label(for: changed.id), changed.name)
+        XCTAssertEqual(first.counting.stamp, AskCounting(projects: before).stamp)
+        XCTAssertNotEqual(first.counting.stamp, next.counting.stamp)
+        XCTAssertEqual(next.counting.stamp, AskCounting(projects: model.projects).stamp)
+    }
+
     func testReconfirmingASourceOnlyAppliesToTheDisplayedVersion() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
@@ -696,13 +724,19 @@ final class AskClientTests: XCTestCase {
         let id = code.id
         let first = AskInputs(ask, scope: id)
         XCTAssertNil(first.counting)
+        let offer = AppOffer(id: "link", kind: .connect, projectId: id, connector: .posthog,
+                             why: "Read analytics", status: .waiting, waits: true)
+        let waiting = AskOfferSession(offer, turn: AskTurn(question: "Count new users"), inputs: first)
+        XCTAssertTrue(waiting.open())
         var connected = code
         connected.posthog = demo.posthog
         connected.metrics.newUsers = .event("joined")
         model.saveEdits(connected, from: code, source: .manual)
         XCTAssertThrowsError(try first.validate(in: ask))
         XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .stripe))
-        XCTAssertTrue(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
+        XCTAssertFalse(waiting.accept(in: ask))
+        waiting.saved(id, .posthog)
+        XCTAssertTrue(waiting.accept(in: ask))
         XCTAssertFalse(first.acceptApprovedConnection(in: ask, project: id, connector: .posthog))
         XCTAssertNoThrow(try first.validate(in: ask))
         XCTAssertEqual(first.counting, Data())
@@ -787,6 +821,8 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(second.permits([chart], in: ask))
         var aggregate = chart
         aggregate.projectId = nil
+        XCTAssertFalse(AskInputs(ask, scope: nil).permits([aggregate], in: ask))
+        aggregate.authorization = .init(projects: model.moneyProjects.filter { $0.metrics.revenue != .none })
         XCTAssertFalse(second.permits([aggregate], in: ask))
         XCTAssertTrue(AskInputs(ask, scope: nil).permits([aggregate], in: ask))
         var expired = chart
@@ -799,5 +835,123 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(ask.projectIssue?.code, "invalid")
         ask.memory.delete(visibleNote.id)
         XCTAssertThrowsError(try second.validate(in: ask))
+    }
+
+    func testAnExplanationKeepsItsCacheKeyThroughTheConsentHandoff() throws {
+        let defaults = UserDefaults.standard
+        let consent = defaults.object(forKey: "askConsent")
+        let photos = defaults.object(forKey: "askPhotoConsent")
+        defer {
+            defaults.set(consent, forKey: "askConsent")
+            defaults.set(photos, forKey: "askPhotoConsent")
+        }
+        defaults.set(false, forKey: "askConsent")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = false }
+        let ask = AskStore(model: model)
+        XCTAssertNil(ask.ask("Explain", about: nil, from: .attached, topic: "explain-test"))
+        let pending = try XCTUnwrap(ask.acceptConsent())
+        XCTAssertEqual(pending.topic, "explain-test")
+        XCTAssertNil(ask.acceptConsent())
+    }
+
+    func testOrdinaryAttachmentsCannotAcquireNewGrantsWhilePickingOrAwaitingConsent() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let ask = AskStore(model: model)
+        let original = try XCTUnwrap(model.projects.first)
+        let raw = AskAttachment.screenChart(id: "chart", title: "Snapshot", about: "Apples", values: ["total": 24],
+                                            visual: nil, project: original.id, readAt: .now)
+        let picked = try XCTUnwrap(ask.selectedAttachment(raw, in: nil))
+        let waiting = AskStore.Waiting(request: .question("Explain", project: original.id, conversation: nil,
+                                                         attachments: [picked], photos: [], entry: .attached), topic: "explain")
+        let inputs = AskInputs(ask, scope: original.id)
+        XCTAssertTrue(inputs.permits([picked], in: ask))
+        var other = try XCTUnwrap(model.projects.last)
+        other.posthog?.projectId += 5
+        model.save(project: other)
+        XCTAssertNoThrow(try inputs.validate(in: ask))
+        XCTAssertTrue(inputs.permits([picked], in: ask))
+        var moved = original
+        moved.posthog?.projectId += 10
+        model.save(project: moved)
+        XCTAssertNil(ask.selectedAttachment(picked, in: nil))
+        ask.setAttached([picked], from: .picker)
+        XCTAssertTrue(ask.attached.isEmpty)
+        XCTAssertFalse(AskInputs(ask, scope: original.id).permits([picked], in: ask))
+        guard case let .question(text, id, chat, items, photos, entry) = waiting.request else { return XCTFail() }
+        XCTAssertNil(ask.ask(text, about: id, in: chat, attachments: items, photos: photos, from: entry, topic: waiting.topic))
+        XCTAssertEqual(ask.projectIssue?.code, "invalid")
+        var edited = original
+        edited.metrics.activityEvent = "different_activity"
+        model.save(project: edited)
+        XCTAssertNil(ask.selectedAttachment(picked, in: nil))
+        model.save(project: original)
+        XCTAssertTrue(inputs.permits([picked], in: ask))
+        let sent = try XCTUnwrap(ask.ask(text, about: id, in: chat, attachments: items, photos: photos, from: entry, topic: waiting.topic))
+        XCTAssertEqual(ask.all.last?.turns.first?.id, sent)
+        XCTAssertEqual(ask.all.last?.turns.first?.topic, "explain")
+        if let id = ask.all.last?.id { ask.delete(id) }
+    }
+
+    func testCombinedRevenueRejectsALostProjectBeforeSendAndRetry() async throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previous = model.settings.demoMode
+        defer { model.update { $0.demoMode = previous } }
+        model.update { $0.demoMode = true }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
+        let shown = model.moneyProjects.filter { $0.metrics.revenue != .none }
+        XCTAssertGreaterThan(shown.count, 1)
+        let page = MoneyPage(model: model, period: .month, day: nil, picked: nil)
+        let item = page.attachment(by: .country, parts: [], period: .month, picked: nil)
+        XCTAssertNil(item.projectId)
+        XCTAssertEqual(item.authorization, AskAttachment.Authorization(projects: shown))
+        let turn = AskTurn(question: "Why?", attachments: [item], access: AskAccess(projects: model.projects).stamp,
+                           counting: AskCounting(projects: model.projects).stamp, status: .failed, failure: .interrupted)
+        let chat = AskConversation(demo: true, turns: [turn])
+        history.save([chat])
+        let ask = AskStore(model: model, directory: folder)
+        ask.attach(item, from: .pageMenu)
+        XCTAssertEqual(ask.attached, [item])
+        XCTAssertFalse(AskInputs(ask, scope: shown.first?.id).permits([item], in: ask))
+        XCTAssertTrue(AskInputs(ask, scope: nil).permits([item], in: ask))
+        var missing = try XCTUnwrap(shown.last)
+        missing.includeInRefresh = false
+        model.save(project: missing)
+        XCTAssertFalse(AskInputs(ask, scope: nil).permits([item], in: ask))
+        XCTAssertNil(ask.ask("Why?", about: nil, attachments: ask.attached, from: .typed))
+        XCTAssertEqual(ask.projectIssue?.code, "invalid")
+        XCTAssertEqual(ask.all.count, 1)
+        ask.retry(turn.id)
+        XCTAssertEqual(ask.conversation(chat.id)?.turns.last?.failure, .attachment)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while history.load()?.first?.turns.last?.failure != .attachment && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let saved = try XCTUnwrap(history.load()?.first?.turns.last)
+        XCTAssertEqual(saved.failure, .attachment)
+        XCTAssertEqual(saved.attachments?.first?.authorization, item.authorization)
+        XCTAssertEqual(saved.questionId, turn.questionId)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testAnOlderUnverifiedAttachmentStaysLocalEvenWithMatchingTurnGrants() throws {
+        let projects = [DemoWorld.projects[0]]
+        let grants = AskAccess(projects: projects).stamp
+        let counting = AskCounting(projects: projects).stamp
+        let legacy = AskAttachment.screenChart(id: "before", title: "Legacy", about: "", values: [:], visual: nil,
+                                               project: projects[0].id, readAt: .now)
+        let turn = AskTurn(question: "Old", attachments: [legacy], access: grants, counting: counting,
+                           status: .done, answer: AskAnswer(answer: "Local answer"))
+        let stored = try JSONEncoder().encode(AskConversation(demo: false, turns: [turn]))
+        let chat = try JSONDecoder().decode(AskConversation.self, from: stored)
+        XCTAssertEqual(chat.turns.first?.answer?.answer, "Local answer")
+        XCTAssertEqual(chat.turns.first?.attachments, [legacy])
+        XCTAssertTrue(AskStore.history(before: 1, in: chat, projects: projects, access: grants, counting: counting).isEmpty)
     }
 }

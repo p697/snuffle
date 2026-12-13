@@ -215,7 +215,7 @@ struct AskTranscript: View {
                     values["unit"] = .string(card.unit?.rawValue ?? card.format)
                     if let currency = card.currency { values["currency"] = .string(currency) }
                     var item = AskAttachment.screenChart(
-                        id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
+                        id: "cited-\(turn.id.uuidString)-\(shown.index)",
                         title: card.label,
                         about: "A cited number [\(shown.index)] from an earlier answer in this conversation: \(card.label) = \(card.text(card.value)).",
                         values: .object(values),
@@ -1782,7 +1782,9 @@ private struct AskFailureView: View {
 
     private var offersPro: Bool { code == "plan" || code == "project_locked" }
 
-    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code) }
+    private var canRetry: Bool {
+        turn.failure != .attachment && !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code)
+    }
 
     /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
     /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
@@ -1796,13 +1798,15 @@ private struct AskFailureView: View {
 
     /// A source the answer needed asked to be signed in to again.
     private var signIn: (platform: ConnectorID, projectId: UUID)? {
-        guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
+        guard turn.failure != .attachment,
+              let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
               let projectId = step.projectId ?? projectId else { return nil }
         return (failure.connector, projectId)
     }
 
     private var title: String {
         if turn.status == .stopped { return String(localized: "已停止") }
+        if turn.failure == .attachment { return String(localized: "原来的数据已无法访问，请重新选择。") }
         switch code {
         case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")
