@@ -323,6 +323,14 @@ struct AskEvidence {
                 for (key, value) in fields {
                     let next = path.isEmpty ? key : "\(path).\(key)"
                     if key == "rows" || key == "filter" || key == "trimmedList" || (root == "attached" && key == "selected") { continue }
+                    if root == "context", path.hasSuffix(".dailyActive"), key == "complete", let days = value.fields {
+                        for (date, number) in days {
+                            guard case .number(let n) = number, wanted.contains(n),
+                                  let period = AskCard.Period(["from": .string(date), "to": .string(date)]) else { continue }
+                            append(number, "\(next).\(date)", "dailyActive", "count", group: group, period: period)
+                        }
+                        continue
+                    }
                     if value.fields != nil || value.items != nil {
                         if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive"].contains(key),
                            let list = value.items, !multiple || store == source {

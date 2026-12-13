@@ -34,6 +34,20 @@ struct AskEvidenceTests {
         #expect(answer.verified(in: thread).cards.isEmpty)
     }
 
+    @Test func completedActivityFiguresStayWithTheirOwnDayAndProject() throws {
+        let context = #"{"projects":[{"dailyActive":{"complete":{"2026-10-31":47,"2026-11-01":85,"invalid":999}}},{"dailyActive":{"complete":{"2026-11-01":8}}}]}"#
+        let thread = Self.thread([], context: context)
+        var raw = AskCard(label: "Active", value: 85, previous: 47, source: "context")
+        let checked = try #require(AskEvidence(thread, cards: [raw]).check(raw, linked: false))
+        #expect(checked.period?.from == "2026-11-01" && checked.period?.to == "2026-11-01")
+        #expect(checked.previousPeriod?.from == "2026-10-31")
+        #expect(checked.field == "context.projects.0.dailyActive.complete.2026-11-01")
+        raw.previous = 8
+        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false)?.previous == nil)
+        raw.value = 999
+        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false) == nil)
+    }
+
     @Test func eachComparedValueHasItsOwnCoordinatesAndScope() throws {
         let project = UUID()
         var thread = Self.thread([

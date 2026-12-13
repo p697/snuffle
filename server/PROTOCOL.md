@@ -348,8 +348,10 @@ surfaces whose people are the users; `counting.watchedAlone` are shown with thei
 users, and a tool kept to one of them (`platform`) counts that surface alone. `platform` `ios` or `android`, when no
 surface has that id, keeps what any app SDK sent from that system; any other name no surface has is refused as
 `invalid` with the project's platforms. `lifetimeUsersByPlatform` holds everyone the total counts, by platform. It does
-not measure acquisition in a window. `dailyActive.complete` includes up to thirteen full days in ascending order
-with inclusive dates. `dailyActive.partial` is the last incomplete day of that refresh, even on a later read.
+not measure acquisition in a window. `dailyActive.complete` maps each ISO date to its count. The cached preview
+includes up to thirteen full days per project, sharing at most 52 dated samples equally across the current
+scope. For a longer window, use `metric_daily`. `dailyActive.partial` is the last incomplete day of the refresh,
+even on a later read.
 `counting.paymentEvents`
 lists the PostHog events whose names say a payment went through, each with its amount property (or "no amount") and
 the surfaces it came from, as `["purchase (amount value; from web)", "app_purchase_succeeded (no amount; from ios)"]`;

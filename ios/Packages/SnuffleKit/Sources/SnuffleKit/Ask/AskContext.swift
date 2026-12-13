@@ -19,9 +19,12 @@ public enum AskContext {
 
     /// The context JSON for `projects`, from what `cache` holds. `name` is what a project's card calls a number.
     public static func make(projects: [Project], cache: RefreshCache, now: Date, name: (Metric, Project) -> String = { metric, _ in metric.title }) -> String {
+        // A 14-point preview includes one partial day. Share at most four full previews'
+        // worth of dated samples fairly. A longer range is available through metric_daily.
+        let samples = 52 / max(1, projects.count)
         let body: JSONValue = .object([
             "now": .string(stamp(now)),
-            "projects": .array(projects.map { describe($0, cache: cache, now: now, name: name) })
+            "projects": .array(projects.map { describe($0, cache: cache, now: now, sampleLimit: samples, name: name) })
         ])
         return encode(body)
     }
@@ -35,7 +38,7 @@ public enum AskContext {
         return current == before ? encode(.object(["now": now, "unchanged": .bool(true)])) : nil
     }
 
-    static func describe(_ project: Project, cache: RefreshCache, now: Date, name: (Metric, Project) -> String) -> JSONValue {
+    static func describe(_ project: Project, cache: RefreshCache, now: Date, sampleLimit: Int = 13, name: (Metric, Project) -> String) -> JSONValue {
         var fields: [String: JSONValue] = [
             "id": .string(id(project)),
             "name": .string(project.name),
@@ -69,16 +72,19 @@ public enum AskContext {
                 // fixes its date. Keep it out of the comparable series and cap legacy arrays.
                 let zone = AskOutput.zone(project)
                 let day = AskDay(snapshot.dayStart, in: zone)
-                let whole = snapshot.dailyActive.suffix(14).dropLast()
+                let whole = snapshot.dailyActive.suffix(14).dropLast().suffix(sampleLimit)
                 var daily: [String: JSONValue] = [
                     "partial": ["day": .string(day.description), "value": .number(Double(partial))]
                 ]
                 if !whole.isEmpty {
-                    daily["complete"] = [
-                        "from": .string(day.adding(days: -whole.count, in: zone).description),
-                        "to": .string(day.adding(days: -1, in: zone).description),
-                        "values": .array(whole.map { .number(Double($0)) })
-                    ]
+                    // Never make the reader count positions from a start date. JSON keys
+                    // sort chronologically and stay attached to their value across month ends.
+                    var dated: [String: JSONValue] = [:]
+                    for (offset, people) in whole.reversed().enumerated() {
+                        let date = day.adding(days: -offset - 1, in: zone)
+                        dated[date.description] = .number(Double(people))
+                    }
+                    daily["complete"] = .object(dated)
                 }
                 fields["dailyActive"] = .object(daily)
             }
