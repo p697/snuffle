@@ -515,10 +515,11 @@ final class AppModel {
         }
     }
 
-    /// A pull joins an ongoing round. Only the yellow button can stop it or skip the finale.
-    func pullOverview() {
+    /// A pull joins an ongoing round. Only the yellow button can stop it or skip the finale. A project page's pull
+    /// reads its own project first.
+    func pull(first: UUID? = nil) {
         if let activeRefresh, case .all = activeRefresh.selection { return }
-        _ = requestFullRefresh(first: nil, trigger: .manual)
+        _ = requestFullRefresh(first: first, trigger: .manual)
     }
 
     func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
@@ -936,11 +937,6 @@ final class AppModel {
         RefreshNetwork().scheduleBackground {
             readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
         }
-    }
-
-    /// Waits for the store listings being read, so pulling to refresh on 商店 ends once they are in.
-    func listingsLanded() async {
-        await listingsRead?.value
     }
 
     private func playTicks(columns: Int) {

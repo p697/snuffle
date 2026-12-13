@@ -694,6 +694,34 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
     }
 
+    /// No system refresh control on a page: it could stay pinned with a frozen spinner after the app left the front.
+    func testProjectPullReleasesTheListAcrossBackground() {
+        let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        card.tap()
+        let chip = app.buttons["boardChip-overview"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        let top = chip.frame.minY
+        let refreshButton = app.buttons["refreshButton"]
+        let start = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 3))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.5)))
+        let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { refreshButton.label == "停止刷新" && abs(chip.frame.minY - top) < 5 }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [released], timeout: 5), .completed)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        app.activate()
+        let idle = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "刷新全部项目"), object: refreshButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 25), .completed)
+        // Do not touch the screen between coming back and checking the page.
+        XCTAssertEqual(chip.frame.minY, top, accuracy: 5)
+        XCTAssertFalse(app.activityIndicators.firstMatch.exists)
+        attach(app, name: "project-pull-after-background")
+    }
+
     func testStopRefreshShowsNoticeAndRestarts() {
         let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let button = app.buttons["refreshButton"]
