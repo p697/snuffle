@@ -20,7 +20,7 @@ struct ReviewsTool: SourceTool {
         ToolParameter("language", ToolParameter.string("Review text language, ISO code such as en or de.")),
         ToolParameter("version", ToolParameter.string("Exact app version.")),
         ToolParameter("reply", ToolParameter.string("For “not replied”, set unanswered; waiting: in the app’s to-reply queue (recent, not set aside); answered or unknown.", values: ReviewFilters.Reply.allCases.map(\.rawValue))),
-        ToolParameter("search", ToolParameter.string("Literal phrase in the review title or text.")),
+        ToolParameter("search", ToolParameter.string("Literal phrase in title or text. For a topic across languages read low-star examples without this filter.")),
         ToolParameter("days", ToolParameter.integer("1–365, default 30.")),
         ToolParameter("limit", ToolParameter.integer("Maximum written reviews to return (0–40, default 20). Use 0 for aggregates only."))
     ]
@@ -227,6 +227,9 @@ enum AskReviews {
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string("ratings: cumulative including no-text votes. Store totals combine markets. Use only byCountry for regional values. held: saved reviews on this phone. inDays before filters, matching after all filters, shown only counts texts returned. Dates in \(zone.identifier)"))
         ]
+        if filters.search != nil {
+            fields.append(.init(key: "searchScope", value: .string("Literal matches only. Other wording and languages may still describe the same issue.")))
+        }
         let listings = cache.listings[project.id]
         let country = filters.territory.flatMap(Territory.alpha2(fromAlpha3:))
         let ratings = wanted.map { rating($0, listing: listings?[$0], zone: zone, now: now, compact: limit == 0, country: country) }

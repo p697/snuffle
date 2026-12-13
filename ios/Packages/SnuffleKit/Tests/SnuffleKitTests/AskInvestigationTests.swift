@@ -118,6 +118,11 @@ struct AskInvestigationTests {
         let metric = AskThread.Step(callId: "read", name: "metric_daily", arguments: [:], output: #"{"count":4}"#)
         #expect(AskInvestigation.followUp(after: [metric])?.contains("baseline") == true)
         #expect(AskInvestigation.followUp(after: []) == nil)
+        let mobile = AskThread.Step(callId: "read", name: "metric_window", arguments: ["platform": "app:android"], output: Self.output)
+        #expect(AskInvestigation.followUp(after: [mobile])?.contains("platform=app:mobile") == true)
+        let untrusted = AskThread.Step(callId: "read", name: "metric_daily", arguments: ["platform": "untrusted"], output: Self.output)
+        #expect(AskInvestigation.followUp(after: [untrusted])?.contains("app:mobile") == false)
+        #expect(AskInvestigation.followUp(after: [untrusted])?.contains("untrusted") == false)
     }
 
     @Test func onlySuccessfulDefaultBranchReadsPromptARefCheck() throws {
@@ -173,6 +178,72 @@ struct AskInvestigationTests {
         var tried = AskInvestigation(steps: [attempted], calls: [], results: [], allowed: true, issuesAllowed: true)
         _ = tried.annotating(Self.output, Self.read(there, true), tool: "reviews", name: "r6", limit: 1_024)
         #expect(tried.checkpoint(question: "Which version?")?.contains("Read issues") == false)
+    }
+
+    @Test func senderCountsDoNotProveAttribution() throws {
+        let project = AskToolsTests.project()
+        let event = "plan_activated"
+        let call = AskToolCall(id: "m", name: "metric_daily", arguments: ["event": .string(event), "platform": "web"])
+        let read = Self.read(project.id, false)
+        let lookup = AskToolCall(id: "catalog", name: "event_properties", arguments: ["event": .string(event)])
+        let catalog = AskToolResult(callId: "catalog", output: #"{"sampled":0}"#, title: "Properties", projectId: project.id)
+        let body = AskJSON.object(AskOutput.header(project, AskMeasure(.event, event: event), breakdown: .none, platform: "web"))
+        func tip(_ steps: [AskThread.Step], enabled: Bool = true, parallel: Bool = false, wire: AskJSON? = nil) -> String {
+            var check = AskInvestigation(steps: steps, calls: parallel ? [call, lookup] : [call],
+                                         results: parallel ? [read, catalog] : [read], allowed: true, propertiesAllowed: enabled)
+            _ = check.annotating((wire ?? body).text, read, tool: call.name, name: "r3", limit: 1_024)
+            return check.checkpoint(question: "Origins?") ?? ""
+        }
+        let note = tip([])
+        #expect(note.contains("event_properties") && note.contains("r3") && !note.contains(event))
+        #expect(!tip([], enabled: false).contains("event_properties"))
+        #expect(!tip([], parallel: true).contains("event_properties"))
+        #expect(!tip([], wire: .obj(["label": .string(body.text)])).contains("event_properties"))
+        #expect(tip([], wire: .obj(["error": "expired"])).isEmpty)
+        func attempt(_ project: UUID, _ name: String) -> AskThread.Step {
+            .init(callId: "a", name: lookup.name, arguments: ["event": .string(name)], output: #"{"error":"failed"}"#, projectId: project)
+        }
+        #expect(!tip([attempt(project.id, event)]).contains("event_properties"))
+        #expect(tip([attempt(UUID(), event), attempt(project.id, "other")]).contains("event_properties"))
+    }
+
+    @Test func clientVersionsAndConfiguredPlatformsKeepTheirScope() {
+        var project = AskToolsTests.project()
+        func header(_ measure: AskMeasure, _ by: AskBreakdown = .none) -> AskJSON {
+            .object(AskOutput.header(project, measure, breakdown: by, platform: "app:ios"))
+        }
+        let client = AskMeasure(.event, event: "screen_opened", filters: [.init(property: "$lib", op: .equals, value: .text("ios"))])
+        let sale = AskMeasure(.event, event: "subscription_purchased")
+        #expect(header(client)["platformScope"] == nil)
+        #expect(header(.init(.activeUsers))["platformScope"] == nil)
+        #expect(header(sale, .appVersion)["platformScope"] == nil)
+        #expect(header(sale)["platformScope"] != nil)
+        #expect(header(sale)["paymentScope"] != nil)
+        #expect(header(.init(.event, event: "recording_created"))["paymentScope"] == nil)
+        project.metrics.platformProperty = "origin"
+        #expect(header(sale)["platformScope"] == nil)
+    }
+
+    @Test func reportedPaymentsAndTwoMeasureBreakdownsGetNarrowHints() {
+        func guidance(_ tool: String, _ body: AskJSON) -> String {
+            var read = Self.read(UUID(), false)
+            read.visual = AskVisual(kind: .trend, points: [.init(label: "Group", value: 1)])
+            var check = AskInvestigation(steps: [], calls: [], results: [], allowed: true)
+            _ = check.annotating(body.text, read, tool: tool, name: "r2", limit: 1_024)
+            return check.checkpoint(question: "Details?") ?? ""
+        }
+        let sample: AskJSON = .obj(["paymentScope": "private text"])
+        let catalog = guidance("event_properties", sample)
+        #expect(catalog.contains("processor") && !catalog.contains("private text"))
+        #expect(!guidance("sql", sample).contains("processor"))
+        let fields: AskJSON = .obj(["columns": ["current", "previous", "currentEvents", "previousEvents"]])
+        #expect(guidance("metric_window", fields).contains("both values"))
+        #expect(!guidance("sql", fields).contains("both values"))
+        #expect(!guidance("metric_window", sample).contains("both values"))
+        #expect(guidance("revenue_breakdown", .obj(["partialDay": "2026-12-02"])).contains("partial"))
+        #expect(!guidance("revenue_breakdown", .obj(["label": "partialDay"])).contains("partial"))
+        let read = AskThread.Step(callId: "a", name: "revenue_breakdown", arguments: [:], output: Self.output)
+        #expect(AskInvestigation.followUp(after: [read])?.contains("pre-change baseline") == true)
     }
 
     @Test func comparisonHintsNeedTheCorrespondingFieldsOnTheWire() {

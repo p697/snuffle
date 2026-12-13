@@ -122,6 +122,82 @@ struct AskDemoCountsTests {
         }
     }
 
+    @Test func senderAliasesCoverEventDiscoveryAndEngagement() async throws {
+        let atlas = DemoWorld.projects[2]
+        func purchases(_ sender: String) async throws -> JSONValue {
+            let table = try await read(#""platform":"\#(sender)","search":["purchase"]"#, tool: "events", project: atlas)
+            return try #require(table["rows"])
+        }
+        let native = try await purchases("ios")
+        #expect(native.items?.first?.items?.first == "subscription_purchased")
+        let mobile = try await purchases("app:mobile")
+        let ios = try await purchases("app:ios")
+        let android = try await purchases("app:android")
+        #expect(mobile == native && ios == native && android == [])
+        let shared = try await read(#""platform":"app:mobile","search":["review_quit"]"#, tool: "events")
+        #expect(shared["rows"]?.items?.first?.items?.first == "review_quit")
+        func engagement(_ sender: String) async throws -> [JSONValue] {
+            let table = try await read(#""platform":"\#(sender)""#, tool: "engagement")
+            let rows = try #require(table["rows"]?.items)
+            try #require(rows.count == 1)
+            let cells = try #require(rows[0].items)
+            try #require(cells.count > 6 && cells[0].text == sender)
+            return cells
+        }
+        let plain = try await engagement("ios")
+        let alias = try await engagement("app:ios")
+        let both = try await engagement("app:mobile")
+        #expect(plain.dropFirst() == alias.dropFirst())
+        #expect(both[6] == plain[6] && (both[1].int ?? 0) > (plain[1].int ?? 0))
+    }
+
+    @Test func retentionUsesTheSameSendersForBothStages() async throws {
+        func result(_ returning: String, _ platform: String) async throws -> JSONValue {
+            try await read(#""start":"user_signed_up","start_platform":"ios","returning":"\#(returning)","return_platform":"\#(platform)","from":"2026-11-10","to":"2026-11-16""#, tool: "retention")
+        }
+        let plain = try await result("review_finished", "ios")
+        let alias = try await result("review_finished", "app:ios")
+        let inclusive = try await result("review_finished", "app:mobile")
+        #expect(plain["rows"] == alias["rows"] && alias["rows"] == inclusive["rows"])
+        #expect((plain["cohortPeople"]?.int ?? 0) > 0)
+        let server = try await result("trial_activated", "app:mobile")
+        #expect(server["averagePercent"]?["day1"] == 0)
+    }
+
+    @Test(arguments: [(0, "review_quit", "deck", "Biology 101"), (0, "trial_activated", "started_on", "browser"),
+                      (2, "subscription_purchased", "period", "yearly")])
+    func propertyFiltersUseTheSameBucketsAsBreakdowns(_ index: Int, _ event: String, _ property: String, _ value: String) async throws {
+        let project = DemoWorld.projects[index]
+        let input = #""metric":"event","event":"\#(event)","from":"2026-11-12","to":"2026-11-27""#
+        let split = #""property":"\#(property)""#
+        let condition = #""where":[{"property":"\#(property)","value":"\#(value)"}]"#
+        let all = try await read("\(input),\(split)", project: project)
+        let subset = try await read("\(input),\(condition)", project: project)
+        let narrowed = try await read("\(input),\(split),\(condition)", project: project)
+        for dimension in ["platform", "app_version", "country"] {
+            let other = try await read(#"\#(input),\#(condition),"breakdown":"\#(dimension)""#, project: project)
+            #expect(other["total"] == subset["total"])
+        }
+        for column in ["current", "previous", "currentEvents", "previousEvents"] {
+            let byValue = try values(all, column)
+            let expected = try #require(byValue[value])
+            #expect(expected > 0)
+            #expect(subset["total"]?[column]?.int == expected)
+            #expect(try values(narrowed, column) == [value: expected])
+        }
+        let counts = #"\#(input),"count":"times""#
+        let daily = try await read("\(counts),\(split)", tool: "metric_daily", project: project)
+        let selected = try await read("\(counts),\(condition)", tool: "metric_daily", project: project)
+        let column = try #require(daily["columns"]?.items?.firstIndex(of: .string(value)))
+        let days = try #require(daily["rows"]?.items)
+        let filtered = try #require(selected["rows"]?.items)
+        try #require(days.count == 16 && filtered.count == days.count)
+        for (actual, row) in zip(filtered, days) {
+            #expect(actual.items?.last == row.items?[column])
+        }
+        #expect(filtered.compactMap { $0.items?.last?.int }.reduce(0, +) == subset["total"]?["currentEvents"]?.int)
+    }
+
     @Test func smallCountrySharesStillAccountForTheWholeWindow() async throws {
         let split = try await read(#""metric":"new_users","breakdown":"country","window":"last_7_days""#, project: DemoWorld.projects[1])
         try #require(split["more"] == nil)

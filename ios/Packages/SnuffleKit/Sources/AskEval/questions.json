@@ -137,7 +137,12 @@
     "id": "L2",
     "project": "Lumen Notes",
     "question": "最近两周的活跃有什么规律？",
-    "truth": "Daily active over 14 days: weekends run about 18% below weekdays, on a slow rise. Today is partial and is not compared as a whole day. No invented causes."
+    "truth": "Daily active over 14 days: weekends run about 18% below weekdays, on a slow rise. Today is partial and is not compared as a whole day. No invented causes.",
+    "checks": {
+      "tool": "metric_daily",
+      "arguments": { "metric": "active_users" },
+      "output": { "summary.wholeDays.days": 14 }
+    }
   },
   {
     "id": "L3",
@@ -768,6 +773,12 @@
         "event": "review_finished",
         "property": "deck"
       },
+      "matches": [
+        "Spanish verbs[^\\n]*\\b790\\b[^\\n]*\\b2947\\b",
+        "Biology 101[^\\n]*\\b560\\b[^\\n]*\\b2092\\b",
+        "Kanji N4[^\\n]*\\b416\\b[^\\n]*\\b1551\\b",
+        "SAT words[^\\n]*\\b311\\b[^\\n]*\\b1162\\b"
+      ],
       "asks": false
     }
   }
