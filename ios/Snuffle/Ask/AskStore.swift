@@ -55,6 +55,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var access: Data?
     /// Which metric definitions were current when this question started. Never sent to the model.
     var counting: Data?
+    /// Used for implicit continuation only. Never included in feedback or analytics.
+    var destination: Data?
     var status = Status.running
     var steps: [AskStep] = []
     /// Only explicit references, separate from the steps and usage of this turn.
@@ -252,7 +254,6 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 @MainActor
 @Observable
 final class AskStore {
-    private static let consentKey = "askConsent"
     private static let photoConsentKey = "askPhotoConsent"
     private static let revokedKey = "askConsentRevokedAt"
     private static let accountKey = "askAccount"
@@ -273,6 +274,33 @@ final class AskStore {
     // Conversation positions can change on deletion. Only cache the position inside a conversation,
     // and always verify the UUID there. Built in the existing pass that restores references.
     @ObservationIgnored private var turnOffsets: [UUID: Int] = [:]
+    @ObservationIgnored private var interruptions = Interruptions()
+
+    /// Returning to the foreground must not scan years of messages. Keep at most one
+    /// conversation list's worth of recent attempts. Older ones remain manually retryable.
+    struct Interruptions {
+        private var starts: [UUID: Date] = [:]
+
+        mutating func track(_ turn: AskTurn, now: Date) {
+            guard turn.status == .failed, turn.failure == .interrupted,
+                  turn.askedAt > now.addingTimeInterval(-600) else {
+                remove(turn.id)
+                return
+            }
+            starts[turn.id] = turn.askedAt
+            if starts.count > AskStore.keep, let oldest = starts.min(by: { $0.value < $1.value }) {
+                starts[oldest.key] = nil
+            }
+        }
+
+        mutating func remove(_ id: UUID) { starts[id] = nil }
+
+        mutating func candidates(now: Date) -> [UUID] {
+            let cutoff = now.addingTimeInterval(-600)
+            starts = starts.filter { $0.value > cutoff }
+            return Array(starts.keys)
+        }
+    }
     private(set) var all: [AskConversation] {
         didSet { syncBadges() }
     }
@@ -298,9 +326,13 @@ final class AskStore {
     private(set) var testBuild = false
     /// A free test pack stands in for buying one: the server offers them and this build is not from the App Store.
     var offersTestPacks: Bool { testBuild && account?.testPacks != nil }
-    private(set) var consented: Bool {
-        didSet { UserDefaults.standard.set(consented, forKey: Self.consentKey) }
+    /// Only the last accepted destination may receive a new question. A plan change
+    /// can silently select the relay, so checking a model setting alone is insufficient.
+    private var approvedDestination: Data? {
+        didSet { UserDefaults.standard.set(approvedDestination, forKey: AskOwnModels.consentKey) }
     }
+    var hasSharingConsent: Bool { approvedDestination != nil }
+    var consented: Bool { hasSharingConsent && approvedDestination == destination }
     private var revokedAt: Date { UserDefaults.standard.object(forKey: Self.revokedKey) as? Date ?? .distantPast }
     /// The conversation on screen, or nil for 问问's home.
     var openId: UUID? {
@@ -355,6 +387,7 @@ final class AskStore {
             case question(String, project: UUID?, conversation: UUID?, attachments: [AskAttachment], photos: [AskPhoto], entry: Analytics.AskEntry)
             case retry(UUID)
         }
+        let destination: Data
         let request: Request
         var topic: String?
     }
@@ -386,19 +419,23 @@ final class AskStore {
         store = FileStore<[AskConversation]>(directory: directory, name: "conversations.json")
         self.model = model
         memory = MemoryStore(model: model)
-        consented = UserDefaults.standard.bool(forKey: Self.consentKey)
+        var usedOwnModel = false
         lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
         var offsets: [UUID: Int] = [:]
+        var pending = Interruptions()
+        let now = Date.now
         for c in loaded.indices {
             for t in loaded[c].turns.indices {
                 offsets[loaded[c].turns[t].id] = t
+                if !loaded[c].demo, loaded[c].turns[t].ownKey == true { usedOwnModel = true }
                 loaded[c].restoreReferences(at: t)
                 // A question that was running when the app was closed did not finish.
                 if loaded[c].turns[t].isRunning {
                     loaded[c].turns[t].status = .failed
                     loaded[c].turns[t].failure = .interrupted
                 }
+                if loaded[c].turns[t].failure == .interrupted { pending.track(loaded[c].turns[t], now: now) }
                 // A change still waiting was never made; one being made may or may not have been.
                 loaded[c].turns[t].changes = loaded[c].turns[t].changes?.map { change in
                     var change = change
@@ -416,13 +453,15 @@ final class AskStore {
                 }
             }
         }
+        approvedDestination = AskOwnModels.consent(in: .standard, usedOwnModel: usedOwnModel)
         all = loaded
         turnOffsets = offsets
+        interruptions = pending
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-resetState") {
             all = []
-            consented = false
+            approvedDestination = nil
             UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
             UserDefaults.standard.removeObject(forKey: Self.revokedKey)
             lastAccount = nil
@@ -458,7 +497,7 @@ final class AskStore {
             openId = conversation.id
         }
         if arguments.contains("-feedbackFixture") {
-            consented = true
+            approvedDestination = destination
             var readable = projects(for: nil)
             if arguments.contains("-feedbackRestricted") { readable.append(Project(name: "Removed", tint: .ink, links: [])) }
             let access = AskAccess(projects: readable)
@@ -471,7 +510,7 @@ final class AskStore {
             openId = conversation.id
         }
         if arguments.contains("-askConsented") {
-            consented = true
+            approvedDestination = destination
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         }
         if arguments.contains("-askInlineNumberFixture") {
@@ -601,7 +640,9 @@ final class AskStore {
         let demo = model.settings.demoMode
         let unread = all.contains { $0.demo == demo && $0.unread }
         if hasUnread != unread { hasUnread = unread }
-        let answering = all.contains { $0.demo == demo && $0.isRunning }
+        // The active streams already identify in-flight answers. Never walk old messages
+        // on every tool update to find a running turn at the end of a long conversation.
+        let answering = runs.values.contains { $0.demo == demo }
         if isAnswering != answering { isAnswering = answering }
     }
 
@@ -665,6 +706,11 @@ final class AskStore {
         ProTerms(multiple: proMultiple, freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10)
     }
 
+    /// The recipient of a new turn. Computed from the selected model and local key revision.
+    var destination: Data {
+        model.settings.demoMode ? AskOwnModels.official : own.destination(isPro: model.pro.isPro)
+    }
+
     /// The own model questions go to now; nil for the official one.
     var ownModel: (model: AskOwnModel, key: String)? { own.active(isPro: model.pro.isPro) }
 
@@ -701,7 +747,7 @@ final class AskStore {
         }
         guard canSend(withPhoto: !photos.isEmpty) else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry), topic: topic)
+            waiting = Waiting(destination: destination, request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry), topic: topic)
             showToken += 1
             return nil
         }
@@ -783,8 +829,8 @@ final class AskStore {
     }
 
     func revokeConsent() {
-        guard consented else { return }
-        consented = false
+        guard hasSharingConsent else { return }
+        approvedDestination = nil
         UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
         UserDefaults.standard.set(Date.now, forKey: Self.revokedKey)
         waiting = nil
@@ -794,12 +840,21 @@ final class AskStore {
 
     func cancelWaiting() { waiting = nil }
 
+    func acceptsDestination(of pending: Waiting) -> Bool {
+        guard pending.destination == destination else {
+            projectIssue = AskFailure(code: "state")
+            return false
+        }
+        return true
+    }
+
     /// Close immediately. The sheet's onDismiss resumes this exact send once.
     func acceptConsent() -> Waiting? {
         guard !model.settings.demoMode, let pending = waiting else { return nil }
         waiting = nil
+        guard acceptsDestination(of: pending) else { return nil }
         UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
-        consented = true
+        approvedDestination = destination
         Analytics.askConsented()
         return pending
     }
@@ -995,10 +1050,11 @@ final class AskStore {
     }
 
     static func startsFreshOnRetry(_ turn: AskTurn, kept: AskThread?, currentModel: String?, access: AskAccess, memory: String?,
-                                   after revocation: Date = .distantPast, counting: Data? = nil) -> Bool {
+                                   after revocation: Date = .distantPast, counting: Data? = nil, destination: Data? = nil) -> Bool {
         guard turn.status != .stopped, turn.failure?.code != "state", turn.askedAt > revocation, let kept, !kept.hasAnswer,
               kept.attemptedAt == turn.askedAt, kept.model == currentModel,
               kept.access == access, kept.memory == memory, kept.question == turn.question,
+              kept.destination == destination, turn.destination == destination,
               kept.counting == counting, turn.counting == counting else { return true }
         return false
     }
@@ -1032,7 +1088,7 @@ final class AskStore {
         }
         let hasPhoto = (all[c].turns[t].photoCount ?? 0) > 0
         guard canSend(withPhoto: hasPhoto) else {
-            if waiting == nil { waiting = Waiting(request: .retry(turnId)) }
+            if waiting == nil { waiting = Waiting(destination: destination, request: .retry(turnId)) }
             return
         }
         let demo = all[c].demo
@@ -1053,12 +1109,13 @@ final class AskStore {
         let kept = demo ? nil : thread(turnId).load()
         let model = demo ? nil : (ownModel?.model.transcriptName ?? "official")
         let fresh = Self.startsFreshOnRetry(turn, kept: kept, currentModel: model, access: inputs.grants,
-                                            memory: inputs.memory, after: revokedAt, counting: inputs.counting)
+                                            memory: inputs.memory, after: revokedAt, counting: inputs.counting, destination: inputs.destination)
         if automatic, !Self.mayResumeAutomatically(turn, kept: kept, fresh: fresh, access: inputs.stamp) {
             update(turnId) { $0.failure = AskFailure(code: "state") }
             save()
             return
         }
+        interruptions.remove(turnId)
         // The file has been read once. A second interruption must use the new attempt's own checkpoint.
         thread(turnId).remove()
         update(turnId) { turn in
@@ -1088,11 +1145,13 @@ final class AskStore {
     func resumeInterrupted() {
         guard canSend else { return }
         let revoked = revokedAt
-        for conversation in all where conversation.demo == model.settings.demoMode {
-            for turn in conversation.turns where turn.status == .failed && turn.failure == .interrupted && turn.askedAt.timeIntervalSinceNow > -600 {
-                guard turn.askedAt > revoked, canSend(withPhoto: (turn.photoCount ?? 0) > 0) else { continue }
-                retry(turn.id, automatic: true)
-            }
+        for id in interruptions.candidates(now: .now) {
+            guard let (c, t) = locate(id), all[c].demo == model.settings.demoMode else { continue }
+            let turn = all[c].turns[t]
+            guard turn.askedAt > revoked, canSend(withPhoto: (turn.photoCount ?? 0) > 0) else { continue }
+            interruptions.remove(id)
+            guard turn.status == .failed, turn.failure == .interrupted else { continue }
+            retry(id, automatic: true)
         }
     }
 
@@ -1154,11 +1213,12 @@ final class AskStore {
             return
         }
         let inputs = inputs ?? AskInputs(self, scope: conversation.projectId)
-        let stream = AskStream()
+        let stream = AskStream(demo: conversation.demo)
         runs[turnId] = stream
         update(turnId) {
             $0.access = inputs.stamp
             $0.counting = inputs.counting
+            $0.destination = inputs.destination
         }
         save()
         stream.task = Task { await drive(turnId, conversationId, stream: stream, inputs: inputs, checkpoint: checkpoint) }
@@ -1167,12 +1227,25 @@ final class AskStore {
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }
 
     private func drive(_ turnId: UUID, _ conversationId: UUID, stream: AskStream, inputs: AskInputs, checkpoint: AskThread?) async {
+        // A change of recipient can invalidate permission across any await, including
+        // before the first call. Finish only this attempt. Stop, delete and retry own theirs.
+        defer {
+            if runs[turnId] === stream, !consented || inputs.destination != destination {
+                finish(turnId, in: conversationId) {
+                    $0.status = .failed
+                    $0.failure = AskFailure(code: "state")
+                }
+            }
+        }
         guard canSendToModel, let (c, index) = locate(turnId, in: conversationId),
               all[c].demo == model.settings.demoMode else { return }
         let conversation = all[c]
         let turn = conversation.turns[index]
         let projects = inputs.projects
         let scopeFailure = projects.isEmpty ? accessFailure(for: conversation.projectId) : nil
+        // The app can change provider before this task starts. Check here as well as
+        // before each send, so the captured provider always belongs to this attempt.
+        guard inputs.destination == destination else { return }
         let own = ownModel
         let file = thread(turnId)
         var thread: AskThread
@@ -1181,8 +1254,9 @@ final class AskStore {
         } else {
             let access = inputs.grants
             let counting = inputs.counting
+            let destination = inputs.destination
             let history = Self.history(before: index, in: conversation, projects: projects, access: inputs.stamp,
-                                       after: revokedAt, counting: counting)
+                                       after: revokedAt, counting: counting, destination: destination)
             let previous = history.last?.turnId.map { self.thread($0) }
             let api = own?.model.provider.api ?? account?.officialAPI ?? .responses
             let name = own?.model.transcriptName ?? "official"
@@ -1198,7 +1272,7 @@ final class AskStore {
             thread = await Task.detached(priority: .userInitiated) {
                 AskThread(
                     api: api, model: name, question: question, context: context, memory: notes, attached: attached, attachedReviews: reviews,
-                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone, access: access, counting: counting
+                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone, access: access, counting: counting, destination: destination
                 )
             }.value
         }
@@ -1443,11 +1517,11 @@ final class AskStore {
     /// Only the trailing answered turns within today's grants. Never cross a scope change or an unverified legacy
     /// turn, even when the previous thread file is gone or the next question uses another provider.
     static func history(before index: Int, in conversation: AskConversation, projects: [Project], access: Data,
-                        after revocation: Date = .distantPast, counting: Data? = nil) -> [AskHistoryTurn] {
+                        after revocation: Date = .distantPast, counting: Data? = nil, destination: Data? = nil) -> [AskHistoryTurn] {
         let earlier = conversation.turns[..<index].suffix(AskThread.maxHistory * 2)
         return earlier.reversed().lazy.prefix { turn in
             guard turn.status == .done else { return true }
-            guard turn.access == access, turn.askedAt > revocation, turn.hasAttachmentOrigins else { return false }
+            guard turn.access == access, turn.destination == destination, turn.askedAt > revocation, turn.hasAttachmentOrigins else { return false }
             if turn.counting == counting { return true }
             return turn.counting?.isEmpty != true && turn.steps.isEmpty && turn.references?.isEmpty != false
                 && turn.changes?.isEmpty != false && turn.memory?.contains(where: { $0.note.basis != nil }) != true
@@ -1466,8 +1540,13 @@ final class AskStore {
             change(&turn)
             turn.draft = turn.status == .done ? "" : draft ?? turn.draft
         }
-        if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.failure != .interrupted {
-            finished = Finished(turn: turnId, mood: turn.status == .done ? turn.answer?.mood ?? .calm : nil)
+        if let (c, t) = locate(turnId) {
+            let turn = all[c].turns[t]
+            if turn.failure == .interrupted {
+                interruptions.track(turn, now: .now)
+            } else {
+                finished = Finished(turn: turnId, mood: turn.status == .done ? turn.answer?.mood ?? .calm : nil)
+            }
         }
         if let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].updatedAt = .now
@@ -1493,6 +1572,7 @@ final class AskStore {
             turn.status = .failed
             turn.failure = .interrupted
         }
+        if let (c, t) = locate(turnId) { interruptions.track(all[c].turns[t], now: .now) }
         save()
     }
 
@@ -1810,6 +1890,7 @@ final class AskStore {
         let readable = task.projects.count == 1 ? projects.filter { $0.id == task.projects[0] } : projects
         turn.access = AskAccess(projects: readable).stamp
         turn.counting = AskCounting(projects: readable).stamp
+        turn.destination = destination
         turn.status = .done
         turn.answer = brief.answer
         turn.seconds = seconds
@@ -2063,6 +2144,7 @@ final class AskStore {
 
     /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
     private func forget(_ turnId: UUID) {
+        interruptions.remove(turnId)
         turnOffsets[turnId] = nil
         runs.removeValue(forKey: turnId)?.close(cancel: true)
         thread(turnId).remove()
@@ -2269,7 +2351,7 @@ final class AskStore {
         let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
         all.append(conversation)
         openId = conversation.id
-        let stream = AskStream()
+        let stream = AskStream(demo: conversation.demo)
         runs[turn.id] = stream
         stream.task = Task { @MainActor [weak self] in
             // From when 问问 is on screen, so it can be watched from the start.

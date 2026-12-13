@@ -529,6 +529,128 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(history().map(\.photoCount), [1, 1])
     }
 
+    func testLegacyPermissionOnlyMigratesForInstallsWithNoModelSelection() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = AskOwnModels.consentKey
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
+        defaults.set(true, forKey: key)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
+        XCTAssertEqual(defaults.data(forKey: key), AskOwnModels.official)
+        defaults.set(Data("null".utf8), forKey: "askOwnModel")
+        defaults.set(true, forKey: key)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), AskOwnModels.official)
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: true))
+        defaults.set(Data("{}".utf8), forKey: "askOwnModel")
+        defaults.set(true, forKey: key)
+        XCTAssertNil(AskOwnModels.consent(in: defaults, usedOwnModel: false))
+        XCTAssertNil(defaults.object(forKey: key))
+        let own = Data(repeating: 1, count: 32)
+        defaults.set(own, forKey: key)
+        XCTAssertEqual(AskOwnModels.consent(in: defaults, usedOwnModel: false), own)
+        XCTAssertNotEqual(own, AskOwnModels.official)
+    }
+
+    func testChangingRecipientBlocksNewAndScheduledSendsUntilConfirmed() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let defaults = UserDefaults.standard
+        let key = AskOwnModels.consentKey
+        let previous = defaults.object(forKey: key)
+        let photo = defaults.object(forKey: "askPhotoConsent")
+        defaults.set(Data(repeating: 1, count: 32), forKey: key)
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let mode = model.settings.demoMode
+        defer {
+            defaults.set(previous, forKey: key)
+            defaults.set(photo, forKey: "askPhotoConsent")
+            model.update { $0.demoMode = mode }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        model.update { $0.demoMode = false }
+        let store = AskStore(model: model, directory: folder)
+        XCTAssertTrue(store.hasSharingConsent)
+        XCTAssertFalse(store.consented)
+        XCTAssertFalse(store.canSend)
+        XCTAssertNil(store.ask(for: ScheduledTask(kind: .ask, schedule: .morning, projects: [], text: "Report")))
+        XCTAssertNil(store.ask("Draft", about: nil, from: .typed))
+        XCTAssertTrue(store.all.isEmpty)
+        let pending = try XCTUnwrap(store.acceptConsent())
+        XCTAssertTrue(store.acceptsDestination(of: pending))
+        XCTAssertTrue(store.canSend)
+        XCTAssertEqual(defaults.data(forKey: key), store.destination)
+        XCTAssertTrue(AskStore(model: model, directory: folder).consented)
+    }
+
+    func testRecipientProofSeparatesRelayModelEndpointAndAccount() {
+        let provider = AskOwnModel(provider: .custom, model: "same", base: "https://first.example/v1")
+        let stamp = provider.destination(revision: "a")
+        XCTAssertEqual(stamp.count, 32)
+        XCTAssertEqual(stamp, provider.destination(revision: "a"))
+        XCTAssertNotEqual(stamp, AskOwnModels.official)
+        XCTAssertNotEqual(stamp, provider.destination(revision: "b"))
+        var changed = provider
+        changed.base = "https://second.example/v1"
+        XCTAssertNotEqual(stamp, changed.destination(revision: "a"))
+        changed = provider
+        changed.model = "new"
+        XCTAssertNotEqual(stamp, changed.destination(revision: "a"))
+        let direct = AskOwnModel(provider: .openai, model: "same")
+        let custom = AskOwnModel(provider: .custom, model: "same", base: direct.baseURL?.absoluteString)
+        XCTAssertNotEqual(direct.destination(revision: "a"), custom.destination(revision: "a"))
+    }
+
+    func testCheckpointAndVisibleHistoryMustBothMatchTheRecipient() throws {
+        let projects = [DemoWorld.projects[0]]
+        let grants = AskAccess(projects: projects)
+        let first = Data([1]), second = Data([2])
+        var turn = AskTurn(question: "Note", photoCount: 1, access: grants.stamp, destination: first, status: .failed, failure: .interrupted)
+        var saved = AskThread(api: .chat, model: "same", question: turn.question, context: "{}",
+                              history: [], tools: [], locale: nil, timeZone: nil, access: grants, destination: first)
+        saved.attemptedAt = turn.askedAt
+        func canResume(_ destination: Data) -> Bool {
+            let fresh = AskStore.startsFreshOnRetry(turn, kept: saved, currentModel: "same", access: grants,
+                                                    memory: nil, destination: destination)
+            return AskStore.mayResumeAutomatically(turn, kept: saved, fresh: fresh, access: grants.stamp)
+        }
+        XCTAssertTrue(canResume(first))
+        XCTAssertFalse(canResume(second))
+        saved.destination = nil
+        XCTAssertFalse(canResume(first))
+        saved.destination = first
+        turn.destination = nil
+        XCTAssertFalse(canResume(first))
+        turn.status = .done
+        turn.answer = AskAnswer(answer: "Answer")
+        func history(_ stamp: Data) -> [AskHistoryTurn] {
+            AskStore.history(before: 1, in: AskConversation(demo: false, turns: [turn]), projects: projects,
+                             access: grants.stamp, destination: stamp)
+        }
+        XCTAssertTrue(history(first).isEmpty)
+        turn.destination = first
+        XCTAssertEqual(history(first).first?.photoCount, 1)
+        XCTAssertTrue(history(second).isEmpty)
+    }
+
+    func testResumeCandidatesAreBoundedAndExpireIndependentlyOfHistory() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var index = AskStore.Interruptions()
+        let turns = (0...AskStore.keep).map { offset in
+            AskTurn(question: "Interrupted", askedAt: now.addingTimeInterval(-Double(offset)), status: .failed, failure: .interrupted)
+        }
+        for turn in turns.reversed() { index.track(turn, now: now) }
+        let recent = index.candidates(now: now)
+        XCTAssertEqual(recent.count, AskStore.keep)
+        XCTAssertFalse(recent.contains(turns.last!.id))
+        index.remove(turns[0].id)
+        var completed = turns[1]
+        completed.status = .done
+        index.track(completed, now: now)
+        XCTAssertEqual(index.candidates(now: now).count, AskStore.keep - 2)
+        XCTAssertTrue(index.candidates(now: now.addingTimeInterval(600)).isEmpty)
+    }
+
     func testCachedMetricExplanationsUseTheSameSourceCountingAndConsent() throws {
         var project = DemoWorld.projects[0]
         let access = AskAccess(projects: [project]).stamp
@@ -867,7 +989,7 @@ final class AskClientTests: XCTestCase {
         let raw = AskAttachment.screenChart(id: "chart", title: "Snapshot", about: "Apples", values: ["total": 24],
                                             visual: nil, project: original.id, readAt: .now)
         let picked = try XCTUnwrap(ask.selectedAttachment(raw, in: nil))
-        let waiting = AskStore.Waiting(request: .question("Explain", project: original.id, conversation: nil,
+        let waiting = AskStore.Waiting(destination: ask.destination, request: .question("Explain", project: original.id, conversation: nil,
                                                          attachments: [picked], photos: [], entry: .attached), topic: "explain")
         let inputs = AskInputs(ask, scope: original.id)
         XCTAssertTrue(inputs.permits([picked], in: ask))
