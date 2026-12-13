@@ -90,6 +90,13 @@ struct AskInvestigationTests {
         #expect(compare([12, 0, 4, 1])?["leadChanged"] == nil)
         #expect(compare([1, 7, 2, 1])?["leadChanged"] == nil)
         #expect(compare([1, 8.5, 7, 9]) == nil)
+        #expect(readout["mixedDirection"] == true)
+        #expect(compare([1, 5, 6, 7])?["mixedDirection"] == nil)
+        #expect(compare([1, 9, 8, 12])?["mixedDirection"] == true)
+        #expect(compare([1, 1, 1, 1])?["mixedDirection"] == nil)
+        let mixed = AskJSON.obj(["summary": .obj(["dayAndTwoGroups": .obj(["mixedDirection": true])])])
+        _ = check.annotating(mixed.text, read, tool: "metric_daily", name: "r3", limit: 1_024)
+        #expect(check.checkpoint(question: "How did they move?")?.contains("dips") == true)
         #expect(AskOutput.comparedDays(data, groups: groups, whole: Array(dates.prefix(2))) == nil)
     }
 
@@ -244,6 +251,35 @@ struct AskInvestigationTests {
         #expect(!guidance("revenue_breakdown", .obj(["label": "partialDay"])).contains("partial"))
         let read = AskThread.Step(callId: "a", name: "revenue_breakdown", arguments: [:], output: Self.output)
         #expect(AskInvestigation.followUp(after: [read])?.contains("pre-change baseline") == true)
+    }
+
+    @Test func statusAndReleaseHintsMatchOnlyObservedScopes() throws {
+        let project = AskToolsTests.project()
+        func tip(_ tool: String, _ json: AskJSON) -> String {
+            var check = AskInvestigation(steps: [], calls: [], results: [], allowed: false)
+            _ = check.annotating(json.text, Self.read(project.id, false), tool: tool, name: "r1", limit: 2_048)
+            return check.checkpoint(question: "Numbers?") ?? ""
+        }
+        let status = AskMeasure(.event, event: "finished", property: "private_field")
+        let groups = AskJSON.object(AskOutput.breakdownFields(.property, measure: status))
+        let check = tip("metric_window", groups)
+        #expect(check.contains("automatic") && !check.contains("private_field"))
+        #expect(!tip("metric_daily", .obj(["label": .string(groups.text)])).contains("automatic"))
+        #expect(!tip("sql", groups).contains("automatic"))
+        #expect(!tip("metric_window", .obj(["breakdown": "country"])).contains("automatic"))
+        var event = AskMeasure(.event, event: "opened", filters: [.init(property: "$app_version", op: .startsWith, value: .text("2."))])
+        func scope(_ platform: String?) -> String {
+            let output = AskJSON.object(AskOutput.header(project, event, breakdown: .none, platform: platform))
+            return tip("metric_daily", output)
+        }
+        #expect(scope(nil).contains("verify the sender"))
+        #expect(!scope("app:ios").contains("verify the sender"))
+        event.filters.append(.init(property: "$lib", op: .equals, value: .text("posthog-ios")))
+        #expect(!scope(nil).contains("verify the sender"))
+        let listed: AskJSON = .obj(["rows": [["untrusted", 12, 14]]])
+        let list = tip("events", listed)
+        #expect(list.contains("breakdown=app_version") && !list.contains("untrusted"))
+        #expect(!tip("events", .obj(["rows": []])).contains("breakdown=app_version"))
     }
 
     @Test func comparisonHintsNeedTheCorrespondingFieldsOnTheWire() {
