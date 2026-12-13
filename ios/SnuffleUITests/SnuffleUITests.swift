@@ -2601,9 +2601,22 @@ final class SnuffleUITests: XCTestCase {
         row.tap()
         checkMemoryKeyboard(app, editing: true)
         attach(app, name: "memory-edit-zh")
-        app.buttons["memoryEditCancel"].tap()
-        app.buttons["memoryClear"].tap()
-        app.buttons["memoryConfirmClear"].firstMatch.tap()
+        let cancel = app.buttons["memoryEditCancel"]
+        cancel.tap()
+        // The sheet returns to its smaller detent as the keyboard closes, moving the footer.
+        let clear = app.buttons["memoryClear"]
+        var previousFrame: CGRect?
+        XCTAssertTrue(waitUntil(5) {
+            guard !cancel.exists, !app.keyboards.firstMatch.exists, row.exists, row.isHittable,
+                  clear.exists, clear.isHittable else { return false }
+            let frame = clear.frame
+            defer { previousFrame = frame }
+            return previousFrame == frame
+        })
+        clear.tap()
+        let confirm = app.buttons["memoryConfirmClear"].firstMatch
+        XCTAssertTrue(waitUntil(5) { confirm.exists && confirm.isHittable })
+        confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
