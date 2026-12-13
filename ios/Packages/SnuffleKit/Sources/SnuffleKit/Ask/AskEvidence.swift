@@ -283,7 +283,7 @@ struct AskEvidence {
                 guard first >= period.from else { return nil }
                 return AskCard.Period(["from": .string(first), "to": .string(period.to)])
             }
-            for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay"] {
+            for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay", "monToFriAverage", "satSunAverage"] {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
                 let period = name == "sum" ? all : name == "last7WholeDaysAverage" ? recent : whole
                 append(body["summary"]?[name], "summary.\(name)", name, unit, period: period)

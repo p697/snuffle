@@ -180,7 +180,7 @@ struct MetricDailyTool: PostHogTool {
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
         arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), optionally bounding `anchor_day` with `side_days` (1–\(AskRange.Anchor.maxSideDays), default 7), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`, `groups` (up to 5 groups and 12 exact values or prefixes, optional exact `sdk` on app versions), `groups_only` (limit the total to the group union). " + AskGroup.scope,
-        result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures. With an anchor, `summary.comparison` compares total daily averages over equal complete days on either side. The anchor stays in the daily rows."
+        result: "One row per day (≤ 92 days), optionally split into named groups or top 8 values. For the remaining values, `more` flags omitted people breakdowns and `(other)` sums additive measures. With an anchor, `summary.comparison` compares total daily averages over equal complete days on either side. The anchor stays in the daily rows. Unsplit active-user series covering a whole number of weeks (at least two) also report Monday–Friday and Saturday–Sunday daily means over complete days."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
@@ -607,7 +607,7 @@ struct MetricArguments {
     ]
     static let platform = ToolParameter(
         "platform",
-        ToolParameter.string("Sender: app:ios (iOS and iPadOS), app:android, app:mobile, web, a surface id from counting.platforms or counting.watchedAlone, or a configured platform value. For attributed outcomes, use where on the verified origin property.")
+        ToolParameter.string("Filters senders: app:ios (includes iPadOS), app:android, app:mobile, web, id from counting.platforms or counting.watchedAlone, or a configured platform value. Omit for origin attribution. Inspect event_properties first and use where.")
     )
 
     static func day(_ name: String, _ what: String) -> ToolParameter {

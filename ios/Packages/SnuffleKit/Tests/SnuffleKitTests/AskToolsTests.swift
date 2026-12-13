@@ -27,6 +27,25 @@ struct AskToolsTests {
         #expect(Self.refusal("metric_daily", #"{"metric":"active_users","whole_days":7,"to":"2026-03-08"}"#) != nil)
     }
 
+    @Test func weekdayPatternUsesCompleteWeeksAndIncludesMissingDaysAsZeros() throws {
+        // Start Friday, leave Saturday missing and give the partial Friday an extreme value.
+        let span = try Self.span("2026-11-06", "2026-11-20")
+        var rows = AskOutput.Daily()
+        for (i, day) in span.dayList(in: .gmt).enumerated() where i != 1 {
+            rows.total[day] = i == 14 ? 10_000 : [2, 8, 9].contains(i) ? 8 : 30
+        }
+        func summary(_ span: AskSpan, _ measure: AskMeasure) -> AskJSON? {
+            AskOutput.daily(rows, measure: measure, project: Self.project(), span: span,
+                            breakdown: .none, platform: nil, query: nil).json["summary"]
+        }
+        let activity = try #require(summary(span, .init(.activeUsers)))
+        #expect(activity["monToFriAverage"]?.text == "30")
+        #expect(activity["satSunAverage"]?.text == "6")
+        let short = try Self.span("2026-11-07", "2026-11-20")
+        #expect(summary(short, .init(.activeUsers))?["monToFriAverage"] == nil)
+        #expect(summary(span, .init(.event, event: "open"))?["satSunAverage"] == nil)
+    }
+
     @Test func typicalDailyCountUsesCompleteDaysAndFillsMissingDays() throws {
         let span = try AskSpan.resolve(.init(from: AskDay("2026-11-12"), to: AskDay("2026-11-20")),
                                        defaultDays: 14, now: Self.now, zone: .gmt)

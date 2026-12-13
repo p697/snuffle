@@ -419,7 +419,7 @@ public struct AskEngine {
             // result is one no model takes up again (`resumeInterrupted`).
             let results = await tools(reply.calls, names: reply.calls.indices.map { thread.resultName(thread.steps.count + $0) }, offered: offered, repeats: repeats, progress: progress)
             var checks = AskInvestigation(steps: thread.steps, calls: reply.calls, results: results, allowed: given["changes"] != nil,
-                                          issuesAllowed: given["issues"] != nil)
+                                          issuesAllowed: given["issues"] != nil, propertiesAllowed: given["event_properties"] != nil)
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose items it can show, carries the name an answer points at it by.

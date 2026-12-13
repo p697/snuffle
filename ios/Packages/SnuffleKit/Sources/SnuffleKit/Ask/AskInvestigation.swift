@@ -19,6 +19,9 @@ struct AskInvestigation {
     private var defaultCode = false
     private var timeline = false
     private var revenue = false
+    private var paymentSignal = false
+    private var originCandidates = Set<String>()
+    private var senderOnly = [String]()
     private var reviews = false
     private var presentation: String?
     private var daySeries: String?
@@ -29,6 +32,9 @@ struct AskInvestigation {
         let tools = Set(steps.lazy.filter { !$0.output.hasPrefix(#"{"error""#) }.map(\.name))
         if tools.contains("code") {
             return "For versions use only call sites verified at each exact ref. Give just the requested contrast. Skip the method unless asked."
+        }
+        if tools.contains("revenue_breakdown") {
+            return "Keep the revenue source and scope. For recovery verify the change dates and compare full days with the pre-change baseline. One similar day cannot establish recovery or rule out a problem."
         }
         if !tools.isDisjoint(with: ["issues", "change_detail", "reviews"]) {
             return "For customer advice, give only the words to send. Treat a reproduction as a possibility for this user. Never assure them their data is safe, promise a recovery or offer to notify them. No internal notes."
@@ -62,6 +68,12 @@ struct AskInvestigation {
         if reviews {
             hints.append("Count? State the local review scope, even at zero. Draft? Only the reply, exactly their length. No unverified remedy, follow-up promise or request for account details.")
         }
+        if !senderOnly.isEmpty {
+            hints.append("\(senderOnly.joined(separator: ", ")) counts senders. For an outcome by origin, check event_properties now. Use where on the recorded origin without platform. Skip for direct client activity or an explicit SDK count.")
+        }
+        if paymentSignal {
+            hints.append("Reported events only. Verify any requested version. Never infer a processor, missing revenue or a service to connect from the sender or mismatched counts.")
+        }
         if revenue {
             hints.append("For realized subscription revenue or its mix, read revenue_breakdown. MRR alone cannot explain its drivers, payment mix or bank deposits.")
         }
@@ -80,7 +92,8 @@ struct AskInvestigation {
         return "Snuffle check: \(hints.joined(separator: " ")) Answer in their language. Return only what they asked for.\(resume)"
     }
 
-    init(steps: [AskThread.Step], calls: [AskToolCall], results: [AskToolResult], allowed: Bool, issuesAllowed: Bool = false) {
+    init(steps: [AskThread.Step], calls: [AskToolCall], results: [AskToolResult], allowed: Bool,
+         issuesAllowed: Bool = false, propertiesAllowed: Bool = false) {
         self.allowed = allowed
         self.issuesAllowed = issuesAllowed
         paired = Set(calls.compactMap { call in
@@ -95,6 +108,26 @@ struct AskInvestigation {
             let storeRead = Self.store.contains(step.name) && !step.output.hasPrefix(#"{"error""#)
             return step.name == "issues" || storeRead ? step.projectId : nil
         })
+        // A server may report an outcome for a different client. Do not repeat a catalog
+        // request for the same event and project, even when it failed or ran in this batch.
+        if propertiesAllowed {
+            var lookedUp = [UUID: Set<String>]()
+            for step in steps where step.name == "event_properties" {
+                if let project = step.projectId, let event = step.arguments["event"]?.text {
+                    lookedUp[project, default: []].insert(event)
+                }
+            }
+            for (call, result) in zip(calls, results) where call.name == "event_properties" {
+                if let project = result.projectId, let event = call.arguments["event"]?.text {
+                    lookedUp[project, default: []].insert(event)
+                }
+            }
+            for (call, result) in zip(calls, results) where call.name == "metric_daily" || call.name == "metric_window" {
+                if let project = result.projectId, let event = call.arguments["event"]?.text, lookedUp[project]?.contains(event) != true {
+                    originCandidates.insert(call.id)
+                }
+            }
+        }
         for (call, result) in zip(calls, results) {
             guard let project = result.projectId else { continue }
             if call.name == "changes" { visited.insert(project) }
@@ -120,6 +153,10 @@ struct AskInvestigation {
         }
         // Check the actual fitted wire fields. A second cut can drop the group check.
         // The phone writes compact JSON and quotes embedded strings. No parsing of row values.
+        if originCandidates.contains(result.callId), output.contains(#""platformScope":"#) { senderOnly.append(name) }
+        if tool == "event_properties" || tool == "metric_daily" || tool == "metric_window" {
+            if output.contains(#""paymentScope":"#) { paymentSignal = true }
+        }
         if tool == "metric_daily", output.contains(#""comparison":{"#) { comparison = true }
         if tool == "metric_window", output.contains(#""groupCheck":{"#) { totals = true }
         if result.visual != nil {
@@ -133,7 +170,9 @@ struct AskInvestigation {
             case "retention":
                 presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
-                presentation = "For a breakdown show [[\(name)]]: split for a single period, change only when comparing periods. Translate codes in row order without adding motives or causes. No chart for one fact."
+                let both = tool == "metric_window" && output.contains(#""currentEvents","#)
+                    ? " If asked for people and occurrences by group, write each group with both values instead. The chart shows only one." : ""
+                presentation = "For a breakdown show [[\(name)]]: split for one period, change for two. Translate codes in row order. No chart for one fact.\(both)"
             case "revenue_breakdown":
                 presentation = "Answer the requested amount and scope. For a change show the driver in [[\(name)]]. A cause or a claim of normality needs its own evidence."
             default: break

@@ -130,10 +130,10 @@ public enum AskContext {
         switch settings.revenue {
         case .posthogEvent(let event, let property): fields["revenue"] = .string("PostHog event \(event), property \(property)")
         case .stripe: fields["revenue"] = .string("Stripe captured payments less refunds, by UTC day")
-        case .revenueCat: fields["revenue"] = .string("RevenueCat")
+        case .revenueCat: fields["revenue"] = .string("RevenueCat totals can include one-time sales. For subscription revenue use revenue_breakdown.subscriptions.")
         case .none:
             // "none" alone read as "no payments to see": models answered without looking at the events.
-            fields["revenue"] = .string(project.posthog == nil ? "none" : "no billing source: payments only in its PostHog events")
+            fields["revenue"] = .string(project.posthog == nil ? "none" : "no billing source: check PostHog for payment signals only")
         }
         if project.posthog != nil, let payments = project.payments?.events, !payments.isEmpty {
             // Read alone, counting.revenue's one event hid an app's own purchase event (no amount, another platform).
