@@ -76,6 +76,7 @@ struct AskDemo: Sendable {
 
     func events(_ arguments: EventsTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
         let clock = clock(project)
         let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
         let elapsed = Double(arguments.days - 1) + fraction(clock)
@@ -98,13 +99,15 @@ struct AskDemo: Sendable {
     func platformShare(_ event: String, _ platform: String?, project: Project) -> Double {
         let only = DemoWorld.onlyOn[project.id]?[event]
         guard let platform else { return 1 }
-        if let only { return only == platform ? 1 : 0 }
-        return DemoWorld.shares(project.id, counting: project.metrics.surfaces)[platform] ?? 0
+        if let only { return senders(platform).contains(only) ? 1 : 0 }
+        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
+        return selected(shares, platform: platform).values.reduce(0, +)
     }
 
     func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         let measure = try checked(measure, project: project)
+        let scope = scope(measure, project: project)
         let clock = clock(project)
         let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         let days = span.dayList(in: clock.timeZone)
@@ -114,13 +117,13 @@ struct AskDemo: Sendable {
         for day in days {
             let bucket: Bucket
             if measure.metric == .event && !measure.people {
-                let row = allocated(measure, days: [day], board: board, project: project)[0]
+                let row = allocated(scope.measure, days: [day], board: board, project: project)[0]
                 let people = selected(row.parts, platform: platform)
                 let sends = selected(row.sends, platform: platform)
-                bucket = partition(sends, breakdown, measure: measure, project: project, day: day, people: people)
+                bucket = partition(sends, breakdown, scope: scope, project: project, day: day, people: people)
             } else {
-                let parts = parts(measure, day: board[day], project: project, platform: platform)
-                bucket = partition(parts, breakdown, measure: measure, project: project, day: day)
+                let parts = parts(scope.measure, day: board[day], project: project, platform: platform)
+                bucket = partition(parts, breakdown, scope: scope, project: project, day: day)
             }
             read.total[day] = bucket.total
             for (name, value) in bucket.values { values[name, default: [:]][day] = value }
@@ -143,6 +146,7 @@ struct AskDemo: Sendable {
     func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         let measure = try checked(measure, project: project)
+        let scope = scope(measure, project: project)
         let clock = clock(project)
         let zone = clock.timeZone
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
@@ -157,20 +161,20 @@ struct AskDemo: Sendable {
         func count(_ span: AskSpan, card: Double?, upTo share: Double = 1) -> (metric: Bucket, events: Bucket) {
             let days = span.dayList(in: zone)
             let distinct = unique || (measure.isAdditive && measure.metric != .event) ? 1 : Self.distinct(Double(days.count)) / Double(days.count)
-            let rows = allocated(measure, days: days, board: board, project: project, distinct: distinct, card: card, share: share)
+            let rows = allocated(scope.measure, days: days, board: board, project: project, distinct: distinct, card: card, share: share)
             var metric = Bucket(), events = Bucket()
             for (day, row) in zip(days, rows) {
                 let people = selected(row.parts, platform: platform)
                 if measure.metric != .event || measure.people {
-                    metric.add(partition(people, breakdown, measure: measure, project: project, day: day))
+                    metric.add(partition(people, breakdown, scope: scope, project: project, day: day))
                 }
                 if measure.metric == .event {
-                    events.add(partition(selected(row.sends, platform: platform), breakdown, measure: measure, project: project, day: day, people: people))
+                    events.add(partition(selected(row.sends, platform: platform), breakdown, scope: scope, project: project, day: day, people: people))
                 }
             }
             return (measure.metric == .event && !measure.people ? events : metric, events)
         }
-        let totals = card(measure, window: window, project: project)
+        let totals = card(scope.measure, window: window, project: project)
         let current = count(pair.current, card: totals?.0)
         let previous = count(pair.previous, card: totals?.1, upTo: pair.sameTime ? fraction(clock) : 1)
         var read = AskOutput.Window(current: current.metric.total, previous: previous.metric.total)
@@ -221,11 +225,19 @@ struct AskDemo: Sendable {
         let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
         let board = board(project, reaching: span.first, zone: clock.timeZone)
         let measure = AskMeasure(entry == nil ? .newUsers : .event, event: entry, filters: arguments.startFilters)
+        let scope = scope(measure, project: project)
         let repeated = DemoWorld.askEvents(project.id).contains { $0.name == entry && $0.peopleShare < 1 }
         let days = Double(span.days)
         let firstShare = repeated ? Self.distinct(days) / days : 1
-        let returnShare = share(returning, arguments.returnFilters, project: project)
-            * (arguments.returnSurface == nil || arguments.returnSurface == arguments.entrySurface ? 1 : 0.5)
+        var returnShare = share(returning, arguments.returnFilters, project: project)
+        if let surface = arguments.returnSurface {
+            let allowed = senders(surface)
+            if let returning, let only = DemoWorld.onlyOn[project.id]?[returning] {
+                if !allowed.contains(only) { returnShare = 0 }
+            } else if arguments.entrySurface.map({ senders($0).isSubset(of: allowed) }) != true {
+                returnShare *= 0.5
+            }
+        }
         let today = AskDay(now, in: clock.timeZone)
         var read = AskOutput.Retention()
         for week in starts {
@@ -233,7 +245,8 @@ struct AskDemo: Sendable {
             let joined = first.days(through: last)
             let sizes = (0..<joined).map { offset in
                 let day = first.adding(days: offset, in: clock.timeZone)
-                return parts(measure, day: board[day], project: project, platform: arguments.entrySurface).values.reduce(0, +)
+                let parts = parts(scope.measure, day: board[day], project: project, platform: arguments.entrySurface)
+                return partition(parts, .none, scope: scope, project: project, day: day).total
             }
             let size = Int((sizes.reduce(0, +) * firstShare).rounded())
             if arguments.byDay {
@@ -267,19 +280,23 @@ struct AskDemo: Sendable {
         let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         // Apps are opened more often and for longer than the web; a third of web days are a glance.
         func row(_ platform: String, share: Double) -> AskOutput.Engagement {
-            let app = platform == "ios" || platform == "android"
+            let app = senders(platform).isSubset(of: senders("app:mobile"))
             let daily = pace.activePerDay * share
             let personDays = Int(daily * Double(span.days))
             let people = Int(daily * (app ? 2.6 : 3.4) * min(4, sqrt(Double(span.days) / 7)))
             return AskOutput.Engagement(platform: platform, personDays: personDays, people: max(1, people), sessions: Int(Double(personDays) * (app ? 2.4 : 1.5)),
                                         mean: app ? 11.8 : 6.4, median: app ? 4.2 : 1.6, p90: app ? 31 : 17, short: Int(Double(personDays) * (app ? 0.18 : 0.34)))
         }
-        let parts = shares.filter { arguments.platform == nil || $0.key == arguments.platform }.sorted { $0.value > $1.value }.map { row($0.key, share: $0.value) }
-        var rows = parts
-        if arguments.platform == nil {
-            let days = parts.reduce(0) { $0 + $1.personDays }
-            rows.insert(AskOutput.Engagement(platform: "", total: true, personDays: Int(Double(days) * 0.93), people: Int(Double(parts.reduce(0) { $0 + $1.people }) * 0.9),
-                                             sessions: parts.reduce(0) { $0 + $1.sessions }, mean: 9.1, median: 2.8, p90: 26, short: Int(Double(days) * 0.24)), at: 0)
+        let parts = selected(shares, platform: arguments.platform)
+        var rows: [AskOutput.Engagement] = []
+        if let platform = arguments.platform {
+            // A requested platform (including both mobile systems) is one row, as in the live query.
+            if !parts.isEmpty { rows = [row(platform, share: parts.values.reduce(0, +))] }
+        } else {
+            rows = parts.sorted { $0.value > $1.value }.map { row($0.key, share: $0.value) }
+            let days = rows.reduce(0) { $0 + $1.personDays }
+            rows.insert(AskOutput.Engagement(platform: "", total: true, personDays: Int(Double(days) * 0.93), people: Int(Double(rows.reduce(0) { $0 + $1.people }) * 0.9),
+                                             sessions: rows.reduce(0) { $0 + $1.sessions }, mean: 9.1, median: 2.8, p90: 26, short: Int(Double(days) * 0.24)), at: 0)
         }
         let query = AskQueries.engagement(settings: project.metrics, span: span, platform: arguments.platform, clock: clock)
         return AskOutput.engagement(rows, project: project, span: span, platform: arguments.platform, query: query)
@@ -477,14 +494,19 @@ struct AskDemo: Sendable {
         return rows
     }
 
-    private func selected(_ parts: [String: Double], platform: String?) -> [String: Double] {
-        switch platform {
-        case "app:mobile": return parts.filter { $0.key == "ios" || $0.key == "android" }
-        case "app:ios": return parts.filter { $0.key == "ios" }
-        case "app:android": return parts.filter { $0.key == "android" }
-        case let name?: return parts.filter { $0.key == name }
-        case nil: return parts
+    private func senders(_ platform: String) -> Set<String> {
+        switch platform.lowercased() {
+        case "app:mobile": ["ios", "android"]
+        case "app:ios", "ios": ["ios"]
+        case "app:android", "android": ["android"]
+        default: [platform]
         }
+    }
+
+    private func selected(_ parts: [String: Double], platform: String?) -> [String: Double] {
+        guard let platform else { return parts }
+        let allowed = senders(platform)
+        return parts.filter { allowed.contains($0.key) }
     }
 
     /// A day's platform parts split by `breakdown`; empty without one.
@@ -499,13 +521,61 @@ struct AskDemo: Sendable {
         return Dictionary(zip(shares.map { $0.0 }, values), uniquingKeysWith: +)
     }
 
+    private struct Scope {
+        var measure: AskMeasure
+        var filter: (requested: AskMeasure, matching: Set<String>)?
+    }
+
+    /// A property filter selects already rounded buckets, just like a group. Scaling a
+    /// rare event by its fractional share first can round every matching day to zero.
+    private func scope(_ measure: AskMeasure, project: Project) -> Scope {
+        guard let event = measure.event, let key = measure.filters.first?.property,
+              let sends = DemoSends.all[project.id]?[event] else { return Scope(measure: measure) }
+        var population = measure
+        population.filters.removeAll { $0.property == key }
+        population.property = key
+        let matching = sends.matching(measure.filters).map { $0.values[key].map(DemoSends.text) ?? AskQueries.missing }
+        return Scope(measure: population, filter: (measure, Set(matching)))
+    }
+
     /// Only in the synthetic world are the assigned shares mutually exclusive. Real totals come from ROLLUP.
-    private func partition(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay, people: [String: Double]? = nil) -> Bucket {
-        var values = split(parts, breakdown, measure: measure, project: project, day: day, people: people)
-        guard measure.groupsOnly else { return Bucket(total: parts.values.reduce(0, +), values: values) }
-        values.removeValue(forKey: AskQueries.missing)
-        values.removeValue(forKey: AskQueries.other)
-        return Bucket(total: values.values.reduce(0, +), values: values)
+    private func partition(_ parts: [String: Double], _ breakdown: AskBreakdown, scope: Scope, project: Project, day: AskDay, people: [String: Double]? = nil) -> Bucket {
+        let measure = scope.filter?.requested ?? scope.measure
+        var values: [String: Double]
+        if let filter = scope.filter {
+            let shares = propertyShares(scope.measure, project: project)
+            func matched(_ counts: [String: Double], audience: [String: Double]? = nil) -> [String: Double] {
+                whole(counts.values.reduce(0, +), shares, day: day, people: audience?.values.reduce(0, +))
+                    .filter { filter.matching.contains($0.key) }
+            }
+            values = matched(parts, audience: people)
+            if breakdown == .none { return Bucket(total: values.values.reduce(0, +)) }
+            if breakdown != .property || measure.property != scope.measure.property {
+                // A second dimension redistributes the same whole count across a bounded set
+                // of surfaces. Preserve the people floor when distributing their occurrences.
+                let names = parts.keys.sorted()
+                func allocate(_ count: Double, over source: [String: Double], audience: [Double]? = nil) -> [Double] {
+                    let total = max(1, source.values.reduce(0, +))
+                    return integers(names.map { count * (source[$0] ?? 0) / total }, people: audience)
+                }
+                let members = people.map { allocate(matched($0).values.reduce(0, +), over: $0) }
+                let counts = allocate(values.values.reduce(0, +), over: parts, audience: members)
+                let narrowed = Dictionary(uniqueKeysWithValues: zip(names, counts))
+                let audience = members.map { Dictionary(uniqueKeysWithValues: zip(names, $0)) }
+                values = split(narrowed, breakdown, measure: measure, project: project, day: day, people: audience)
+            }
+        } else {
+            values = split(parts, breakdown, measure: measure, project: project, day: day, people: people)
+        }
+        if breakdown == .property, !measure.groups.isEmpty {
+            values = Dictionary(values.map { (AskGroup.name($0.key, groups: measure.groups), $0.value) }, uniquingKeysWith: +)
+        }
+        if measure.groupsOnly {
+            values.removeValue(forKey: AskQueries.missing)
+            values.removeValue(forKey: AskQueries.other)
+        }
+        let total = measure.groupsOnly || scope.filter != nil ? values : parts
+        return Bucket(total: total.values.reduce(0, +), values: values)
     }
 
     private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay, people: [String: Double]?) -> [String: Double] {
@@ -526,8 +596,7 @@ struct AskDemo: Sendable {
         case .platform: return parts
         case .country: return whole(total, Self.countries[project.id] ?? [], day: day, people: people?.values.reduce(0, +))
         case .property:
-            let shares = propertyShares(measure, project: project).map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
-            return whole(total, shares, day: day, people: people?.values.reduce(0, +))
+            return whole(total, propertyShares(measure, project: project), day: day, people: people?.values.reduce(0, +))
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {
