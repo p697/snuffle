@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a demo event's sends carry: each kind of send a share of them, with every property's value. Lumen Notes'
-/// flashcard reviews carry a deck, a score and whether it passed; the other demo events carry none.
+/// A synthetic event's possible property combinations and their shares. Every cell has a fixed
+/// weight so counts use only the fixture's distinct combinations, never one iteration per send.
 struct DemoSends: Sendable {
     struct Cell: Sendable {
         var share: Double
@@ -121,30 +121,27 @@ extension AskDemo {
         DemoSends.all[project.id]?[event]
     }
 
-    private func perDay(_ event: String, project: Project) -> (perDay: Double, peopleShare: Double)? {
-        DemoWorld.askEvents(project.id).first { $0.name == event }.map { ($0.perDay, $0.peopleShare) }
-    }
-
-    /// What the event carries, as `event_properties` reads it from the newest sends.
-    func catalog(_ event: String, project: Project) -> EventCatalog {
-        guard let rate = perDay(event, project: project) else { return EventCatalog(event: event, sampled: 0, properties: [], hasSenders: false) }
-        let sampled = min(EventCatalog.sample, Int(rate.perDay * Double(EventCatalog.days)))
+    /// Derive the property catalog from the same whole daily buckets as the metric tools.
+    func catalog(_ event: String, project: Project, board: [AskDay: ProjectBoard.Day]) -> EventCatalog {
+        let rows = sample(event, project: project, board: board)
+        let sampled = Int(rows.reduce(0) { $0 + $1.sends })
         var properties: [EventProperty] = []
         let cells = sends(event, project: project)?.cells ?? []
         for name in Set(cells.flatMap(\.values.keys)).sorted() {
-            var values: [String: Double] = [:]
-            var carried = 0.0
-            var kind = EventProperty.Kind.text
-            for cell in cells {
-                guard let value = cell.values[name] else { continue }
-                values[DemoSends.text(value), default: 0] += cell.share
-                carried += cell.share
-                kind = DemoSends.kind(value)
+            guard let value = cells.lazy.compactMap({ $0.values[name] }).first else { continue }
+            let shares = propertyShares(AskMeasure(.event, event: event, property: name), project: project)
+            var values: [String: Double] = [:], people: [String: Double] = [:]
+            for row in rows {
+                people.merge(whole(row.people, shares, day: row.day), uniquingKeysWith: +)
+                values.merge(whole(row.sends, shares, day: row.day, people: row.people), uniquingKeysWith: +)
             }
-            let top = values.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(EventCatalog.topValues)
+            values = values.filter { $0.key != AskQueries.missing && $0.value > 0 }
+            let common = values.filter { (people[$0.key] ?? 0) >= 2 }
+            let top = common.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(EventCatalog.topValues)
             properties.append(EventProperty(
-                name: name, kind: kind, sends: Int((Double(sampled) * carried).rounded()), distinctValues: values.count, rare: 0,
-                top: top.map { EventProperty.Value(value: $0.key, sends: Int((Double(sampled) * $0.value).rounded())) }
+                name: name, kind: DemoSends.kind(value), sends: Int(values.values.reduce(0, +)),
+                distinctValues: values.count, rare: values.count - common.count,
+                top: top.map { EventProperty.Value(value: $0.key, sends: Int($0.value)) }
             ))
         }
         properties.sort { ($0.sends, $1.name) > ($1.sends, $0.name) }
@@ -155,16 +152,18 @@ extension AskDemo {
 
     func properties(_ event: String, project: Project) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
-        let catalog = catalog(event, project: project)
+        let clock = clock(project)
+        let first = AskDay(clock.historyStart(days: EventCatalog.days), in: clock.timeZone)
+        let board = board(project, reaching: first, zone: clock.timeZone)
+        let catalog = catalog(event, project: project, board: board)
         return AskOutput.catalog(catalog, project: project, query: AskQueries.catalog(event: event, names: catalog.properties.map(\.name), clock: clock))
     }
 
     /// `measure` with its conditions and split checked against the demo event, as live checks them.
-    func checked(_ input: AskMeasure, project: Project) throws(ToolInvalid) -> AskMeasure {
+    func checked(_ input: AskMeasure, project: Project, board: [AskDay: ProjectBoard.Day]) throws(ToolInvalid) -> AskMeasure {
         var measure = try input.resolvingEvent(in: project.metrics)
         guard let event = measure.event, !measure.filters.isEmpty || measure.property != nil else { return measure }
-        let catalog = catalog(event, project: project)
+        let catalog = catalog(event, project: project, board: board)
         measure.filters = try catalog.check(measure.filters)
         if let property = measure.property { _ = try catalog.split(property) }
         return measure
@@ -189,26 +188,25 @@ extension AskDemo {
 
     func propertyStats(_ arguments: PropertyStatsTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = clock(project)
         let span = try AskSpan.resolve(arguments.range, defaultDays: 30, now: now, zone: clock.timeZone)
-        let (property, filters) = try PropertyStatsTool.check(arguments, in: catalog(arguments.event, project: project))
-        let query = AskQueries.propertyStats(event: arguments.event, property: property, filters: filters, by: arguments.by, span: span, order: arguments.order)
-        // Sends and people as metric_window counts the event over the same days.
         let board = board(project, reaching: span.first, zone: clock.timeZone)
-        func daily(people: Bool) -> [Double] {
-            span.dayList(in: clock.timeZone).map {
-                parts(AskMeasure(.event, event: arguments.event, people: people), day: board[$0], project: project, platform: nil).values.sorted().reduce(0, +)
-            }
-        }
-        let sent = daily(people: false).reduce(0, +)
-        let days = daily(people: true)
-        let people = days.count <= 1 ? days.reduce(0, +) : days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))
+        let catalog = catalog(arguments.event, project: project, board: board)
+        let (property, filters) = try PropertyStatsTool.check(arguments, in: catalog)
+        let query = AskQueries.propertyStats(event: arguments.event, property: property, filters: filters, by: arguments.by, span: span, order: arguments.order)
+        let key = arguments.by ?? property.name
+        let measure = AskMeasure(.event, event: arguments.event, filters: filters, property: key)
+        let counts = count(scope(measure, project: project), days: span.dayList(in: clock.timeZone), board: board,
+                           project: project, breakdown: .property)
         let cells = (sends(arguments.event, project: project)?.matching(filters) ?? []).filter { $0.values[property.name] != nil }
 
-        /// A group of cells as a row: its sends, people and the property's spread.
+        /// A bin can contain several property values. Sum their allocated counts only once.
         func row(_ value: String, _ cells: [DemoSends.Cell]) -> PropertyStats.Row {
+            let names = Set(cells.map { $0.values[key].map(DemoSends.text) ?? AskQueries.missing })
+            let sends = names.reduce(0.0) { $0 + (counts.events.values[$1] ?? 0) }
+            let people = names.reduce(0.0) { $0 + (counts.metric.values[$1] ?? 0) }
+            var row = PropertyStats.Row(value: value, sends: Int(sends), people: Int(people))
             let share = cells.reduce(0) { $0 + $1.share }
-            var row = PropertyStats.Row(value: value, sends: Int((sent * share).rounded()), people: Int(min(sent * share, people * share).rounded()))
             switch property.kind {
             case .number:
                 let values = cells.compactMap { cell -> (Double, Double)? in
@@ -228,7 +226,8 @@ extension AskDemo {
                 (row.median, row.p90, row.min, row.max) = (quantile(0.5), quantile(0.9), low, high)
             case .boolean:
                 let yes = cells.filter { $0.values[property.name] == .bool(true) }.reduce(0) { $0 + $1.share }
-                row.yes = Int((sent * yes).rounded())
+                row.yes = arguments.by == nil ? Int(counts.events.values["true"] ?? 0)
+                    : (share > 0 ? Int((sends * yes / share).rounded()) : 0)
             case .text: break
             }
             return row
@@ -240,6 +239,7 @@ extension AskDemo {
         }
         if let by = arguments.by {
             let rows = grouped { $0.values[by].map(DemoSends.text) ?? AskQueries.missing }
+            if property.kind == .boolean { read.total.yes = rows.reduce(0) { $0 + $1.yes } }
             read.rows = Array(rows.prefix(AskQueries.windowTop))
             read.more = rows.count > AskQueries.windowTop
         } else if property.kind == .number {

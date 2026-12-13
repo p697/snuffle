@@ -18,7 +18,7 @@ struct AskDemo: Sendable {
     var world: DemoWorld
     var now: Date { world.simulatedNow }
 
-    private func clock(_ project: Project) -> ProjectClock {
+    func clock(_ project: Project) -> ProjectClock {
         ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
     }
 
@@ -79,39 +79,29 @@ struct AskDemo: Sendable {
         try AskQueries.check(platform: arguments.platform, settings: project.metrics)
         let clock = clock(project)
         let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
-        let elapsed = Double(arguments.days - 1) + fraction(clock)
-        let named = DemoWorld.askEvents(project.id).filter { event in
-            arguments.search.isEmpty || arguments.search.contains { event.name.localizedCaseInsensitiveContains($0) }
-        }
-        let rows = named.compactMap { event -> (name: String, people: Int, times: Int)? in
-            let share = platformShare(event.name, arguments.platform, project: project)
-            let times = Int(event.perDay * elapsed * share)
-            guard times > 0 else { return nil }
-            let people = event.peopleShare >= 1 ? times : Int(event.perDay * share * event.peopleShare * Self.distinct(elapsed))
-            return (event.name, people, times)
-        }.sorted { ($0.people, $1.name) > ($1.people, $0.name) }
+        // Share one calendar and one history across all matching names (at most 30 days each).
+        let days = span.dayList(in: clock.timeZone)
+        let board = board(project, reaching: span.first, zone: clock.timeZone)
+        let names = DemoWorld.askEvents[project.id, default: [:]].keys
+        let rows = names.compactMap { name -> (name: String, people: Int, times: Int)? in
+            guard arguments.search.isEmpty || arguments.search.contains(where: { name.localizedCaseInsensitiveContains($0) }) else { return nil }
+            let scope = Scope(measure: AskMeasure(.event, event: name))
+            let counts = count(scope, days: days, board: board, project: project, platform: arguments.platform)
+            guard counts.events.total > 0 else { return nil }
+            return (name, Int(counts.metric.total), Int(counts.events.total))
+        }.sorted { ($0.people, $0.times, $1.name) > ($1.people, $1.times, $0.name) }
         let query = AskQueries.events(days: arguments.days, clock: clock, search: arguments.search, platform: arguments.platform, settings: project.metrics)
         return AskOutput.events(Array(rows.prefix(AskQueries.eventsLimit)), arguments, project: project, span: span, query: query)
     }
 
-    /// The part of a demo event's sends that come from `platform`: all or none for one sent from a single platform,
-    /// else the platform's share of the people.
-    func platformShare(_ event: String, _ platform: String?, project: Project) -> Double {
-        let only = DemoWorld.onlyOn[project.id]?[event]
-        guard let platform else { return 1 }
-        if let only { return senders(platform).contains(only) ? 1 : 0 }
-        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
-        return selected(shares, platform: platform).values.reduce(0, +)
-    }
-
     func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
-        let measure = try checked(measure, project: project)
-        let scope = scope(measure, project: project)
         let clock = clock(project)
         let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         let days = span.dayList(in: clock.timeZone)
-        let board = board(project, reaching: span.first, zone: clock.timeZone)
+        let board = board(project, reaching: span.first, zone: clock.timeZone, includeRevenue: measure.metric == .revenue)
+        let measure = try checked(measure, project: project, board: board)
+        let scope = scope(measure, project: project)
         var read = AskOutput.Daily()
         var values: [String: [AskDay: Double]] = [:]
         for day in days {
@@ -145,38 +135,17 @@ struct AskDemo: Sendable {
 
     func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
-        let measure = try checked(measure, project: project)
-        let scope = scope(measure, project: project)
         let clock = clock(project)
         let zone = clock.timeZone
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
-        let board = board(project, reaching: pair.previous.first, zone: zone)
-        let event = countedEvent(measure, project: project)
-        // First appearances and single-send events (e.g. signup) have no repeats to subtract.
-        let unique = event.map { name in
-            DemoWorld.askEvents(project.id).first { $0.name == name }?.peopleShare == 1
-        } ?? (measure.metric == .newUsers)
-        // The demo has disjoint groups. Calibrate the whole population before narrowing it
-        // to a platform or group, with one shared allocation for people and occurrences.
-        func count(_ span: AskSpan, card: Double?, upTo share: Double = 1) -> (metric: Bucket, events: Bucket) {
-            let days = span.dayList(in: zone)
-            let distinct = unique || (measure.isAdditive && measure.metric != .event) ? 1 : Self.distinct(Double(days.count)) / Double(days.count)
-            let rows = allocated(scope.measure, days: days, board: board, project: project, distinct: distinct, card: card, share: share)
-            var metric = Bucket(), events = Bucket()
-            for (day, row) in zip(days, rows) {
-                let people = selected(row.parts, platform: platform)
-                if measure.metric != .event || measure.people {
-                    metric.add(partition(people, breakdown, scope: scope, project: project, day: day))
-                }
-                if measure.metric == .event {
-                    events.add(partition(selected(row.sends, platform: platform), breakdown, scope: scope, project: project, day: day, people: people))
-                }
-            }
-            return (measure.metric == .event && !measure.people ? events : metric, events)
-        }
+        let board = board(project, reaching: pair.previous.first, zone: zone, includeRevenue: measure.metric == .revenue)
+        let measure = try checked(measure, project: project, board: board)
+        let scope = scope(measure, project: project)
         let totals = card(scope.measure, window: window, project: project)
-        let current = count(pair.current, card: totals?.0)
-        let previous = count(pair.previous, card: totals?.1, upTo: pair.sameTime ? fraction(clock) : 1)
+        let current = count(scope, days: pair.current.dayList(in: zone), board: board, project: project,
+                            breakdown: breakdown, platform: platform, card: totals?.0)
+        let previous = count(scope, days: pair.previous.dayList(in: zone), board: board, project: project,
+                             breakdown: breakdown, platform: platform, card: totals?.1, share: pair.sameTime ? fraction(clock) : 1)
         var read = AskOutput.Window(current: current.metric.total, previous: previous.metric.total)
         let names = Set(current.metric.values.keys).union(previous.metric.values.keys)
         if measure.includesEventCounts {
@@ -215,18 +184,22 @@ struct AskDemo: Sendable {
         try arguments.check(project.metrics)
         var arguments = arguments
         let entry = arguments.entryEvent(project.metrics)
-        if let event = entry, !arguments.startFilters.isEmpty { arguments.startFilters = try catalog(event, project: project).check(arguments.startFilters) }
-        let returning = arguments.returning ?? project.metrics.activityEvent
-        if let event = returning, !arguments.returnFilters.isEmpty { arguments.returnFilters = try catalog(event, project: project).check(arguments.returnFilters) }
         let clock = clock(project)
         let span = try arguments.dates(clock: clock, mondays: mondays)
         let starts = span.cohortWeeks(mondays: mondays, zone: clock.timeZone)
         let weeks = arguments.weeks
         let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
         let board = board(project, reaching: span.first, zone: clock.timeZone)
+        if let event = entry, !arguments.startFilters.isEmpty {
+            arguments.startFilters = try catalog(event, project: project, board: board).check(arguments.startFilters)
+        }
+        let returning = arguments.returning ?? project.metrics.activityEvent
+        if let event = returning, !arguments.returnFilters.isEmpty {
+            arguments.returnFilters = try catalog(event, project: project, board: board).check(arguments.returnFilters)
+        }
         let measure = AskMeasure(entry == nil ? .newUsers : .event, event: entry, filters: arguments.startFilters)
         let scope = scope(measure, project: project)
-        let repeated = DemoWorld.askEvents(project.id).contains { $0.name == entry && $0.peopleShare < 1 }
+        let repeated = (entry.flatMap { DemoWorld.askEvents[project.id]?[$0]?.peopleShare } ?? 1) < 1
         let days = Double(span.days)
         let firstShare = repeated ? Self.distinct(days) / days : 1
         var returnShare = share(returning, arguments.returnFilters, project: project)
@@ -311,14 +284,17 @@ struct AskDemo: Sendable {
         let zone = clock.timeZone
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: zone)
         var steps = steps
-        for index in steps.indices { steps[index].filters = try catalog(steps[index].event, project: project).check(steps[index].filters) }
+        let board = board(project, reaching: span.first, zone: zone)
+        for index in steps.indices where !steps[index].filters.isEmpty {
+            let catalog = catalog(steps[index].event, project: project, board: board)
+            steps[index].filters = try catalog.check(steps[index].filters)
+        }
         let events = DemoWorld.events[project.id] ?? []
         func people(_ step: AskStep) -> Double {
             (events.first { $0.name == step.event }.map { $0.perDay * $0.peopleShare } ?? 0) * share(step.event, step.filters, project: project)
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let board = board(project, reaching: span.first, zone: zone)
         let typical = max(1, pace(project)?.activePerDay ?? 1)
         var weeks: [(week: AskDay, steps: [Int])] = []
         var start = LiveProvider.weekStart(of: span.start, mondays: mondays, zone: zone)
@@ -366,9 +342,9 @@ struct AskDemo: Sendable {
 
     /// The demo's history reaching back to `first`, by day: 60 days when that is enough, so the same day reads the
     /// same in every answer.
-    func board(_ project: Project, reaching first: AskDay, zone: TimeZone) -> [AskDay: ProjectBoard.Day] {
+    func board(_ project: Project, reaching first: AskDay, zone: TimeZone, includeRevenue: Bool = false) -> [AskDay: ProjectBoard.Day] {
         let needed = first.days(through: AskDay(now, in: zone))
-        let board = world.board(for: project.id, days: needed <= 60 ? 60 : min(needed, 400), total: nil)
+        let board = world.board(for: project.id, days: needed <= 60 ? 60 : min(needed, 400), total: nil, includeRevenue: includeRevenue)
         return Dictionary(board.days.map { (AskDay($0.day, in: zone), $0) }, uniquingKeysWith: { $1 })
     }
 
@@ -395,9 +371,10 @@ struct AskDemo: Sendable {
     }
 
     /// One day of a metric by platform (surface id); on one platform only when asked.
-    func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
+    private func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?,
+                       shares: [String: Double]? = nil) -> [String: Double] {
         guard let day, let pace = pace(project) else { return [:] }
-        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
+        let shares = shares ?? DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         // The day's level against a typical one; today's is the part of the day so far.
         let level = Double(day.active.values.reduce(0, +)) / max(1, pace.activePerDay)
         func spread(_ total: Double, whole: Bool = true) -> [String: Double] {
@@ -408,19 +385,19 @@ struct AskDemo: Sendable {
             guard let event, let only = DemoWorld.onlyOn[project.id]?[event] else { return spread(total) }
             return [only: total.rounded()]
         }
-        let events = DemoWorld.askEvents(project.id)
+        let events = DemoWorld.askEvents[project.id, default: [:]]
         let event = countedEvent(measure, project: project)
         let parts: [String: Double] = switch measure.metric {
         case .activeUsers: day.active.mapValues(Double.init)
         case .newUsers where event == nil: day.new.mapValues(Double.init)
         case .pageviews:
-            spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
+            spread(((events["$pageview"]?.perDay ?? 0) + (events["$screen"]?.perDay ?? 0)) * level)
         case .event, .newUsers:
             // Signup events are the very same people recorded on the board, each sending exactly once.
-            if event == MetricSettings.signupEvent, events.contains(where: { $0.name == event }) {
+            if let event, event == MetricSettings.signupEvent, events[event] != nil {
                 day.new.mapValues { (Double($0) * share(event, measure.filters, project: project)).rounded() }
             } else {
-                sent(event, (events.first { $0.name == event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+                sent(event, (event.flatMap { events[$0] }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
                     * share(event, measure.filters, project: project))
             }
         case .revenue: spread(day.revenue ?? 0, whole: false)
@@ -429,7 +406,7 @@ struct AskDemo: Sendable {
         return selected(parts, platform: platform)
     }
 
-    private struct Bucket {
+    struct Bucket {
         var total = 0.0
         var values: [String: Double] = [:]
 
@@ -437,6 +414,33 @@ struct AskDemo: Sendable {
             total += other.total
             values.merge(other.values, uniquingKeysWith: +)
         }
+    }
+
+    private func distinctFactor(_ measure: AskMeasure, days: Int, project: Project) -> Double {
+        let unique = countedEvent(measure, project: project).map { DemoWorld.askEvents[project.id]?[$0]?.peopleShare == 1 }
+            ?? (measure.metric == .newUsers)
+        return unique || (measure.isAdditive && measure.metric != .event) ? 1 : Self.distinct(Double(days)) / Double(days)
+    }
+
+    /// Count one population before selecting a platform or property. Discovery and property tools
+    /// share these allocations with metric_window, including its single-send exception for people.
+    func count(_ scope: Scope, days: [AskDay], board: [AskDay: ProjectBoard.Day], project: Project,
+               breakdown: AskBreakdown = .none, platform: String? = nil,
+               card: Double? = nil, share: Double = 1) -> (metric: Bucket, events: Bucket) {
+        let measure = scope.filter?.requested ?? scope.measure
+        let distinct = distinctFactor(measure, days: days.count, project: project)
+        let rows = allocated(scope.measure, days: days, board: board, project: project, distinct: distinct, card: card, share: share)
+        var metric = Bucket(), events = Bucket()
+        for (day, row) in zip(days, rows) {
+            let people = selected(row.parts, platform: platform)
+            if measure.metric != .event || measure.people {
+                metric.add(partition(people, breakdown, scope: scope, project: project, day: day))
+            }
+            if measure.metric == .event {
+                events.add(partition(selected(row.sends, platform: platform), breakdown, scope: scope, project: project, day: day, people: people))
+            }
+        }
+        return (measure.metric == .event && !measure.people ? events : metric, events)
     }
 
     private struct DayCounts {
@@ -468,11 +472,12 @@ struct AskDemo: Sendable {
         var people = measure, events = measure
         people.people = true
         events.people = false
+        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         var population = 0.0
         var rows = days.map { day in
-            let row = parts(people, day: board[day], project: project, platform: nil)
+            let row = parts(people, day: board[day], project: project, platform: nil, shares: shares)
             population += row.values.reduce(0, +)
-            let sends = measure.metric == .event ? parts(events, day: board[day], project: project, platform: nil) : [:]
+            let sends = measure.metric == .event ? parts(events, day: board[day], project: project, platform: nil, shares: shares) : [:]
             return DayCounts(parts: row, sends: sends)
         }
         population *= distinct
@@ -494,6 +499,27 @@ struct AskDemo: Sendable {
         return rows
     }
 
+    /// The catalog samples the newest sends, stopping within the oldest included day if necessary.
+    func sample(_ event: String, project: Project, board: [AskDay: ProjectBoard.Day]) -> [(day: AskDay, sends: Double, people: Double)] {
+        let clock = clock(project)
+        let days = clock.dayStarts(days: EventCatalog.days).map { AskDay($0, in: clock.timeZone) }
+        let measure = AskMeasure(.event, event: event)
+        let rows = allocated(measure, days: days, board: board, project: project,
+                             distinct: distinctFactor(measure, days: days.count, project: project))
+        var left = Double(EventCatalog.sample)
+        var result: [(AskDay, Double, Double)] = []
+        for index in days.indices.reversed() {
+            let total = rows[index].sends.values.reduce(0, +)
+            guard total > 0 else { continue }
+            let sends = min(total, left)
+            let people = (rows[index].parts.values.reduce(0, +) * sends / total).rounded()
+            result.append((days[index], sends, max(1, people)))
+            left -= sends
+            if left == 0 { break }
+        }
+        return result
+    }
+
     private func senders(_ platform: String) -> Set<String> {
         switch platform.lowercased() {
         case "app:mobile": ["ios", "android"]
@@ -509,11 +535,10 @@ struct AskDemo: Sendable {
         return parts.filter { allowed.contains($0.key) }
     }
 
-    /// A day's platform parts split by `breakdown`; empty without one.
     /// `total` sends shared out in whole numbers that add up to it, each day from its own starting point: a rare
     /// event's one send a day lands on each value about as often as its share over the days, instead of rounding to
     /// none in every day.
-    private func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay, people: Double? = nil) -> [String: Double] {
+    func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay, people: Double? = nil) -> [String: Double] {
         let position = day.start(in: .gmt).timeIntervalSince1970 / 86_400 * 0.618_034
         let offset = position - position.rounded(.down)
         let members = people.map { count in integers(shares.map { count * $0.1 }, offset: offset) }
@@ -521,14 +546,14 @@ struct AskDemo: Sendable {
         return Dictionary(zip(shares.map { $0.0 }, values), uniquingKeysWith: +)
     }
 
-    private struct Scope {
+    struct Scope {
         var measure: AskMeasure
         var filter: (requested: AskMeasure, matching: Set<String>)?
     }
 
     /// A property filter selects already rounded buckets, just like a group. Scaling a
     /// rare event by its fractional share first can round every matching day to zero.
-    private func scope(_ measure: AskMeasure, project: Project) -> Scope {
+    func scope(_ measure: AskMeasure, project: Project) -> Scope {
         guard let event = measure.event, let key = measure.filters.first?.property,
               let sends = DemoSends.all[project.id]?[event] else { return Scope(measure: measure) }
         var population = measure
@@ -629,7 +654,7 @@ struct AskDemo: Sendable {
         let snapshot = world.snapshot(for: project)
         let mrr = snapshot?.values[.mrr] ?? 0, actives = snapshot?.values[.activeSubscriptions] ?? 0
         let zone = Calendar.current.timeZone
-        let board = board(project, reaching: span.first, zone: zone)
+        let board = board(project, reaching: span.first, zone: zone, includeRevenue: true)
         let recent = board.filter { $0.key.days(through: AskDay(now, in: zone)) <= 28 }
         var read = AskOutput.Revenue()
         read.overview = [
