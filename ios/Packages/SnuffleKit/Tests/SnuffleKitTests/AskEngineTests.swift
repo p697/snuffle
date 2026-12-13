@@ -94,7 +94,7 @@ struct AskEngineTests {
         #expect(answer.answer == "新增 58[1]，见 这里，另 77，收入 12[2]。")
         #expect(answer.cards.map(\.label) == ["新增", "收入"])
         #expect(answer.cards[1].format == "money")
-        #expect(answer.cards[1].callId == nil)
+        #expect(answer.cards[1].callId == "c9") // Preserve invalid context references for rejection during verification.
         #expect(answer.followUps == ["a", "b", "c"])
         #expect(answer.links == [AskLink(title: "A", url: "https://a.com/x?id=1")])
     }
