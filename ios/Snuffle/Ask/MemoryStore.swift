@@ -169,10 +169,21 @@ nonisolated struct MemoryChange: Codable, Hashable {
     }
 }
 
-/// Names for the list and the picker derive from the same workspace order. Even identical projects remain distinct.
-struct MemoryScopes {
+/// The list and both pickers use the same workspace order. Even identical projects remain distinct.
+@MainActor
+final class MemoryScopes {
     let choices: [UUID]
-    let counting: AskCounting
+    /// A picker only needs names. Compute the definitions once from the same revision on first use.
+    /// Release the source snapshot as soon as its fixed-size digests are available.
+    private var sources: [Project]
+    private var definitions: AskCounting?
+    var counting: AskCounting {
+        if let definitions { return definitions }
+        let result = AskCounting(projects: sources)
+        sources = []
+        definitions = result
+        return result
+    }
     private let names: [UUID: String]
     private let readable: Set<UUID>
 
@@ -196,7 +207,7 @@ struct MemoryScopes {
                 readableProjects.append(project)
             }
         }
-        counting = AskCounting(projects: readableProjects)
+        sources = readableProjects
         self.choices = choices
         self.names = names
         readable = Set(choices)

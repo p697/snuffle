@@ -40,11 +40,14 @@ extension MoneyPage {
         if let currency { extra["currency"] = .string(currency) }
         if let before { extra["daysBeforeTotal"] = .number((before.amount * 100).rounded() / 100) }
         let scope = shown.count == 1 ? shown[0].id : nil
-        return .pageDays(
+        var item = AskAttachment.pageDays(
             id: "revenue-\(scope.map { $0.uuidString.prefix(8).lowercased() } ?? "all")", title: String(localized: "收入"),
             about: "Revenue each day on the Revenue tab\(shown.count > 1 ? ", by project" : ""), as each project's counting takes revenue (Stripe and RevenueCat by UTC day, PostHog in the project's zone); `chosen` is the period the page added up.",
             days: days, parts: parts, money: true, extra: extra, project: scope, readAt: now
         )
+        // A combined chart has no single project id. Bind exactly the projects whose data it shows.
+        if scope == nil { item.authorization = .init(projects: shown) }
+        return item
     }
 
     /// Where the chosen days' money came from, split one way.
@@ -56,11 +59,13 @@ extension MoneyPage {
         if let currency { values["currency"] = .string(currency) }
         let bars = AskVisual(kind: .bars, points: parts.map { AskVisual.Point(label: $0.label, value: $0.revenue) }, money: true, currency: currency, split: way.rawValue)
         let scope = shown.count == 1 ? shown[0].id : nil
-        return .screenChart(
+        var item = AskAttachment.screenChart(
             id: "split-\(way.rawValue)-\(scope.map { $0.uuidString.prefix(8).lowercased() } ?? "all")", title: String(localized: "钱从哪来"),
             about: "Where the chosen days' revenue came from on the Revenue tab, split by \(way.rawValue); \"rest\" is the smaller parts together.",
             values: .object(values), visual: bars, project: scope, readAt: .now
         )
+        if scope == nil { item.authorization = .init(projects: shown) }
+        return item
     }
 }
 

@@ -31,6 +31,7 @@ extension AskStore {
 
     /// Asks `question` about `item` right away, in a new conversation about its project.
     func ask(_ question: String, about item: AskAttachment, from entry: Analytics.AttachEntry) {
+        guard let item = selectedAttachment(item, in: nil) else { return }
         Analytics.askAttached(item.kind, from: entry)
         ask(question, about: item.projectId, attachments: [item], from: .attached)
     }
