@@ -550,6 +550,7 @@ struct AskView: View {
     private func resumeAcceptedQuestion() {
         guard !model.settings.demoMode, let pending = accepted else { return }
         accepted = nil
+        guard ask.acceptsDestination(of: pending) else { return }
         switch pending.request {
         case .retry(let turn):
             ask.retry(turn)

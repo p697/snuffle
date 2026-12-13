@@ -6,6 +6,12 @@ import UIKit
 @MainActor
 @Observable
 final class AskStream {
+    let demo: Bool
+
+    init(demo: Bool = false) {
+        self.demo = demo
+    }
+
     private(set) var visible = ""
     @ObservationIgnored private var pending = ""
     @ObservationIgnored private var timer: Task<Void, Never>?
