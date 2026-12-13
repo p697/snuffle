@@ -343,7 +343,7 @@ struct AskAnswerTests {
         #expect(numbers.count == 1)
         #expect(numbers.first?["value"]?.double == 58)
         #expect(numbers.first?["previous"]?.double == 94)
-        #expect(described["dailyActive"]?["complete"]?["values"] == [1, 2])
+        #expect(described["dailyActive"]?["complete"] == ["2027-01-13": 1, "2027-01-14": 2])
         #expect(described["dailyActive"]?["partial"]?["value"] == 3)
         #expect(described["failing"]?.items?.first?["signIn"] == .bool(FailureKind.unauthorized.needsSignIn))
         let store = described["stores"]?.items?.first
@@ -365,13 +365,34 @@ struct AskAnswerTests {
         }
         let fields = context(Array(0...26))
         let whole = try #require(fields["dailyActive"]?["complete"])
-        #expect(whole["from"] == "2026-02-24" && whole["to"] == "2026-03-08")
-        #expect(whole["values"]?.items?.compactMap(\.int) == Array(13...25))
+        #expect(whole.fields?.count == 13)
+        #expect(whole["2026-02-24"] == 13 && whole["2026-03-08"] == 25)
+        #expect(whole["2026-02-28"] == 17 && whole["2026-03-01"] == 18)
+        #expect(whole["2026-03-09"] == nil)
         #expect(fields["dailyActive"]?["partial"] == ["day": "2026-03-09", "value": 26])
         #expect(fields["lifetimeUsersByPlatform"]?["ios"] == 2_001)
         #expect(fields["activeLast14Days"] == nil && fields["totalUsersByPlatform"] == nil)
         #expect(context([1])["dailyActive"]?["complete"] == nil)
         #expect(context([])["dailyActive"] == nil)
+    }
+
+    @Test func datedActivityPreviewIsBoundedAcrossProjectsAndKeepsTheNewestDays() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-11-02T12:00:00Z"))
+        let projects = (0..<60).map { Project(name: "Project \($0)", tint: .ink) }
+        let snapshots = projects.map { ProjectSnapshot(projectId: $0.id, fetchedAt: now, dayStart: now, dailyActive: Array(1...14)) }
+        let cache = RefreshCache(snapshots: Dictionary(uniqueKeysWithValues: snapshots.map { ($0.projectId, $0) }))
+        for count in [1, 4, 5, 52, 60] {
+            let text = AskContext.make(projects: Array(projects.prefix(count)), cache: cache, now: now)
+            let results = try #require(JSONValue.parse(text)?["projects"]?.items)
+            #expect(results.count == count)
+            let samples = min(13, 52 / count)
+            for result in results {
+                #expect(result["dailyActive"]?["partial"]?["value"] == 14)
+                let days = result["dailyActive"]?["complete"]?.fields ?? [:]
+                #expect(days.count == samples)
+                #expect(days.values.compactMap(\.int).sorted() == Array((14 - samples)..<14))
+            }
+        }
     }
 
     @Test func aSurfacesNumberCarriesTheCardsNameAndItsSurfaceCanBeAskedAbout() throws {

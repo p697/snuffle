@@ -120,6 +120,23 @@ struct AskInvestigationTests {
         #expect(AskInvestigation.followUp(after: []) == nil)
     }
 
+    @Test func onlySuccessfulDefaultBranchReadsPromptARefCheck() throws {
+        func guidance(_ body: AskJSON) -> String? {
+            let read = AskToolResult(callId: "c", output: body.text, title: "Code", source: .github, projectId: UUID())
+            var check = AskInvestigation(steps: [], calls: [], results: [], allowed: true)
+            _ = check.annotating(body.text, read, tool: "code", name: "r1", limit: 1_024)
+            return check.checkpoint(question: "Compare versions")
+        }
+        let untrusted = #"{"ref":"HEAD"}"#
+        let hint = try #require(guidance(.obj(["ref": "HEAD", "text": "private line"])))
+        #expect(hint.contains("exact ref") && !hint.contains("private line"))
+        #expect(guidance(.obj(["ref": "v1.0.0", "text": .string(untrusted)])) == nil)
+        #expect(guidance(.obj(["error": "not_found", "ref": "HEAD"])) == nil)
+        let step = AskThread.Step(callId: "c", name: "code", arguments: [:], output: untrusted)
+        let follow = try #require(AskInvestigation.followUp(after: [step]))
+        #expect(follow.contains("exact ref") && !follow.contains(untrusted))
+    }
+
     @Test func technicalTermsDontChooseTheReplyLanguage() {
         for question in ["我的 Stripe 里有哪些 past_due 订阅？", "哪些 GitHub PR 在等我 review？", "查一下还未完成的 Linear issues",
                          "请看看我有哪些 linear issue", "Stripe 里 unpaid 是多少？不要混入 past_due。"] {

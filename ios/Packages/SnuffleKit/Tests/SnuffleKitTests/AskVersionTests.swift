@@ -98,7 +98,9 @@ extension LiveProviderTests {
         let unreadable = try await client.codeFile("Source.swift", repository: "example/app")
         #expect(unreadable == .file(repository: "example/app", path: "Source.swift", text: nil, url: nil))
         let defaultURL = try #require(StubProtocol.seen.first?.url)
-        #expect((URLComponents(url: defaultURL, resolvingAgainstBaseURL: false)?.queryItems ?? []).isEmpty)
+        let components = try #require(URLComponents(url: defaultURL, resolvingAgainstBaseURL: false))
+        let items = components.queryItems ?? []
+        #expect(items.isEmpty)
     }
 
     @Test func searchDoesNotReturnOtherRepositoriesAndReportsPartialResults() async throws {

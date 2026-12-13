@@ -34,6 +34,43 @@ struct AskEvidenceTests {
         #expect(answer.verified(in: thread).cards.isEmpty)
     }
 
+    @Test func completedActivityFiguresStayWithTheirOwnDayAndProject() throws {
+        let context = #"{"projects":[{"dailyActive":{"complete":{"2026-10-31":47,"2026-11-01":85,"invalid":999}}},{"dailyActive":{"complete":{"2026-11-01":8}}}]}"#
+        let thread = Self.thread([], context: context)
+        var raw = AskCard(label: "Active", value: 85, previous: 47, source: "context")
+        let checked = try #require(AskEvidence(thread, cards: [raw]).check(raw, linked: false))
+        #expect(checked.period?.from == "2026-11-01" && checked.period?.to == "2026-11-01")
+        #expect(checked.previousPeriod?.from == "2026-10-31")
+        #expect(checked.field == "context.projects.0.dailyActive.complete.2026-11-01")
+        raw.previous = 8
+        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false)?.previous == nil)
+        raw.value = 999
+        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false) == nil)
+    }
+
+    @Test func aSingleDailyFactUsesTheRequestedCellEvenWhenTheSummaryMatches() throws {
+        let output = #"{"metric":"event","columns":["day","total","A"],"rows":[["2026-09-14",18,18]],"summary":{"averageWholeDay":18}}"#
+        let thread = Self.thread([.init(callId: "daily", name: "metric_daily", arguments: [:], output: output, source: .posthog)])
+        let raw = #"{"answer":"18[1] people.","cards":[{"label":"A","value":18,"format":"count","source":"posthog","callId":"r1.rows.0.2"}]}"#
+        var answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let checked = answer.verified(in: thread)
+        #expect(checked.cards.first?.field == "rows.0.2")
+        #expect(checked.cards.first?.period?.from == "2026-09-14")
+        #expect(AskText.cited(checked.answer) == [1] && !checked.needsNumberTiles)
+        for ref in ["r1", "r1.rows.0.3", "r1.rows.0.0"] {
+            answer.cards[0].callId = ref
+            #expect(answer.verified(in: thread).cards.isEmpty)
+        }
+    }
+
+    @Test func dailyZeroIsVerifiableButAPartialDayHasNoFullPeriod() throws {
+        let output = #"{"metric":"event","partialDay":"2026-09-15","columns":["day","event"],"rows":[["2026-09-14",0],["2026-09-15",0]]}"#
+        let thread = Self.thread([.init(callId: "daily", name: "metric_daily", arguments: [:], output: output, source: .posthog)])
+        let raw = AskCard(label: "Count", value: 0, previous: 0, source: "posthog", callId: "r1.rows.1.1", previousCallId: "r1.rows.0.1")
+        let card = try #require(AskEvidence(thread, cards: [raw]).check(raw, linked: false))
+        #expect(card.period == nil && card.previousPeriod?.to == "2026-09-14")
+    }
+
     @Test func eachComparedValueHasItsOwnCoordinatesAndScope() throws {
         let project = UUID()
         var thread = Self.thread([
@@ -218,7 +255,8 @@ struct AskEvidenceTests {
         let visual = AskVisual(kind: .bars, points: [.init(label: "A", value: 5.2), .init(label: "B", value: 0)], unit: .percent)
         let item = AskAttachment.answerChart(step: "b", title: "Share", visual: visual, query: nil, project: project.id, at: .now)
         var thread = Self.thread([])
-        thread.attached = try #require(AskAttachment.context([item], projects: [project]))
+        let body = try #require(AskAttachment.context([item], projects: [project]))
+        thread.attached = body
         let share = AskCard(label: "A", value: 5.2, format: "percent", source: "context")
         let count = AskCard(label: "A", value: 5.2, format: "number", source: "context")
         #expect(AskAnswer(answer: "5.2%[1]", cards: [share]).verified(in: thread).cards.first?.format == "percent")
