@@ -5,36 +5,102 @@ import XCTest
 
 @MainActor
 final class RefreshStopTests: XCTestCase {
-    func testRevealGraceProtectsOrderWithoutBlockingReadyCards() {
-        var queue = RevealQueue<String>(count: 5)
-        XCTAssertTrue(queue.insert("B", at: 1).isEmpty)
-        XCTAssertEqual(queue.insert("A", at: 0).map { $0.1 }, ["A", "B"])
-        XCTAssertTrue(queue.insert("E", at: 4).isEmpty)
-        XCTAssertTrue(queue.insert("D", at: 3).isEmpty)
-        XCTAssertEqual(queue.release().map { $0.1 }, ["D", "E"])
-        XCTAssertEqual(queue.insert("C", at: 2).map { $0.1 }, ["C"])
-        XCTAssertTrue(queue.release().isEmpty)
+    private typealias Plan = RevealPlan<String>
+
+    private func steps(_ plan: inout Plan, at now: ContinuousClock.Instant) -> ([String], ContinuousClock.Instant?) {
+        let (actions, wake) = plan.advance(now: now)
+        return (actions.map {
+            switch $0 {
+            case .lift(let index): "lift \(index)"
+            case .land(let index, let value): "land \(index) \(value)"
+            }
+        }, wake)
     }
 
-    func testSlowFirstReadDoesNotBlockTheSecondOrRequireAnotherEvent() async {
+    func testRevealKeepsDisplayOrderAndLiftsGoOnlyWithTheirNumbers() {
+        let t0 = ContinuousClock.now
+        var plan = Plan(count: 3, start: t0)
+        XCTAssertEqual(steps(&plan, at: t0).0, ["lift 0"])
+        // A later card that is back first waits; the first card's lift stays until its own numbers land.
+        plan.arrive("B", at: 1)
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(100)).0, [])
+        plan.arrive("A", at: 0)
+        let early = steps(&plan, at: t0 + .milliseconds(300))
+        XCTAssertEqual(early.0, [])
+        XCTAssertEqual(early.1, t0 + .milliseconds(650))
+        let first = steps(&plan, at: t0 + .milliseconds(650))
+        XCTAssertEqual(first.0, ["land 0 A"])
+        XCTAssertEqual(first.1, t0 + .milliseconds(850))
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(850)).0, ["lift 1"])
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(1300)).0, ["land 1 B"])
+        // A card lifts on its turn even before its read is back, and lands as soon as it comes.
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(1500)).0, ["lift 2"])
+        plan.arrive("C", at: 2)
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(2000)).0, ["land 2 C"])
+        XCTAssertTrue(plan.isDone)
+    }
+
+    func testHungReadStaysLiftedWhileLaterCardsGoOn() {
+        let t0 = ContinuousClock.now
+        var plan = Plan(count: 3, start: t0)
+        XCTAssertEqual(steps(&plan, at: t0).0, ["lift 0"])
+        plan.arrive("B", at: 1)
+        plan.arrive("C", at: 2)
+        let waiting = steps(&plan, at: t0 + .milliseconds(100))
+        XCTAssertEqual(waiting.0, [])
+        XCTAssertEqual(waiting.1, t0 + .seconds(5))
+        XCTAssertEqual(steps(&plan, at: t0 + .seconds(5)).0, [])
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(5200)).0, ["lift 1"])
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(5650)).0, ["land 1 B"])
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(5850)).0, ["lift 2"])
+        plan.arrive("A", at: 0)
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(6000)).0, ["land 0 A"])
+        XCTAssertFalse(plan.isDone)
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(6300)).0, ["land 2 C"])
+        XCTAssertTrue(plan.isDone)
+    }
+
+    func testSlowReadWithNothingBehindItIsNotPassedOver() {
+        let t0 = ContinuousClock.now
+        var plan = Plan(count: 2, start: t0)
+        _ = steps(&plan, at: t0)
+        let late = steps(&plan, at: t0 + .seconds(6))
+        XCTAssertEqual(late.0, [])
+        XCTAssertNil(late.1)
+        plan.arrive("A", at: 0)
+        XCTAssertEqual(steps(&plan, at: t0 + .seconds(7)).0, ["land 0 A"])
+    }
+
+    func testFirstMeetingLandsAfterItsLongerBeat() {
+        let t0 = ContinuousClock.now
+        var plan = Plan(count: 1, meetings: [0], start: t0)
+        _ = steps(&plan, at: t0)
+        plan.arrive("A", at: 0)
+        let held = steps(&plan, at: t0 + .milliseconds(650))
+        XCTAssertEqual(held.0, [])
+        XCTAssertEqual(held.1, t0 + .milliseconds(2400))
+        XCTAssertEqual(steps(&plan, at: t0 + .milliseconds(2400)).0, ["land 0 A"])
+    }
+
+    func testRevealStreamLandsInOrderWhenReadsReturnOutOfOrder() async {
         let (events, input) = AsyncStream.makeStream(of: RefreshBatch.Event.self)
-        let stream = RefreshRun.reveals(events, count: 2, grace: .milliseconds(20))
+        var timing = RevealPlan<RefreshResult>.Timing(count: 2)
+        timing.firstLanding = .milliseconds(5)
+        timing.settle = .milliseconds(5)
+        timing.lift = .milliseconds(5)
+        let stream = RefreshRun.reveals(events, count: 2, timing: timing)
         let snapshot = ProjectSnapshot(projectId: UUID(), fetchedAt: .now, dayStart: .now)
-        let second = expectation(description: "Second card revealed before the first completes")
-        let consumer = Task {
-            var indexes: [Int] = []
-            for await (index, _) in stream {
-                indexes.append(index)
-                if index == 1 { second.fulfill() }
-            }
-            return indexes
-        }
         input.yield(.ready(1, RefreshResult(snapshot: snapshot)))
-        await fulfillment(of: [second], timeout: 2)
         input.yield(.ready(0, RefreshResult(snapshot: snapshot)))
         input.finish()
-        let order = await consumer.value
-        XCTAssertEqual(order, [1, 0])
+        var order: [String] = []
+        for await action in stream {
+            switch action {
+            case .lift(let index): order.append("lift \(index)")
+            case .land(let index, _): order.append("land \(index)")
+            }
+        }
+        XCTAssertEqual(order, ["lift 0", "land 0", "lift 1", "land 1"])
     }
 
     private func sample(_ distance: CGFloat, width: CGFloat = 400, inset: CGFloat = 60) -> OverviewPull.Sample {
