@@ -156,6 +156,9 @@ enum AskOutput {
         if let event = measure.event {
             fields.append(AskJSON.Field(key: "event", value: .string(event)))
             fields.append(AskJSON.Field(key: "count", value: .string(measure.people ? "people" : "times")))
+            if measure.metric == .event, AskSales.paymentSignal(event, in: project) {
+                fields.append(.init(key: "paymentScope", value: .string("Reported events only. A sender does not identify who collected the payment.")))
+            }
         }
         fields.append(AskJSON.Field(key: "definition", value: .string(definition(measure, project: project, platform: platform))))
         if let sender = platform ?? (measure.comparesSharedAndNativeSDKs ? "app:all" : nil) {
@@ -168,8 +171,9 @@ enum AskOutput {
             case .orders, .revenue: if case .posthogEvent(let name, _) = project.metrics.revenue { name } else { nil }
             case .activeUsers, .pageviews: nil
             }
-            if let event {
-                fields.append(AskJSON.Field(key: "platformScope", value: .string("Sender surface. To attribute the outcome across senders, inspect event_properties for \(quoted(event)) and filter on its origin field.")))
+            if let event, breakdown != .appVersion, measure.groups.isEmpty,
+               !measure.filters.contains(where: { $0.property == "$lib" || $0.property == "$app_version" }) {
+                fields.append(.init(key: "platformScope", value: .string("Reporting surface for \(quoted(event)). Even zero here cannot rule out outcomes attributed to this surface by other senders.")))
             }
         }
         return fields
@@ -320,6 +324,21 @@ enum AskOutput {
                 let recent = whole.suffix(7).reduce(0) { $0 + $1.value } / 7
                 summary.append(AskJSON.Field(key: "medianWholeDay", value: statistic(median)))
                 summary.append(AskJSON.Field(key: "last7WholeDaysAverage", value: statistic(recent)))
+                if measure.metric == .activeUsers, breakdown == .none, whole.count.isMultiple(of: 7) {
+                    // The rows are consecutive project dates. Full weeks give every day equal
+                    // weight. Use civil dates, never elapsed hours across timezone changes.
+                    var calendar = Calendar(identifier: .gregorian)
+                    calendar.timeZone = .gmt
+                    let first = calendar.component(.weekday, from: whole[0].day.start(in: .gmt)) - 1
+                    var work = 0.0, rest = 0.0
+                    for (offset, row) in whole.enumerated() {
+                        let day = (first + offset) % 7
+                        if day == 0 || day == 6 { rest += row.value } else { work += row.value }
+                    }
+                    let weeks = Double(whole.count / 7)
+                    summary.append(.init(key: "monToFriAverage", value: statistic(work / (5 * weeks))))
+                    summary.append(.init(key: "satSunAverage", value: statistic(rest / (2 * weeks))))
+                }
             }
             summary += [
                 AskJSON.Field(key: "averageWholeDay", value: statistic(average)),
@@ -553,6 +572,9 @@ enum AskOutput {
         fields += spanFields(span)
         fields.append(AskJSON.Field(key: "columns", value: ["event", "people", "times"]))
         fields.append(AskJSON.Field(key: "rows", value: .array(rows.map { [.string($0.name), .int($0.people), .int($0.times)] })))
+        if rows.isEmpty, arguments.platform != nil, project.metrics.platformProperty == nil {
+            fields.append(.init(key: "senderScope", value: .string("No match on this sender. For outcomes search names across all senders and check event_properties for origin.")))
+        }
         if rows.count >= AskQueries.eventsLimit {
             fields.append(AskJSON.Field(key: "more", value: .bool(true)))
             if arguments.search.isEmpty { fields.append(AskJSON.Field(key: "note", value: "Smaller events are past these: search by words in a name to find one.")) }

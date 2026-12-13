@@ -100,6 +100,7 @@ struct AskEvidence {
         var unit: String
         var currency: String?
         var period: AskCard.Period?
+        var requiresDayPath: Bool
         /// The same measure in the same group can be compared across two windows.
         var measure: [String]
 
@@ -155,13 +156,19 @@ struct AskEvidence {
     func check(_ card: AskCard, linked: Bool) -> AskCard? {
         var checked = card
         if card.source == "web" { return linked ? card : nil }
-        func matches(_ value: Double, ref: String?) -> [Fact] {
+        func matches(_ value: Double, ref: String?, savedDay: String?) -> [Fact] {
             var candidates = (facts[value] ?? []).filter {
                 $0.source == card.source && ($0.unit == card.format
                     || (["number", "count"].contains($0.unit) && ["number", "count"].contains(card.format))
                     || ($0.unit == "minutes" && ["number", "count"].contains(card.format))
                     || ($0.unit == "number" && card.format == "money" && card.currency == nil))
                     && (card.currency == nil || $0.currency == card.currency?.uppercased())
+            }
+            // An average can equal a cached day by chance. Keep collisions ambiguous even when
+            // another field has the same value. Context paths never resolve through tool aliases.
+            if card.source == "context" {
+                if let path = ref ?? savedDay { return candidates.filter { $0.requiresDayPath && $0.field == path } }
+                return candidates.contains(where: \.requiresDayPath) ? [] : candidates
             }
             if let ref {
                 if let id = names[ref] { return candidates.filter { $0.id == id } }
@@ -172,7 +179,8 @@ struct AskEvidence {
             return candidates
         }
         guard card.callId != nil || (projects[card.source]?.count ?? 0) <= 1 else { return nil }
-        let current = matches(card.value, ref: card.callId)
+        // Only local persistence can supply a resolved field and period. AskAnswer.read ignores both.
+        let current = matches(card.value, ref: card.callId, savedDay: card.period == nil ? nil : card.field)
         guard current.count == 1, let fact = current.first else { return nil }
         checked.callId = fact.id
         checked.field = fact.field
@@ -181,7 +189,8 @@ struct AskEvidence {
         checked.unit = fact.unit == "minutes" ? .minutes : nil
         checked.format = checked.unit == .minutes ? "number" : fact.unit
         if let previous = card.previous {
-            var before = matches(previous, ref: card.previousCallId).filter { fact.comparable(to: $0) }
+            var before = matches(previous, ref: card.previousCallId, savedDay: card.previousPeriod == nil ? nil : card.previousField)
+                .filter { fact.comparable(to: $0) }
             if card.previousCallId == nil, before.contains(where: { $0.id == fact.id }) {
                 before.removeAll { $0.id != fact.id }
             }
@@ -214,12 +223,13 @@ struct AskEvidence {
         let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil
         let earlier = AskCard.Period(body["previous"] ?? body["before"])
         func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
-                    money: String? = nil, period: AskCard.Period? = nil) {
+                    money: String? = nil, period: AskCard.Period? = nil, requiresDayPath: Bool = false) {
             guard case .number(let value) = node, value.isFinite, wanted.contains(value) else { return }
             let code = unit == "money" ? money ?? currency : nil
             let format = unit == "money" && code == nil || unit == "count" && Int(exactly: value) == nil ? "number" : unit
             facts[value, default: []].append(Fact(id: id, source: source, project: project, field: field,
-                                                  unit: format, currency: code, period: period, measure: scope + [role, group]))
+                                                  unit: format, currency: code, period: period, requiresDayPath: requiresDayPath,
+                                                  measure: scope + [role, group]))
         }
 
         // Table cells are identified by the tool's own column names, never the displayed text of a group.
@@ -273,7 +283,7 @@ struct AskEvidence {
                 guard first >= period.from else { return nil }
                 return AskCard.Period(["from": .string(first), "to": .string(period.to)])
             }
-            for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay"] {
+            for name in ["sum", "medianWholeDay", "last7WholeDaysAverage", "averageWholeDay", "monToFriAverage", "satSunAverage"] {
                 let unit = name == "sum" || measured == "money" ? measured : "number"
                 let period = name == "sum" ? all : name == "last7WholeDaysAverage" ? recent : whole
                 append(body["summary"]?[name], "summary.\(name)", name, unit, period: period)
@@ -339,7 +349,7 @@ struct AskEvidence {
                         for (date, number) in days {
                             guard case .number(let n) = number, wanted.contains(n),
                                   let period = AskCard.Period(day: date) else { continue }
-                            append(number, "\(next).\(date)", "dailyActive", "count", group: group, period: period)
+                            append(number, "\(next).\(date)", "dailyActive", "count", group: group, period: period, requiresDayPath: true)
                         }
                         continue
                     }

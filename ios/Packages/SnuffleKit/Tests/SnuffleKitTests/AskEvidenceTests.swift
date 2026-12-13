@@ -35,17 +35,55 @@ struct AskEvidenceTests {
     }
 
     @Test func completedActivityFiguresStayWithTheirOwnDayAndProject() throws {
-        let context = #"{"projects":[{"dailyActive":{"complete":{"2026-10-31":47,"2026-11-01":85,"invalid":999}}},{"dailyActive":{"complete":{"2026-11-01":8}}}]}"#
+        let context = #"{"projects":[{"dailyActive":{"complete":{"2026-10-31":47,"2026-11-01":85,"invalid":999}}},{"dailyActive":{"complete":{"2026-10-31":47,"2026-11-01":85}}}]}"#
         let thread = Self.thread([], context: context)
-        var raw = AskCard(label: "Active", value: 85, previous: 47, source: "context")
-        let checked = try #require(AskEvidence(thread, cards: [raw]).check(raw, linked: false))
+        let raw = #"""
+        {"answer":"Active 85[1]","cards":[{"label":"Active","value":85,"format":"count","previous":47,"source":"context",
+          "callId":"context.projects.0.dailyActive.complete.2026-11-01","previousCallId":"context.projects.0.dailyActive.complete.2026-10-31"}]}
+        """#
+        var answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let checked = try #require(answer.verified(in: thread).cards.first)
+        #expect(checked.callId == nil && checked.previousCallId == nil)
         #expect(checked.period?.from == "2026-11-01" && checked.period?.to == "2026-11-01")
         #expect(checked.previousPeriod?.from == "2026-10-31")
         #expect(checked.field == "context.projects.0.dailyActive.complete.2026-11-01")
-        raw.previous = 8
-        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false)?.previous == nil)
-        raw.value = 999
-        #expect(AskEvidence(thread, cards: [raw]).check(raw, linked: false) == nil)
+        #expect(checked.previousField == "context.projects.0.dailyActive.complete.2026-10-31")
+        let restored = try JSONDecoder().decode(AskCard.self, from: JSONEncoder().encode(checked))
+        #expect(AskEvidence(thread, cards: [restored]).check(restored, linked: false) == checked)
+
+        for ref: String? in [nil, "context.projects.1.dailyActive.complete.2026-10-31", "context.projects.0.dailyActive.complete.2026-11-01"] {
+            answer.cards[0].previousCallId = ref
+            let single = try #require(answer.verified(in: thread).cards.first)
+            #expect(single.previous == nil && single.previousField == nil && single.previousCallId == nil)
+        }
+        let invalid = AskCard(label: "Active", value: 999, source: "context", callId: "context.projects.0.dailyActive.complete.invalid")
+        #expect(AskEvidence(thread, cards: [invalid]).check(invalid, linked: false) == nil)
+    }
+
+    @Test func aComputedNumberCannotBorrowEvidenceFromACachedDay() throws {
+        let context = #"{"projects":[{"dailyActive":{"complete":{"2026-09-14":24,"2026-09-15":11}},"numbers":[{"value":11},{"value":90}]}]}"#
+        var thread = Self.thread([], context: context)
+        thread.attached = #"[{"value":32}]"#
+        let raw = #"""
+        {"answer":"Average 24[1], total 90[2].","cards":[
+          {"label":"Average","value":24,"format":"number","source":"context","field":"context.projects.0.dailyActive.complete.2026-09-14","period":{"from":"2026-09-14","to":"2026-09-14"}},
+          {"label":"Total","value":90,"format":"count","source":"context"}]}
+        """#
+        let answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let checked = answer.verified(in: thread)
+        #expect(checked.answer == "Average 24, total 90[1].")
+        #expect(checked.cards.map(\.value) == [90])
+
+        let wrongDay = "context.projects.0.dailyActive.complete.2026-09-15"
+        let cards: [AskCard] = [
+            .init(label: "Collision", value: 11, source: "context"),
+            .init(label: "Average", value: 24, source: "context", callId: wrongDay),
+            .init(label: "Total", value: 90, source: "context", callId: wrongDay),
+            .init(label: "Total", value: 90, source: "context", callId: "r1"),
+            .init(label: "Attachment", value: 32, source: "context", callId: "attached.0.value"),
+            .init(label: "Other", value: 11, source: "posthog", callId: wrongDay)
+        ]
+        #expect(AskAnswer(answer: "Figures", cards: cards).verified(in: thread).cards.isEmpty)
     }
 
     @Test func aSingleDailyFactUsesTheRequestedCellEvenWhenTheSummaryMatches() throws {

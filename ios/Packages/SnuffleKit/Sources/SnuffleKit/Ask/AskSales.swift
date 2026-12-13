@@ -11,6 +11,15 @@ enum AskSales {
     static let stripeBasis = "Stripe only, by UTC date. Revenue is captured payments less successful refunds on their refund dates. Bank deposits require payout reconciliation."
     static let eventBasis = "Client prices and currencies support estimates only. Verify charges and refunds with billing records and deposits with payout statements."
 
+    /// The same vocabulary as payment discovery. Used to qualify evidence, never to count sales.
+    static func paymentSignal(_ name: String, in project: Project) -> Bool {
+        if case .posthogEvent(let event, _) = project.metrics.revenue, name == event { return true }
+        func matches(_ pattern: String) -> Bool {
+            name.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        return matches(PaymentEvent.plain) || (matches(PaymentEvent.payment) && matches(PaymentEvent.done) && !matches(PaymentEvent.undone))
+    }
+
     /// Subtract the amounts that the two visible periods actually show. Rounding a
     /// raw difference instead can disagree by a minor unit or make a zero net nonzero.
     static func difference(_ current: Double, _ previous: Double, currency: String?) -> Double {

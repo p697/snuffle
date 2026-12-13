@@ -106,8 +106,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
                 previousLabel: item["previousLabel"]?.string,
                 note: item["note"]?.string,
                 source: source,
-                callId: source == "context" || source == "web" ? nil : item["callId"]?.text,
-                previousCallId: previous == nil || source == "context" || source == "web" ? nil : item["previousCallId"]?.text
+                callId: source == "web" ? nil : item["callId"]?.text,
+                previousCallId: previous == nil || source == "web" ? nil : item["previousCallId"]?.text
             ))
         }
         var charts: [String] = []

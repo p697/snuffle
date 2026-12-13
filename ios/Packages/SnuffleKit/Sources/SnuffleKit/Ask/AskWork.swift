@@ -114,7 +114,7 @@ enum AskWork {
         let partial = limited || shortened || missing != nil || !failures.isEmpty
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("Times in \(zone.identifier). merged = PR (into names a nondefault branch), pushed = direct default-branch commit, released = GitHub release, completed/filed = Linear done or urgent/high issue opened. None proves deployment, store availability, exposure or causation. Partial results cannot establish absence.")),
+            AskJSON.Field(key: "definition", value: .string("Times already local to \(zone.identifier). merged = PR (into names a nondefault branch), pushed = direct default-branch commit, released = GitHub release, completed/filed = Linear done or urgent/high issue opened. None proves deployment, store availability, exposure or causation. Partial results cannot establish absence.")),
             AskJSON.Field(key: "status", value: .string(partial ? "partial" : events.isEmpty ? "empty" : "found")),
             AskJSON.Field(key: "from", value: .string(span.first.description)),
             AskJSON.Field(key: "to", value: .string(span.last.description)),
