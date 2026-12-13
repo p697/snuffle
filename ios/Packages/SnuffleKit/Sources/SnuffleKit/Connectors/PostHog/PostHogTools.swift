@@ -233,7 +233,7 @@ struct MetricWindowTool: PostHogTool {
     }
 
     let name = "metric_window"
-    let summary = "Compare metric totals across two windows, overall and per breakdown (top 15). For an event, count=people includes distinct people and occurrences at both levels. today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before, the others with as many days just before. For average people per day use metric_daily: this window counts each person only once across all days."
+    let summary = "For adjacent equal-length periods call once with the later window. The result includes the preceding period. Both return totals and breakdowns (top 15). Event count=people includes distinct people and occurrences at both levels. today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before. Each person counts once per window. For daily averages use metric_daily."
     let parameters = MetricArguments.measure + [
         ToolParameter("window", ToolParameter.string("Default last_7_days, or custom when from and to are given.", values: AskWindow.allCases.map(\.rawValue))),
         MetricArguments.day("from", "For window \"custom\": first day"), MetricArguments.day("to", "For window \"custom\": last day"),

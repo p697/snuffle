@@ -98,7 +98,7 @@ indirect enum AskJSON: Equatable, Sendable {
 
     /// The text at most `limit` UTF-16 units long (what the server counts): the longest list in the top-level object
     /// keeps as many of its first items as fit, and the object says `"truncated": true`.
-    func fitted(to limit: Int = AskToolResult.maxOutput) -> String {
+    func fitted(to limit: Int = AskToolResult.maxOutput, onTrim: (String, Int) -> Void = { _, _ in }) -> String {
         let whole = text
         guard whole.utf16.count > limit else { return whole }
         guard case .object(var fields) = self,
@@ -112,6 +112,12 @@ indirect enum AskJSON: Equatable, Sendable {
             copy[index].value = .array(Array(items.prefix(count)))
             // A sum over a ranked table must not survive a second cut to that table in transit.
             if fields[index].key == "rows" { copy.removeAll { $0.key == "groupCheck" } }
+            // Counts cover the entire filtered set. Only shown follows the wire cut.
+            if fields[index].key == "reviews", let held = copy.firstIndex(where: { $0.key == "held" }),
+               case .object(var counts) = copy[held].value, let shown = counts.firstIndex(where: { $0.key == "shown" }) {
+                counts[shown].value = .int(count)
+                copy[held].value = .object(counts)
+            }
             copy.append(Field(key: "trimmedList", value: .obj(["field": .string(fields[index].key),
                                                              "shown": .int(count), "beforeTrimming": .int(items.count)])))
             return AskJSON.object(copy).text
@@ -123,7 +129,9 @@ indirect enum AskJSON: Equatable, Sendable {
             if render(middle).utf16.count <= limit { low = middle } else { high = middle - 1 }
         }
         let fitted = render(low)
-        return fitted.utf16.count <= limit ? fitted : Self.tooLarge
+        guard fitted.utf16.count <= limit else { return Self.tooLarge }
+        onTrim(fields[index].key, low)
+        return fitted
     }
 
     private static func count(_ value: AskJSON) -> Int {

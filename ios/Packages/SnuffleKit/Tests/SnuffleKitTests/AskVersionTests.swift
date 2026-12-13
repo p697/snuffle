@@ -50,7 +50,7 @@ struct AskVersionTests {
         let project = AskToolsTests.project(appStore: true)
         let cache = RefreshCache(listings: [project.id: StoreListings(appStore: listing)])
         #expect(AskContext.stores(project, cache: cache, now: later).first?["versionStale"] == true)
-        #expect(AskReviews.rating(.appStore, listing: listing, zone: .gmt, now: later)["versionStale"] == .bool(true))
+        #expect(AskReviews.rating(.appStore, listing: listing, zone: .gmt, now: later).json["versionStale"] == .bool(true))
         app.version = "3"
         app.released = nil
         listing.take(["jp": app], at: later)

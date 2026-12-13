@@ -520,7 +520,12 @@ public struct AskEngine {
                     guard !tool.isThink else { return AskToolResult(callId: call.id, output: "{}", title: call.name) }
                     guard !repeats.contains(call.id) else { return AskToolResult(callId: call.id, output: Self.repeated, title: call.name) }
                     var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
-                    if result.output.count > tool.outputCap { result.output = #"{"error":"too_large","detail":"Narrow the request; the result exceeded the output limit."}"# }
+                    let room = AskVisual.contentLimit(tool.outputCap, visual: result.visual, items: result.items, name: resultNames[call.id])
+                    if result.output.utf16.count > room {
+                        result.output = #"{"error":"too_large","detail":"Narrow the request; the result exceeded the output limit."}"#
+                        result.items = nil
+                        result.visual = nil
+                    }
                     return result
                 }
             }

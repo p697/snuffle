@@ -127,6 +127,15 @@ public struct AskVisual: Codable, Hashable, Sendable {
     static let maxBars = 8
     static let maxDays = 92
 
+    /// The source fits its list before the engine assigns aliases. Allow for "r"
+    /// and up to 19 decimal digits there. The engine knows the actual name.
+    static func contentLimit(_ limit: Int, visual: AskVisual?, items: AskItems?, name: String? = nil) -> Int {
+        let units = name?.utf16.count ?? 20
+        let chart = visual == nil ? 0 : units + #""chart":"","#.utf16.count
+        let ref = items?.ids.isEmpty == false ? units + #""ref":"","#.utf16.count : 0
+        return limit - chart - ref
+    }
+
     /// A result's JSON with `"chart": name` (or another `key`) first, so the model can point at it.
     static func named(_ output: String, _ name: String, key: String = "chart") -> String {
         guard output.hasPrefix("{"), output.count > 2 else { return output }

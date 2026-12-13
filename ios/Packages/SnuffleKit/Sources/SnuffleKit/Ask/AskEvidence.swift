@@ -317,12 +317,17 @@ struct AskEvidence {
                 if let list = node.items {
                     for (i, item) in list.enumerated() {
                         let next = "\(path).\(i)"
-                        let key = item["part"]?.text.map { path + "." + $0 } ?? next
+                        // A requested market can occupy the first slot on either read.
+                        let market = tool == "reviews" && path.hasSuffix(".byCountry") ? item["country"]?.text : nil
+                        let key = (market ?? item["part"]?.text).map { path + "." + $0 } ?? next
                         visit(item, path: next, group: key, store: store, money: money, display: display, depth: depth + 1)
                     }
                     return
                 }
                 guard let fields = node.fields else { return }
+                // Two saved review counts can have the same field and a different
+                // market, star filter or time span. Preserve the exact filter locally.
+                let group = tool == "reviews" && path == "held" ? (body["filter"]?.json ?? group) : group
                 let store = node["store"]?.text ?? store
                 let money = node["currency"]?.text?.uppercased() ?? money
                 let measure = node["metric"]?.text
@@ -338,12 +343,23 @@ struct AskEvidence {
                         }
                         continue
                     }
+                    if tool == "reviews", path == "held", key == "inDaysByStars" || key == "matchingByStars" {
+                        guard !multiple, let counts = value.fields else { continue }
+                        for star in 1...5 {
+                            let cell = "\(next).\(star)"
+                            append(counts[String(star)], cell, key, "count", group: "\(group).\(star)")
+                        }
+                        continue
+                    }
                     if value.fields != nil || value.items != nil {
                         if ["values", "people", "stepPercent", "stepBase", "notYetReached", "byStars", "starsOneToFive"].contains(key),
                            let list = value.items, !multiple || store == source {
-                            for (index, item) in list.enumerated() {
+                            // Retain the five positional byStars bins only while earlier
+                            // reviews results can still be referenced from saved threads.
+                            let stars = key == "starsOneToFive" || key == "byStars"
+                            for (index, item) in list.prefix(stars ? 5 : list.count).enumerated() {
                                 let unit = key == "stepPercent" ? "percent" : "count"
-                                let bin = key == "starsOneToFive" || key == "byStars" ? "\(group).\(index)" : group
+                                let bin = stars ? "\(group).\(index)" : group
                                 append(item, "\(next).\(index)", key, unit, group: bin)
                             }
                         } else {
