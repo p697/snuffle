@@ -20,6 +20,9 @@ struct AskInvestigation {
     private var timeline = false
     private var revenue = false
     private var paymentSignal = false
+    private var eventList = false
+    private var versionOnly = false
+    private var categories = false
     private var originCandidates = Set<String>()
     private var senderOnly = [String]()
     private var reviews = false
@@ -78,6 +81,15 @@ struct AskInvestigation {
         }
         if !senderOnly.isEmpty {
             hints.append("Sender scope only for \(senderOnly.joined(separator: ", ")). For an outcome by origin, check event_properties now. Use where on the recorded origin without platform. Skip for direct client activity or an explicit SDK count.")
+        }
+        if eventList {
+            hints.append("Event rows alone cannot establish a sequence or billing channel. For a specific release, verify the event with breakdown=app_version on the right platform or say the version is unknown.")
+        }
+        if versionOnly {
+            hints.append("Version without a sender filter. For a named client, verify the sender with platform and the known $lib. Otherwise label the actual scope.")
+        }
+        if categories {
+            hints.append("Report recorded categories neutrally in text and labels. A status can be automatic. Never turn a result into a deliberate choice or name who caused it without evidence.")
         }
         if paymentSignal {
             hints.append("Reported events only. Verify any requested version. Never infer a processor, missing revenue or a service to connect from the sender or mismatched counts.")
@@ -162,6 +174,11 @@ struct AskInvestigation {
         // Check the actual fitted wire fields. A second cut can drop the group check.
         // The phone writes compact JSON and quotes embedded strings. No parsing of row values.
         if originCandidates.contains(result.callId), output.contains(#""platformScope":"#) { senderOnly.append(name) }
+        if tool == "events", output.contains(#""rows":[["#) { eventList = true }
+        if tool == "metric_daily" || tool == "metric_window" {
+            if output.contains(#""versionScope":"#) { versionOnly = true }
+            if output.contains(#""breakdown":"property""#) { categories = true }
+        }
         if tool == "event_properties" || tool == "metric_daily" || tool == "metric_window" {
             if output.contains(#""paymentScope":"#) { paymentSignal = true }
         }
@@ -170,7 +187,8 @@ struct AskInvestigation {
         if result.visual != nil {
             switch tool {
             case "metric_daily" where paired.contains(result.callId):
-                presentation = "For a trend show [[\(name)]]. Give the last complete pair and, if useful, the exact day the lead changed (dayAndTwoGroups). No inferred migration, rollout, ranges or averages unless requested."
+                let mixed = output.contains(#""mixedDirection":true"#) ? " The series include both rises and dips. Avoid steady-trend claims." : ""
+                presentation = "For a trend show [[\(name)]]. Give the last complete pair and any single lead change (dayAndTwoGroups). No inferred migration or rollout.\(mixed)"
             case "metric_daily":
                 daySeries = name
             case "funnel":
@@ -179,8 +197,8 @@ struct AskInvestigation {
                 presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
                 let both = tool == "metric_window" && output.contains(#""currentEvents","#)
-                    ? " If asked for people and occurrences by group, write each group with both values instead. The chart shows only one." : ""
-                presentation = "For a breakdown show [[\(name)]]: split for one period, change for two. Translate codes in row order. No chart for one fact.\(both)"
+                    ? " When both people and occurrences are requested per group, use text with both values instead." : ""
+                presentation = "For a breakdown put [[\(name)]] after the main finding. Use split for the requested period alone. For a comparison use change with columns []. Translate rowNames in order. No chart for one fact.\(both)"
             case "revenue_breakdown" where output.contains(#""partialDay":"#):
                 presentation = "State that today is partial. The earlier period has full days. Never present the gap as growth. For a fair comparison end yesterday."
             case "revenue_breakdown":
