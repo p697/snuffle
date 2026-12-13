@@ -103,15 +103,15 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertEqual(order, ["lift 0", "land 0", "lift 1", "land 1"])
     }
 
-    private func sample(_ distance: CGFloat, width: CGFloat = 400, inset: CGFloat = 60) -> OverviewPull.Sample {
+    private func sample(_ distance: CGFloat, width: CGFloat = 400, inset: CGFloat = 60) -> ScrollPull.Sample {
         .init(ScrollGeometry(contentOffset: CGPoint(x: 0, y: -inset - distance),
                              contentSize: CGSize(width: width, height: 1200),
                              contentInsets: EdgeInsets(top: inset, leading: 0, bottom: 0, trailing: 0),
                              containerSize: CGSize(width: width, height: 700)))
     }
 
-    func testOverviewPullRequiresReleaseBeyondTheInsetAndResetsBeforeBounce() {
-        var pull = OverviewPull()
+    func testPullRequiresReleaseBeyondTheInsetAndResetsBeforeBounce() {
+        var pull = ScrollPull()
         XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
         pull.move(to: sample(48))
         XCTAssertEqual(pull.hint, .pulling)
@@ -127,8 +127,8 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertFalse(pull.transition(to: .idle, at: sample(75)))
     }
 
-    func testOverviewPullIgnoresLayoutChangesAndNonUserScroll() {
-        var pull = OverviewPull()
+    func testPullIgnoresLayoutChangesAndNonUserScroll() {
+        var pull = ScrollPull()
         XCTAssertFalse(pull.transition(to: .animating, at: sample(100)))
         XCTAssertFalse(pull.transition(to: .idle, at: sample(100)))
         XCTAssertFalse(pull.transition(to: .interacting, at: sample(0)))
@@ -140,19 +140,19 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertFalse(pull.transition(to: .decelerating, at: sample(90, inset: 0)))
     }
 
-    func testOverviewPullHandsOffOneRoundAndDoesNotQueueDuringFinale() async {
+    func testPullHandsOffOneRoundAndDoesNotQueueDuringFinale() async {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previousMode = model.settings.demoMode
         defer { model.update { $0.demoMode = previousMode } }
         model.update { $0.demoMode = true }
         let before = model.refreshCountToday
-        model.pullOverview()
+        model.pull()
         XCTAssertTrue(model.canStopRefresh)
-        model.pullOverview()
+        model.pull()
         await model.refreshAll(until: DemoWorld.atlasId)
         XCTAssertTrue(model.isRefreshing)
         XCTAssertFalse(model.canStopRefresh)
-        model.pullOverview()
+        model.pull()
         let deadline = ContinuousClock.now + .seconds(6)
         while model.isRefreshing && ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
