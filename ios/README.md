@@ -425,8 +425,10 @@ safe-area fallback):
     for all four tabs. Floating banners stay on the rail side.
   - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
   - **总览 (`HomeView`)**: Master-Detail workspace (project list + live `ProjectDetailView` on the
-    right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
-    pushed navigation stack and `selectedProjectId`.
+    right, with a one-tap `全宽看板` / `恢复双栏` toggle). One `path` holds the open project in both layouts: pushed in
+    one column, shown in the right pane in two, so folding and unfolding keep it without rewriting a path mid-rotation.
+    The two layouts are siblings: never put a `NavigationStack` inside the overview's bound stack. SwiftUI compares
+    their paths on the posture change and traps (`comparisonTypeMismatch`); `HomeFoldTests` covers it.
   - **收入 (`MoneyView`)**: two-pane split (hero + breakdown left, orders + subscriptions right).
   - **商店 (`StoreView`)**: left pane holds store health, ratings and KPI tiles; right pane shows the
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
