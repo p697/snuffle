@@ -42,7 +42,10 @@ struct TasksView: View {
             .toolbar(.hidden, for: .navigationBar)
             .disableVerticalToolbarIfAvailable()
             .navigationDestination(for: UUID.self) { id in
-                TaskEditView(id: id).toolbar(.hidden, for: .navigationBar).swipesBack()
+                TaskEditView(id: id)
+                    .toolbar(.hidden, for: .navigationBar)
+                    .disableVerticalToolbarIfAvailable()
+                    .swipesBack()
             }
         }
         .sheet(isPresented: $paywall) { PaywallView(reason: .tasks) }
@@ -451,9 +454,9 @@ struct TaskEditView: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(tasks.running.contains(id) || (task.kind == .ask && (task.text == nil || !ask.consented)))
+                .disabled(tasks.running.contains(id) || (task.kind == .ask && (task.text == nil || !ask.canSend)))
                 .accessibilityIdentifier("taskRunNow")
-                if ask.conversation(ofTask: id) != nil {
+                if ask.conversation(ofTask: task) != nil {
                     Button("看结果") { tasks.open(id) }
                         .buttonStyle(PrimaryButtonStyle(filled: false))
                         .accessibilityIdentifier("taskOpen")

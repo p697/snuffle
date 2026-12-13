@@ -37,6 +37,20 @@ extension AskCard {
         if let comparisonLabel, !comparisonLabel.isEmpty { return comparisonLabel }
         return String(localized: "上期")
     }
+
+    var comparisonChange: Metric.ReferenceText? { change.map(Metric.formattedChange) }
+}
+
+struct AskNumberChange: View {
+    let change: Metric.ReferenceText
+
+    var body: some View {
+        Text(verbatim: change.text)
+            .font(.system(size: 12, weight: .heavy))
+            .foregroundStyle(change.tone.color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+    }
 }
 
 /// A small reference under the figure when the model left a verified value out of its
@@ -163,22 +177,22 @@ struct AskCardTile: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            // What it is set against, on its own line so half a screen's width still shows it whole.
-            if card.change != nil || card.previous != nil {
-                HStack(spacing: 5) {
-                    if let change = card.change {
-                        Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
-                            .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
-                            .fixedSize()
+            if let previous = card.previous {
+                let value = card.text(previous)
+                let title = card.priorTitle
+                // Move the comparison below the change before splitting a long date range from its amount.
+                FlowLayout(spacing: 5, lineSpacing: 3) {
+                    if let change = card.comparisonChange { AskNumberChange(change: change) }
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: [title, value].joined(separator: " · ")).fixedSize()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: title).fixedSize(horizontal: false, vertical: true)
+                            Text(verbatim: value).lineLimit(1).minimumScaleFactor(0.65)
+                        }
                     }
-                    if let previous = card.previous {
-                        Text(verbatim: [card.priorTitle, card.text(previous)].joined(separator: " · "))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.mute)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.mute)
+                    .multilineTextAlignment(.leading)
                 }
             }
             if let days { Spark(values: days).frame(height: 22).accessibilityHidden(true) }

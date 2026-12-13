@@ -1465,7 +1465,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
-        XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
+        // The single total can fit beside its title, with the number read first.
+        let initial = big.label
+        XCTAssertTrue(initial.split { $0.isPunctuation || $0.isWhitespace }.contains("累计用户"), initial)
+        XCTAssertTrue(initial.contains(where: \.isNumber), initial)
         attach(app, name: "card-editor-start")
 
         app.buttons["slot-0-2"].press(forDuration: 1, thenDragTo: big, withVelocity: .slow, thenHoldForDuration: 0.6)
@@ -2378,8 +2381,9 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         field.tap()
         field.typeText("Q:")
+        _ = composerGapAboveKeyboard(in: app)
         XCTAssertLessThan(mic.frame.midX, send.frame.midX)
-        tapMicAboveKeyboard(in: app)
+        mic.tap()
         XCTAssertTrue(send.isEnabled)
         attach(app, name: "ask-live-dictation")
         XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
@@ -2598,9 +2602,22 @@ final class SnuffleUITests: XCTestCase {
         row.tap()
         checkMemoryKeyboard(app, editing: true)
         attach(app, name: "memory-edit-zh")
-        app.buttons["memoryEditCancel"].tap()
-        app.buttons["memoryClear"].tap()
-        app.buttons["memoryConfirmClear"].firstMatch.tap()
+        let cancel = app.buttons["memoryEditCancel"]
+        cancel.tap()
+        // The sheet returns to its smaller detent as the keyboard closes, moving the footer.
+        let clear = app.buttons["memoryClear"]
+        var previousFrame: CGRect?
+        XCTAssertTrue(waitUntil(5) {
+            guard !cancel.exists, !app.keyboards.firstMatch.exists, row.exists, row.isHittable,
+                  clear.exists, clear.isHittable else { return false }
+            let frame = clear.frame
+            defer { previousFrame = frame }
+            return previousFrame == frame
+        })
+        clear.tap()
+        let confirm = app.buttons["memoryConfirmClear"].firstMatch
+        XCTAssertTrue(waitUntil(5) { confirm.exists && confirm.isHittable })
+        confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
@@ -3355,6 +3372,7 @@ final class SnuffleUITests: XCTestCase {
 
     func testAskPhotoMenuCameraAndPickerCancellation() {
         let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .camera)
         app.launch()
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddAttachment"]
@@ -3366,15 +3384,23 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["拍照"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
-        if permission.waitForExistence(timeout: 3) {
-            let deny = permission.buttons.element(boundBy: 0)
-            deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(permission.waitForExistence(timeout: 3))
+        let deny = permission.buttons.element(boundBy: 0)
+        deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(permission.waitForNonExistence(timeout: 3))
+
+        func dismissDenial(_ name: String) {
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.buttons["设置"].isHittable)
+            attach(app, name: name)
+            alert.buttons["好"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         }
-        // With camera access denied the app offers Settings; on an authorized device
-        // the system camera offers Close or Cancel.
-        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "关闭", "OK", "Cancel", "Close"])).firstMatch
-        XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
-        closeCamera.tap()
+        dismissDenial("ask-camera-first-denial")
+        add.tap()
+        app.buttons["拍照"].tap()
+        dismissDenial("ask-camera-already-denied")
         add.tap()
         app.buttons["从相册选"].tap()
         let picker = app.otherElements["PHPickerViewController"]
@@ -3458,6 +3484,42 @@ final class SnuffleUITests: XCTestCase {
         app.swipeLeft()
         XCTAssertEqual(app.staticTexts["askImagePosition"].label, "2 / 10")
         attach(app, name: "ask-sent-gallery")
+    }
+
+    func testAskComparisonTilesAndBarsInGermanAndArabic() throws {
+        for (language, baseline, flat) in [("de", "Gleicher Wochentag in der Vorwoche", "Unverändert"),
+                                           ("ar", "اليوم نفسه من الأسبوع السابق", "دون تغيير")] {
+            let replay = #"""
+            [{"question":"A / B","draft":"3268[1] · 6[2]","steps":[{
+              "id":"counts","title":"A / B","source":"posthog","searching":false,"done":true,
+              "visual":{"kind":"bars","money":false,"partialLast":false,"points":[
+                {"label":"Oak","value":10001,"previous":10000},{"label":"Pine","value":4,"previous":8}]}
+            }],"answer":{"answer":"3268[1] · 6[2]","charts":["counts"],"cards":[
+              {"label":"A","value":3268,"previous":2897,"previousLabel":"\#(baseline)","format":"count","source":"context"},
+              {"label":"B","value":6,"previous":6,"previousLabel":"\#(baseline)","format":"count","source":"context"}
+            ]}}]
+            """#
+            let file = FileManager.default.temporaryDirectory.appending(path: "ask-comparison-\(UUID().uuidString).json")
+            try Data(replay.utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path,
+                               "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            let first = app.buttons["askCard-1"].firstMatch
+            let second = app.buttons["askCard-2"].firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 22) && second.exists)
+            XCTAssertTrue(first.label.contains("▲") && first.label.contains(baseline), first.label)
+            XCTAssertTrue(second.label.contains(flat), second.label)
+            let (left, right) = language == "ar" ? (second.frame, first.frame) : (first.frame, second.frame)
+            XCTAssertGreaterThanOrEqual(left.minX, app.frame.minX)
+            XCTAssertLessThanOrEqual(left.maxX, right.minX)
+            XCTAssertLessThanOrEqual(right.maxX, app.frame.maxX)
+            for (name, change) in [("Oak", flat), ("Pine", "▼")] {
+                let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, change))
+                XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 5))
+            }
+            attach(app, name: "ask-comparisons-\(language)")
+        }
     }
 
     func testAskRevenueBaseline() throws { try checkRevenueBaseline(language: "zh-Hans") }

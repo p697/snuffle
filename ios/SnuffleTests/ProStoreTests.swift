@@ -84,7 +84,10 @@ final class ProStoreTests: XCTestCase {
     }
 
     func testAskColdStartAndLateFreeBalances() async throws {
-        _ = try await session.buyProduct(identifier: ProStore.monthly, options: [])
+        let purchase = try await session.buyProduct(identifier: ProStore.monthly, options: [])
+        guard try await Self.waitForTestPurchase(purchase) else {
+            return XCTFail("The StoreKit fixture did not publish the verified monthly purchase")
+        }
         let store = ProStore()
         let model = AppModel(credentials: MemoryCredentialStore(), pro: store)
         let previousMode = model.settings.demoMode
@@ -203,6 +206,18 @@ final class ProStoreTests: XCTestCase {
         try session.refundTransaction(identifier: transaction.identifier)
         await Self.waitUntilNotPro(store)
         XCTAssertFalse(store.isPro, "a refund takes Pro away")
+    }
+
+    /// A simulated purchase can complete before the local cache lists it as an existing entitlement.
+    private static func waitForTestPurchase(_ purchase: StoreKit.Transaction) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            for await case .verified(let transaction) in StoreKit.Transaction.currentEntitlements {
+                if transaction.id == purchase.id, transaction.productID == purchase.productID { return true }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < deadline
+        return false
     }
 
     /// StoreKit's local entitlement cache catches up a moment after expiry or refund.

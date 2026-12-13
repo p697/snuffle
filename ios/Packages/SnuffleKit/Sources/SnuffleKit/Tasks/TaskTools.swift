@@ -32,7 +32,7 @@ public enum TaskTools {
             ToolParameter("weekday", ["type": "integer", "description": "For weekly: 1 Monday … 7 Sunday; default 1."]),
             ToolParameter("day", ["type": "integer", "description": "For monthly: 1–31; a shorter month uses its last day."]),
             ToolParameter("date", string("For once: YYYY-MM-DD.")),
-            ToolParameter("project", string("Project id from the context for one project; leave out for every project in scope.")),
+            ToolParameter("project", string("A project id, or \"all\" in an all-project conversation. Omit to inherit the question's scope on creation or keep the task's scope on update.")),
             ToolParameter(
                 "sections",
                 ["type": "array", "items": ["type": "string", "enum": .array(ScheduledTask.Section.allCases.map { .string($0.rawValue) })], "description": "For brief: what it covers; default all."]
@@ -55,7 +55,7 @@ public enum TaskTools {
             access: .writes,
             doc: ToolDoc(arguments: "`kind` (`brief`, `ask`, `reminder`), \(fieldNames)", result: "Makes a scheduled task; the plan limits how many and which kinds (`\"plan\"`, `\"limit\"`).")
         ),
-        tool(list, "The person's scheduled tasks: id, kind, schedule, next time, paused.", [], access: .reads, doc: ToolDoc(arguments: "", result: "Lists the scheduled tasks: id, kind, schedule, next time, paused.")),
+        tool(list, "Scheduled tasks in this conversation's scope: id, kind, schedule, next time, paused.", [], access: .reads, doc: ToolDoc(arguments: "", result: "Lists the scheduled tasks: id, kind, schedule, next time, paused.")),
         tool(
             update,
             "Changes a scheduled task: only the fields given change; paused true or false pauses or resumes it.",
@@ -99,7 +99,7 @@ public struct TaskBook: Sendable {
     /// Runs a task tool for a question about `scope` (one project, or nil for all of them). `fromTask` is true while
     /// a task runs: then nothing is created or changed.
     public mutating func run(
-        _ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool, now: Date = .now, calendar: Calendar = .current
+        _ call: AskToolCall, projects all: [Project], scope: UUID?, fromTask: Bool, now: Date = .now, calendar: Calendar = .current
     ) -> Outcome {
         let title = Self.title(call.name)
         func done(_ json: AskJSON, detail: String? = nil, changed: UUID? = nil, refusal: Refusal? = nil) -> Outcome {
@@ -107,9 +107,20 @@ public struct TaskBook: Sendable {
         }
         func refused(_ code: String, _ detail: String) -> Outcome { done(.obj(["error": .string(code), "detail": .string(detail)])) }
 
-        if call.name == TaskTools.list {
-            return done(.obj(["tasks": .array(tasks.map { describe($0, projects: projects, now: now, calendar: calendar) })]))
+        // A task's text can itself contain project data. Keep the entire task out of
+        // lists, limit hints, error messages and mutations unless its scope fits.
+        let projects = scope.map { id in all.filter { $0.id == id } } ?? all
+        guard scope == nil || !projects.isEmpty else { return refused("unavailable", "This project's tasks are unavailable.") }
+        let readable = Dictionary(projects.map { ($0.id, AskRun.id(of: $0)) }, uniquingKeysWith: { first, _ in first })
+        let visible = tasks.indices.filter { index in
+            let ids = tasks[index].projects
+            return ids.isEmpty ? scope == nil : ids.allSatisfy { readable[$0] != nil }
         }
+        func describe(_ task: ScheduledTask) -> AskJSON { Self.describe(task, projects: readable, now: now, calendar: calendar) }
+        func list() -> AskJSON {
+            .array(visible.map { describe(tasks[$0]) })
+        }
+        if call.name == TaskTools.list { return done(.obj(["tasks": list()])) }
         guard !fromTask else { return refused("not_allowed", "Tasks cannot be created or changed while a task runs.") }
         let arguments = call.arguments
 
@@ -126,24 +137,24 @@ public struct TaskBook: Sendable {
                 ]), refusal: .plan)
             }
             guard tasks.count < limit else {
-                let oldest = tasks.min { ($0.runs.first?.ran ?? $0.created) < ($1.runs.first?.ran ?? $1.created) }
+                let oldest = visible.map { tasks[$0] }.min { ($0.runs.first?.ran ?? $0.created) < ($1.runs.first?.ran ?? $1.created) }
                 return done(.obj([
                     "error": "limit", "detail": .string("This plan allows \(limit) task\(limit == 1 ? "" : "s"); delete or replace one first."),
-                    "leastUsed": oldest.map { describe($0, projects: projects, now: now, calendar: calendar) }
+                    "leastUsed": oldest.map(describe)
                 ]), refusal: .limit)
             }
             var task = ScheduledTask(kind: kind, schedule: .morning, created: now)
             if let problem = apply(arguments, to: &task, projects: projects, scope: scope, creating: true) { return refused("invalid", problem) }
             tasks.append(task)
-            return done(.obj(["created": describe(task, projects: projects, now: now, calendar: calendar)]), detail: Self.summary(task), changed: task.id)
+            return done(.obj(["created": describe(task)]), detail: Self.summary(task), changed: task.id)
 
         case TaskTools.update, TaskTools.delete:
             let wanted = arguments["id"]?.string?.lowercased().trimmingCharacters(in: .whitespaces) ?? ""
-            let matching = tasks.indices.filter { !wanted.isEmpty && tasks[$0].id.uuidString.lowercased().hasPrefix(wanted) }
+            let matching = visible.filter { !wanted.isEmpty && tasks[$0].id.uuidString.lowercased().hasPrefix(wanted) }
             guard matching.count == 1, let index = matching.first else {
                 return done(.obj([
-                    "error": "invalid", "detail": .string(matching.isEmpty ? "No task \"\(wanted)\"." : "\"\(wanted)\" names more than one task."),
-                    "tasks": .array(tasks.map { describe($0, projects: projects, now: now, calendar: calendar) })
+                    "error": "invalid", "detail": .string(matching.isEmpty ? "Use a task id in this conversation." : "This id names more than one task."),
+                    "tasks": list()
                 ]))
             }
             if call.name == TaskTools.delete {
@@ -154,7 +165,7 @@ public struct TaskBook: Sendable {
             if let problem = apply(arguments, to: &task, projects: projects, scope: scope, creating: false) { return refused("invalid", problem) }
             if case .bool(let paused) = arguments["paused"] { task.paused = paused }
             tasks[index] = task
-            return done(.obj(["updated": describe(task, projects: projects, now: now, calendar: calendar)]), detail: Self.summary(task), changed: task.id)
+            return done(.obj(["updated": describe(task)]), detail: Self.summary(task), changed: task.id)
 
         default:
             return refused("invalid", "Unknown task tool.")
@@ -182,15 +193,19 @@ public struct TaskBook: Sendable {
         case .failure(let invalid): return invalid.detail
         }
 
-        if creating || arguments["project"] != nil {
-            if let id = arguments["project"]?.string {
-                guard let project = AskRun.project(id, in: projects) else {
-                    return "Unknown project \"\(id)\"; use an id from the context: \(projects.map(AskRun.id(of:)).joined(separator: ", "))."
-                }
+        let input = ToolArguments(arguments)
+        if input.has("project") {
+            guard let id = try? input.text("project") else { return "project must be a non-empty id." }
+            if AskRun.normalized(id) == "all" {
+                guard scope == nil else { return "An all-project task requires an all-project conversation." }
+                task.projects = []
+            } else if let project = AskRun.project(id, in: projects) {
                 task.projects = [project.id]
             } else {
-                task.projects = scope.map { [$0] } ?? []
+                return "Use a project id from this conversation: \(projects.map(AskRun.id(of:)).joined(separator: ", "))."
             }
+        } else if creating {
+            task.projects = scope.map { [$0] } ?? []
         }
         if let sections = arguments["sections"]?.items {
             task.sections = sections.compactMap { $0.string.flatMap(ScheduledTask.Section.init(rawValue:)) }
@@ -204,10 +219,10 @@ public struct TaskBook: Sendable {
         return nil
     }
 
-    private func describe(_ task: ScheduledTask, projects: [Project], now: Date, calendar: Calendar) -> AskJSON {
+    private static func describe(_ task: ScheduledTask, projects: [UUID: String], now: Date, calendar: Calendar) -> AskJSON {
         let schedule = task.schedule
         let time = String(format: "%02d:%02d", schedule.hour, schedule.minute)
-        let named = task.projects.compactMap { id in projects.first { $0.id == id }.map(AskRun.id(of:)) }
+        let named = task.projects.compactMap { projects[$0] }
         let next = task.next(after: now, calendar: calendar).map { date -> String in
             let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             return String(format: "%04d-%02d-%02d %02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0, parts.minute ?? 0)

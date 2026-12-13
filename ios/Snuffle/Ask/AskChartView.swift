@@ -131,11 +131,8 @@ struct AskChartView: View {
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        if let change = change(point) {
-                            Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
-                                .font(.system(size: 12, weight: .heavy))
-                                .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
-                                .fixedSize()
+                        if let previous = point.previous, let change = Metric.change(point.value, from: previous) {
+                            AskNumberChange(change: change).fixedSize()
                         }
                         Text(verbatim: visual.text(point.value))
                             .font(Typeface.number(18))
@@ -148,12 +145,6 @@ struct AskChartView: View {
                 .accessibilityElement(children: .combine)
             }
         }
-    }
-
-    /// Against the window before; nil when there was nothing in it.
-    private func change(_ point: AskVisual.Point) -> Double? {
-        guard let previous = point.previous, previous > 0 else { return nil }
-        return (point.value - previous) / previous
     }
 
     /// A breakdown value as people read it: a part of revenue as the 收入 tab names it.

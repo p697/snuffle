@@ -99,6 +99,7 @@ final class TaskStore {
 
     /// A task tool the model called in a question.
     func run(_ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool) -> TaskBook.Outcome {
+        followMode()
         var book = TaskBook(tasks: tasks, limit: limit, kinds: kinds)
         let outcome = book.run(call, projects: projects, scope: scope, fromTask: fromTask)
         guard book.tasks != tasks else { return outcome }
@@ -159,7 +160,7 @@ final class TaskStore {
 
     /// Opens a task's conversation, from its notification or its page.
     func open(_ id: UUID) {
-        guard let conversation = ask.conversation(ofTask: id) else { return }
+        guard let task = task(id), let conversation = ask.conversation(ofTask: task) else { return }
         editing = nil
         listShown = false
         ask.show(conversation.id)
@@ -188,7 +189,7 @@ final class TaskStore {
             running.insert(id)
             let provider = model.provider
             let cache = model.cache
-            let projects = ask.projects(for: nil)
+            let projects = task.selectedProjects(from: ask.projects(for: task.conversationProject))
             let demo = demo
             let pending = run
             Task {

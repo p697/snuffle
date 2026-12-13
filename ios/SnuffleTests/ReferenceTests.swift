@@ -24,6 +24,27 @@ final class ReferenceTests: XCTestCase {
         XCTAssertNil(Metric.change(5, from: 0), "nothing to compare with")
     }
 
+    func testAskCardsAndBarsAgreeOnDirectionAndRoundedZero() {
+        func card(_ value: Double, _ previous: Double?) -> Metric.ReferenceText? {
+            AskCard(label: "A", value: value, previous: previous, source: "context").comparisonChange
+        }
+        for value in [10_000.0, 10_001, 9_999] {
+            let flat = Metric.ReferenceText(text: String(localized: "持平"), tone: .muted)
+            XCTAssertEqual(card(value, 10_000), flat)
+            XCTAssertEqual(Metric.change(value, from: 10_000), flat)
+        }
+        let up = Metric.ReferenceText(text: "▲ " + Format.percent(0.25), tone: .up)
+        let down = Metric.ReferenceText(text: "▼ " + Format.percent(0.25), tone: .down)
+        XCTAssertEqual(card(5, 4), up)
+        XCTAssertEqual(card(3, 4), down)
+        XCTAssertEqual(card(-3, -4), up)
+        XCTAssertEqual(card(-5, -4), down)
+        XCTAssertNil(card(3, nil))
+        XCTAssertNil(card(3, 0))
+        XCTAssertNil(Metric.change(-3, from: -4), "Bar charts require a positive comparison")
+        XCTAssertEqual(card(2001, 2000)?.tone, Format.percent(0.0005) == Format.percent(0) ? .muted : .up)
+    }
+
     func testDashboardNumbersMatchExactlyOrWithinAPercentForLargeOnes() {
         let numbers = [
             DashboardNumber(chart: "Total installations", value: 1053),

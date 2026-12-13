@@ -117,6 +117,87 @@ struct ScheduledTaskTests {
         #expect(try Self.run(&book, TaskTools.list, "{}", fromTask: true).json["tasks"] != nil, "listing is fine")
     }
 
+    @Test func projectTasksKeepOtherQuestionsOutOfListsLimitsAndErrors() throws {
+        let project = Self.ferry.id
+        let visible = ScheduledTask(kind: .ask, schedule: .morning, projects: [project], text: "Visible", created: Self.now)
+        let hidden = ScheduledTask(kind: .ask, schedule: .morning, projects: [Self.lumen.id], text: "Other question", created: .distantPast)
+        let all = ScheduledTask(kind: .reminder, schedule: .morning, text: "Global reminder")
+        let mixed = ScheduledTask(kind: .brief, schedule: .morning, projects: [project, Self.lumen.id])
+        let original = [hidden, visible, all, mixed]
+        var book = Self.book(original, limit: original.count)
+        let hiddenId = TaskTools.shortId(hidden)
+        for call in [
+            Self.call(TaskTools.list, "{}"),
+            Self.call(TaskTools.create, #"{"kind":"brief","repeat":"daily","time":"08:00"}"#),
+            Self.call(TaskTools.update, #"{"id":"\#(hiddenId)","paused":true}"#),
+            Self.call(TaskTools.delete, #"{"id":"\#(TaskTools.shortId(all))"}"#),
+            Self.call(TaskTools.delete, #"{"id":"\#(TaskTools.shortId(mixed))"}"#)
+        ] {
+            let outcome = book.run(call, projects: [Self.ferry, Self.lumen], scope: project, fromTask: call.name == TaskTools.list)
+            let output = outcome.result.output
+            #expect(output.contains("Visible"))
+            #expect(!output.contains("Other question") && !output.contains("Global reminder"))
+            #expect(!output.contains(hiddenId) && !output.contains(TaskTools.shortId(mixed)))
+            #expect(outcome.changed == nil && book.tasks == original)
+            if call.name == TaskTools.create { #expect(outcome.refusal == .limit) }
+        }
+        var locked = Self.book([hidden], limit: 1)
+        let refused = locked.run(Self.call(TaskTools.create, #"{"kind":"brief","repeat":"daily","time":"08:00"}"#),
+                                 projects: [Self.ferry], scope: nil, fromTask: false)
+        #expect(refused.refusal == .limit && !refused.result.output.contains("leastUsed"))
+        let list = locked.run(Self.call(TaskTools.list, "{}"), projects: [Self.ferry], scope: nil, fromTask: false)
+        #expect(JSONValue.parse(list.result.output)?["tasks"] == .array([]))
+        let deletion = locked.run(Self.call(TaskTools.delete, #"{"id":"\#(hiddenId)"}"#), projects: [Self.ferry], scope: nil, fromTask: false)
+        #expect(deletion.changed == nil && locked.tasks == [hidden])
+    }
+
+    @Test func onlyAnExplicitReadableProjectCanMoveATask() throws {
+        let task = ScheduledTask(kind: .ask, schedule: .morning, projects: [Self.ferry.id], text: "Question")
+        let id = TaskTools.shortId(task)
+        let target = AskContext.id(Self.lumen)
+        var book = Self.book([task])
+        for call in [
+            Self.call(TaskTools.create, #"{"kind":"brief","project":"\#(target)","repeat":"daily","time":"08:00"}"#),
+            Self.call(TaskTools.update, #"{"id":"\#(id)","project":"\#(target)","paused":true}"#)
+        ] {
+            let outcome = book.run(call, projects: [Self.ferry, Self.lumen], scope: Self.ferry.id, fromTask: false)
+            #expect(outcome.changed == nil && book.tasks == [task])
+            #expect(!outcome.result.output.contains(target))
+        }
+        let edited = try Self.run(&book, TaskTools.update, #"{"id":"\#(id)","project":null,"paused":true}"#)
+        #expect(edited.changed == task.id && book.tasks[0].paused && book.tasks[0].projects == [Self.ferry.id])
+        let move = try Self.run(&book, TaskTools.update, #"{"id":"\#(id)","project":"\#(target)"}"#)
+        #expect(move.changed == task.id && book.tasks[0].projects == [Self.lumen.id])
+        let denied = try Self.run(&book, TaskTools.delete, #"{"id":"\#(id)"}"#, scope: Self.ferry.id)
+        #expect(denied.changed == nil)
+        let deleted = try Self.run(&book, TaskTools.delete, #"{"id":"\#(id)"}"#, scope: Self.lumen.id)
+        #expect(deleted.changed == task.id && book.tasks.isEmpty)
+    }
+
+    @Test func returningToAllProjectsRequiresAnExplicitChoiceInAnAllProjectConversation() throws {
+        var book = Self.book()
+        let project = Self.ferry.id
+        let create = #"{"kind":"brief","repeat":"daily","time":"08:00","project":null}"#
+        _ = try Self.run(&book, TaskTools.create, create, scope: project)
+        let task = try #require(book.tasks.first)
+        #expect(task.projects == [project])
+        let id = TaskTools.shortId(task)
+        _ = try Self.run(&book, TaskTools.update, #"{"id":"\#(id)","time":"07:30"}"#)
+        #expect(book.tasks[0].projects == [project])
+        let all = #"{"id":"\#(id)","project":"all","paused":true}"#
+        let denied = try Self.run(&book, TaskTools.update, all, scope: project)
+        #expect(denied.changed == nil && !book.tasks[0].paused && book.tasks[0].projects == [project])
+        let createAll = #"{"kind":"brief","repeat":"daily","time":"08:00","project":"all"}"#
+        let made = try Self.run(&book, TaskTools.create, createAll, scope: project)
+        #expect(made.changed == nil && book.tasks.count == 1)
+        let changed = try Self.run(&book, TaskTools.update, all)
+        #expect(changed.changed == task.id && book.tasks[0].paused && book.tasks[0].projects.isEmpty)
+        let updated = try #require(changed.json["updated"] as? [String: Any])
+        #expect(updated["projects"] as? String == "all")
+        let global = try Self.run(&book, TaskTools.create, createAll)
+        #expect(global.changed == book.tasks.last?.id && book.tasks.count == 2 && book.tasks.last?.projects == [])
+    }
+
     @Test func updatesAndDeletesByShortId() throws {
         let task = ScheduledTask(kind: .brief, schedule: .morning, created: Self.now)
         var book = Self.book([task])
