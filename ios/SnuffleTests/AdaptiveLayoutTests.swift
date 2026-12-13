@@ -44,6 +44,31 @@ final class AdaptiveLayoutTests: XCTestCase {
         }
     }
 
+    func testAskComparisonsWrapInsideTwoColumnRows() throws {
+        let card = AskCard(label: "A", value: 3268, previous: 2897,
+                           previousLabel: "Nov 23, 2025 – Nov 29, 2025", source: "context")
+        let folded = AdaptiveMetrics(chrome: .verticalRail(.trailing), contentWidth: 867, isRegularWidth: true,
+                                     isPartiallyFolded: true, verticalRailWidth: 84)
+        let pane = try XCTUnwrap(folded.overlayWidth)
+        var wideHeight: CGFloat?
+        let widths: [(String, CGFloat)] = [("portrait", AdaptiveMetrics.readableMaxWidth), ("folded", pane - 40), ("outer", 382 - 40)]
+        for (name, width) in widths {
+            let renderer = ImageRenderer(content: AskCardRow(numbers: [1, 2], card: { _ in card }))
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertLessThanOrEqual(image.size.width, width.rounded(.up))
+            if let wideHeight {
+                XCTAssertGreaterThan(image.size.height, wideHeight, "A narrow comparison must wrap, not truncate")
+            } else {
+                wideHeight = image.size.height
+            }
+            let preview = XCTAttachment(image: image)
+            preview.name = "ask-comparisons-\(name)"
+            preview.lifetime = .keepAlways
+            add(preview)
+        }
+    }
+
     func testOverviewFitsBothInnerDisplayWidths() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         var random = SplitMix64(seed: 7)

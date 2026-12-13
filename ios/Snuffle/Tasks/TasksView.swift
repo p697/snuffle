@@ -42,7 +42,10 @@ struct TasksView: View {
             .toolbar(.hidden, for: .navigationBar)
             .disableVerticalToolbarIfAvailable()
             .navigationDestination(for: UUID.self) { id in
-                TaskEditView(id: id).toolbar(.hidden, for: .navigationBar).swipesBack()
+                TaskEditView(id: id)
+                    .toolbar(.hidden, for: .navigationBar)
+                    .disableVerticalToolbarIfAvailable()
+                    .swipesBack()
             }
         }
         .sheet(isPresented: $paywall) { PaywallView(reason: .tasks) }

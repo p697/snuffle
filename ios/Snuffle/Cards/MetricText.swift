@@ -84,8 +84,15 @@ extension Metric {
     /// "▲ 20.7%", "▼ 9.4%" or "持平" against the period before; nil when there was nothing to compare with.
     static func change(_ now: Double, from before: Double) -> ReferenceText? {
         guard before > 0 else { return nil }
-        let change = (now - before) / before
-        if abs(change) < 0.0005 { return ReferenceText(text: String(localized: "持平"), tone: .muted) }
+        return formattedChange((now - before) / before)
+    }
+
+    /// Ask can also compare signed amounts. Keep the same direction and precision after it computes the fraction.
+    static func formattedChange(_ change: Double) -> ReferenceText {
+        let magnitude = abs(change)
+        if magnitude < 0.0005 || (magnitude == 0.0005 && Format.percent(magnitude) == Format.percent(0)) {
+            return ReferenceText(text: String(localized: "持平"), tone: .muted)
+        }
         return change > 0
             ? ReferenceText(text: "▲ " + Format.percent(change), tone: .up)
             : ReferenceText(text: "▼ " + Format.percent(-change), tone: .down)

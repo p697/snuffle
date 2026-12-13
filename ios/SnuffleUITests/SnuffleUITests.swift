@@ -3460,6 +3460,42 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskComparisonTilesAndBarsInGermanAndArabic() throws {
+        for (language, baseline, flat) in [("de", "Gleicher Wochentag in der Vorwoche", "Unverändert"),
+                                           ("ar", "اليوم نفسه من الأسبوع السابق", "دون تغيير")] {
+            let replay = #"""
+            [{"question":"A / B","draft":"3268[1] · 6[2]","steps":[{
+              "id":"counts","title":"A / B","source":"posthog","searching":false,"done":true,
+              "visual":{"kind":"bars","money":false,"partialLast":false,"points":[
+                {"label":"Oak","value":10001,"previous":10000},{"label":"Pine","value":4,"previous":8}]}
+            }],"answer":{"answer":"3268[1] · 6[2]","charts":["counts"],"cards":[
+              {"label":"A","value":3268,"previous":2897,"previousLabel":"\#(baseline)","format":"count","source":"context"},
+              {"label":"B","value":6,"previous":6,"previousLabel":"\#(baseline)","format":"count","source":"context"}
+            ]}}]
+            """#
+            let file = FileManager.default.temporaryDirectory.appending(path: "ask-comparison-\(UUID().uuidString).json")
+            try Data(replay.utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path,
+                               "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            let first = app.buttons["askCard-1"].firstMatch
+            let second = app.buttons["askCard-2"].firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 22) && second.exists)
+            XCTAssertTrue(first.label.contains("▲") && first.label.contains(baseline), first.label)
+            XCTAssertTrue(second.label.contains(flat), second.label)
+            let (left, right) = language == "ar" ? (second.frame, first.frame) : (first.frame, second.frame)
+            XCTAssertGreaterThanOrEqual(left.minX, app.frame.minX)
+            XCTAssertLessThanOrEqual(left.maxX, right.minX)
+            XCTAssertLessThanOrEqual(right.maxX, app.frame.maxX)
+            for (name, change) in [("Oak", flat), ("Pine", "▼")] {
+                let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, change))
+                XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 5))
+            }
+            attach(app, name: "ask-comparisons-\(language)")
+        }
+    }
+
     func testAskRevenueBaseline() throws { try checkRevenueBaseline(language: "zh-Hans") }
     func testAskRevenueBaselineGerman() throws { try checkRevenueBaseline(language: "de") }
     func testAskRevenueBaselineArabic() throws { try checkRevenueBaseline(language: "ar") }
