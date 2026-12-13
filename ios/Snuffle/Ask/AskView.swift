@@ -63,8 +63,12 @@ struct AskView: View {
     }
     /// Room inside the input above its card: the waveform's while dictating (`ComposerPerch`).
     private var lead: CGFloat { dictation.phase != .idle ? 30 : 0 }
-    /// Room under the input: clear of the cat's ears over the refresh button, or just above the keys.
-    private var foot: CGFloat { keyboardShown ? (centered ? 12 : 8) : clearance + 16 }
+    private var foot: CGFloat {
+        if keyboardShown { return centered ? 12 : 8 }
+        // With the refresh button in the side rail, the conversation can use the whole safe area.
+        if !centered && adaptive.usesSideRail { return 0 }
+        return clearance + 16
+    }
     /// On a small phone the keys push the input up over the line above it.
     private var lifted: Bool {
         guard centered, keyboardShown, let slotTop else { return false }
