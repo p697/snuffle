@@ -178,10 +178,13 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         atlasId: ["paywall_subscribe_tapped": "ios", "subscription_purchased": "ios"]
     ]
 
-    /// Every event 问问's tools read for a demo project.
-    static func askEvents(_ projectId: UUID) -> [(name: String, perDay: Double, peopleShare: Double)] {
-        (events[projectId] ?? []) + (longTail[projectId] ?? [])
-    }
+    /// Look up a rate once per name, preferring a project's primary event if the generated tail overlaps it.
+    static let askEvents: [UUID: [String: (perDay: Double, peopleShare: Double)]] = Dictionary(
+        uniqueKeysWithValues: events.map { id, primary in
+            let rows = primary + (longTail[id] ?? [])
+            return (id, Dictionary(rows.map { ($0.name, ($0.perDay, $0.peopleShare)) }, uniquingKeysWith: { first, _ in first }))
+        }
+    )
 
     static let paces: [UUID: Pace] = [
         lumenId: Pace(yesterdayTotal: 4120, growth: 1.18, salesPerMinute: 0.014, activePerDay: 33_500, onlineAround: 58, averageOrder: 62),
@@ -687,10 +690,15 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     /// reads the same in every window (the cards' two weeks, a chart's month, 问问's longer reads): its noise comes
     /// from the date, and the last two weeks climb to today's pace from a flat level before them.
     public func board(for projectId: UUID, days: Int, total: [String: Int]?, calendar: Calendar = .current) -> ProjectBoard {
+        board(for: projectId, days: days, total: total, calendar: calendar, includeRevenue: true)
+    }
+
+    /// Event reads need activity and signups, not the simulated order history for each day.
+    func board(for projectId: UUID, days: Int, total: [String: Int]?, calendar: Calendar = .current, includeRevenue: Bool) -> ProjectBoard {
         guard let book = books.first(where: { $0.projectId == projectId }) else { return ProjectBoard(days: [], weeks: [], platforms: []) }
         let climb = Double(PostHogQueries.recentDays - 1)
         let project = DemoWorld.projects.first { $0.id == projectId }
-        let hasRevenue = project?.metrics.revenue != MetricSettings.Revenue.none
+        let hasRevenue = includeRevenue && project?.metrics.revenue != MetricSettings.Revenue.none
         let shares = DemoWorld.shares(projectId, counting: project?.metrics.surfaces)
         func split(_ count: Int) -> [String: Int] { shares.mapValues { Int((Double(count) * $0).rounded()) } }
         var boardDays = (0..<days).map { offset -> ProjectBoard.Day in
