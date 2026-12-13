@@ -240,8 +240,13 @@ struct AskInvestigationTests {
             return check.checkpoint(question: "Details?") ?? ""
         }
         let sample: AskJSON = .obj(["paymentScope": "private text"])
+        let category = guidance("property_stats", .obj(["type": "text"]))
+        #expect(category.contains("total.sends") && category.contains("automatic") && category.contains("[[r2]]"))
+        #expect(!guidance("property_stats", .obj(["type": "number"])).contains("total.sends"))
         let catalog = guidance("event_properties", sample)
         #expect(catalog.contains("processor") && !catalog.contains("private text"))
+        #expect(catalog.contains("plan mix") && catalog.contains("time zones"))
+        #expect(!guidance("metric_window", .obj(["metric": "active"])).contains("plan mix"))
         #expect(!guidance("sql", sample).contains("processor"))
         let fields: AskJSON = .obj(["columns": ["current", "previous", "currentEvents", "previousEvents"]])
         #expect(guidance("metric_window", fields).contains("both values"))

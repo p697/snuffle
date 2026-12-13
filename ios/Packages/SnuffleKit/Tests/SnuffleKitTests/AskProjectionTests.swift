@@ -37,6 +37,54 @@ struct AskProjectionTests {
         return read.verified(in: AskEvidenceTests.thread(steps))
     }
 
+    @Test func textPropertyDistributionsShowCompleteSendCountsWithRealDates() throws {
+        let body: JSONValue = [
+            "type": "text", "property": "outcome", "event": "storage_request",
+            "from": "2026-06-06", "to": "2026-06-12", "total": ["sends": 25, "people": 18],
+            "columns": ["outcome", "sends", "people", "percent"],
+            "rows": [["stored_locally", 20, 16, 80], ["queue_expired", 5, 4, 20]]
+        ]
+        let plan: JSONValue = ["view": "split", "columns": [1], "labels": [], "rowNames": ["Stored", "Expired"]]
+        func show(_ table: JSONValue, _ selection: JSONValue) -> AskExploration.Panel? {
+            AskProjection.panel(selection, tool: "property_stats", body: table)
+        }
+        let presented = try #require(show(body, plan))
+        #expect(presented.rows.map(\.label) == ["Stored", "Expired"])
+        #expect(presented.rows.map(\.values) == [[20], [5]])
+        let incompatible: [(String, JSONValue)] = [
+            ("type", "boolean"), ("more", true), ("truncated", true),
+            ("total", ["sends": 26]), ("columns", ["outcome", "people", "sends", "percent"])
+        ]
+        for (key, value) in incompatible {
+            var changed = body
+            changed.set(key, value)
+            #expect(show(changed, plan) == nil)
+        }
+        let unsupported: [JSONValue] = [[0], [2], [3], [1, 2]]
+        for column in unsupported {
+            var other = plan
+            other.set("columns", column)
+            #expect(show(body, other) == nil)
+        }
+        let raw = #"""
+        {"answer":"25[1] events, 5[2] expired.\n[[r1]]","cards":[
+          {"source":"posthog","value":25,"format":"count","label":"Total","callId":"r1.total.sends"},
+          {"source":"posthog","value":5,"format":"count","label":"Expired","callId":"r1.rows.1.1"}]}
+        """#
+        let answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let thread = AskEvidenceTests.thread([try step(body, tool: "property_stats")])
+        let checked = answer.verified(in: thread)
+        #expect(checked.exploration?.panel.rows.map(\.values) == [[20], [5]])
+        #expect(checked.cards.count == 2)
+        #expect(checked.cards.allSatisfy { $0.period?.from == "2026-06-06" && $0.period?.to == "2026-06-12" })
+        #expect(AskAnswer(answer: "25 events.").verified(in: thread).exploration == nil)
+        var partial = body
+        partial.set("partialDay", "2026-06-12")
+        let next = answer.verified(in: AskEvidenceTests.thread([try step(partial, tool: "property_stats")]))
+        #expect(next.cards.count == 2 && next.cards.allSatisfy { $0.period == nil })
+        #expect(next.exploration?.panel.partialLast == true)
+    }
+
     @Test func captionsDescribeMeasuresWithoutIntroducingClaimsOrChangingGroups() throws {
         var selection = Self.selection
         selection.set("title", "People who sent a message")
