@@ -112,6 +112,12 @@ indirect enum AskJSON: Equatable, Sendable {
             copy[index].value = .array(Array(items.prefix(count)))
             // A sum over a ranked table must not survive a second cut to that table in transit.
             if fields[index].key == "rows" { copy.removeAll { $0.key == "groupCheck" } }
+            // Counts cover the entire filtered set. Only shown follows the wire cut.
+            if fields[index].key == "reviews", let held = copy.firstIndex(where: { $0.key == "held" }),
+               case .object(var counts) = copy[held].value, let shown = counts.firstIndex(where: { $0.key == "shown" }) {
+                counts[shown].value = .int(count)
+                copy[held].value = .object(counts)
+            }
             copy.append(Field(key: "trimmedList", value: .obj(["field": .string(fields[index].key),
                                                              "shown": .int(count), "beforeTrimming": .int(items.count)])))
             return AskJSON.object(copy).text
