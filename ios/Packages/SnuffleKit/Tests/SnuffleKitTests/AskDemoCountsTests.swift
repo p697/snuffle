@@ -122,6 +122,66 @@ struct AskDemoCountsTests {
         }
     }
 
+    @Test(arguments: [(2, "subscription_purchased", "period"), (0, "trial_activated", "started_on"),
+                      (0, "review_finished", "deck"), (0, "review_shared", "card")])
+    func discoveryAndPropertiesUseTheSameCalendarAsWindows(_ index: Int, _ event: String, _ property: String) async throws {
+        let project = DemoWorld.projects[index]
+        let input = #""event":"\#(event)","property":"\#(property)","from":"2026-11-03","to":"2026-12-02""#
+        for hour in [1, 15] {
+            let window = try await read(#""metric":"event",\#(input)"#, project: project, hour: hour)
+            let listed = try await read(#""days":30,"search":["\#(event)"]"#, tool: "events", project: project, hour: hour)
+            let catalog = try await read(#""event":"\#(event)""#, tool: "event_properties", project: project, hour: hour)
+            let stats = try await read(input, tool: "property_stats", project: project, hour: hour)
+            let people = try #require(window["total"]?["current"]?.int)
+            let times = try #require(window["total"]?["currentEvents"]?.int)
+            let groups = try values(window, "currentEvents")
+            #expect(try values(listed, "times")[event] == times)
+            #expect(try values(listed, "people")[event] == people)
+            #expect(catalog["sampled"]?.int == min(times, EventCatalog.sample))
+            #expect(stats["total"]?["people"]?.int == people)
+            #expect(stats["total"]?["sends"]?.int == times)
+            #expect(try values(stats, "sends") == groups)
+            let members = try values(window, "current")
+            #expect(try values(stats, "people") == members)
+            #expect(groups.values.reduce(0, +) == times)
+            if times <= EventCatalog.sample {
+                let row = try #require(catalog["rows"]?.items?.first { $0.items?.first?.text == property })
+                let top = try #require(row.items?.last?.items)
+                #expect(top.count == groups.count)
+                for value in top {
+                    let name = try #require(value.items?.first?.text)
+                    #expect(value.items?.last?.int == groups[name])
+                }
+            }
+        }
+    }
+
+    @Test func eventSearchKeepsOneRowPerNameAndRanksBeforeTruncation() async throws {
+        let project = DemoWorld.projects[2]
+        let table = try await read(#""days":30"#, tool: "events", project: project)
+        let rows = try #require(table["rows"]?.items)
+        #expect(rows.count == AskQueries.eventsLimit)
+        #expect(Set(rows.compactMap { $0.items?.first?.text }).count == rows.count)
+        let first = try #require(rows.first { $0.items?.first == "map_opened" })
+        let window = try await read(#""metric":"event","event":"map_opened","from":"2026-11-03","to":"2026-12-02""#, project: project)
+        #expect(first.items?.last == window["total"]?["currentEvents"])
+    }
+
+    @Test func groupedRatesAndNumberBinsCoverTheSameSends() async throws {
+        let event = #""event":"review_finished","from":"2026-11-03","to":"2026-12-02""#
+        let deck = try await read(#"\#(event),"property":"deck""#, tool: "property_stats")
+        let rate = try await read(#"\#(event),"property":"passed","by":"deck""#, tool: "property_stats")
+        for column in ["sends", "people"] {
+            let expected = try values(deck, column)
+            #expect(try values(rate, column) == expected)
+        }
+        let yes = try values(rate, "true")
+        #expect(yes.values.reduce(0, +) == rate["total"]?["true"]?.int)
+        let score = try await read(#"\#(event),"property":"score""#, tool: "property_stats")
+        let buckets = try #require(score["distribution"]?["rows"]?.items)
+        #expect(buckets.compactMap { $0.items?[1].int }.reduce(0, +) == deck["total"]?["sends"]?.int)
+    }
+
     @Test func senderAliasesCoverEventDiscoveryAndEngagement() async throws {
         let atlas = DemoWorld.projects[2]
         func purchases(_ sender: String) async throws -> JSONValue {
@@ -173,6 +233,10 @@ struct AskDemoCountsTests {
         let condition = #""where":[{"property":"\#(property)","value":"\#(value)"}]"#
         let all = try await read("\(input),\(split)", project: project)
         let subset = try await read("\(input),\(condition)", project: project)
+        let stats = try await read(#""event":"\#(event)","from":"2026-11-12","to":"2026-11-27",\#(split),\#(condition)"#,
+                                   tool: "property_stats", project: project)
+        #expect(stats["total"]?["sends"] == subset["total"]?["currentEvents"])
+        #expect(stats["total"]?["people"] == subset["total"]?["current"])
         let narrowed = try await read("\(input),\(split),\(condition)", project: project)
         for dimension in ["platform", "app_version", "country"] {
             let other = try await read(#"\#(input),\#(condition),"breakdown":"\#(dimension)""#, project: project)
