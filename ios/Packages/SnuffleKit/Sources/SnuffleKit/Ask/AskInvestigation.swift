@@ -29,7 +29,8 @@ struct AskInvestigation {
     /// Carry only the guardrail that applies to the immediately preceding reads. Never
     /// quote an issue, a field name from a customer or a previous model conclusion here.
     static func followUp(after steps: [AskThread.Step]) -> String? {
-        let tools = Set(steps.lazy.filter { !$0.output.hasPrefix(#"{"error""#) }.map(\.name))
+        let reads = steps.lazy.filter { !$0.output.hasPrefix(#"{"error""#) }
+        let tools = Set(reads.map(\.name))
         if tools.contains("code") {
             return "For versions use only call sites verified at each exact ref. Give just the requested contrast. Skip the method unless asked."
         }
@@ -40,6 +41,13 @@ struct AskInvestigation {
             return "For customer advice, give only the words to send. Treat a reproduction as a possibility for this user. Never assure them their data is safe, promise a recovery or offer to notify them. No internal notes."
         }
         if !tools.isDisjoint(with: metrics) {
+            if reads.contains(where: { step in
+                guard step.name == "metric_daily" || step.name == "metric_window",
+                      let filter = step.arguments["platform"]?.text else { return false }
+                return ["app:ios", "app:android", "app:mobile"].contains(filter)
+            }) {
+                return "Keep the same dates, metric and mobile scope unless changed. To combine iOS and Android, read once with platform=app:mobile. Omitting it may include other senders. Never add distinct counts."
+            }
             return "Keep the metric, population and dates unless changed. A new baseline needs its own window. Use the independent total, never estimate overlap from a group sum. No field paths or extra periods."
         }
         return nil
@@ -69,7 +77,7 @@ struct AskInvestigation {
             hints.append("Count? State the local review scope, even at zero. Draft? Only the reply, exactly their length. No unverified remedy, follow-up promise or request for account details.")
         }
         if !senderOnly.isEmpty {
-            hints.append("\(senderOnly.joined(separator: ", ")) counts senders. For an outcome by origin, check event_properties now. Use where on the recorded origin without platform. Skip for direct client activity or an explicit SDK count.")
+            hints.append("Sender scope only for \(senderOnly.joined(separator: ", ")). For an outcome by origin, check event_properties now. Use where on the recorded origin without platform. Skip for direct client activity or an explicit SDK count.")
         }
         if paymentSignal {
             hints.append("Reported events only. Verify any requested version. Never infer a processor, missing revenue or a service to connect from the sender or mismatched counts.")
@@ -173,6 +181,8 @@ struct AskInvestigation {
                 let both = tool == "metric_window" && output.contains(#""currentEvents","#)
                     ? " If asked for people and occurrences by group, write each group with both values instead. The chart shows only one." : ""
                 presentation = "For a breakdown show [[\(name)]]: split for one period, change for two. Translate codes in row order. No chart for one fact.\(both)"
+            case "revenue_breakdown" where output.contains(#""partialDay":"#):
+                presentation = "State that today is partial. The earlier period has full days. Never present the gap as growth. For a fair comparison end yesterday."
             case "revenue_breakdown":
                 presentation = "Answer the requested amount and scope. For a change show the driver in [[\(name)]]. A cause or a claim of normality needs its own evidence."
             default: break

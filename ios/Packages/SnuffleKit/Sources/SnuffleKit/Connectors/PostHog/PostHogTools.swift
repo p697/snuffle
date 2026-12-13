@@ -537,6 +537,9 @@ struct MetricArguments {
     private enum Count: String, CaseIterable { case people, times }
 
     init(_ read: ToolArguments, daily: Bool) throws(ToolInvalid) {
+        if read.values["metric"]?.text == "app_version" {
+            throw ToolInvalid(detail: "Use breakdown=app_version with the requested metric (active_users for usage, event for a specific action). Keep the platform.")
+        }
         let metric = try read.choice("metric", AskMetric.self, default: nil)
         measure = AskMeasure(metric)
         if metric == .event {

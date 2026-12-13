@@ -516,6 +516,20 @@ struct AskToolsTests {
 
     // MARK: Reviews
 
+    @Test func partialSearchResultsKeepTheirFiltersVisible() throws {
+        let project = Self.project(appStore: true)
+        let filters = try ReviewFilters(ToolArguments(["search": "slow"]))
+        let review = AskReviews.run(project: project, store: .appStore, stars: [], days: 7, limit: 1,
+                                    filters: filters, cache: RefreshCache(), now: Self.now)
+        #expect(review.json["searchScope"] != nil)
+        let span = try Self.span("2026-11-11", "2026-11-17")
+        let scoped = try Self.read(EventsTool(), #"{"platform":"app:ios","search":["ordered"]}"#)
+        let all = try Self.read(EventsTool(), #"{"search":["ordered"]}"#)
+        #expect(AskOutput.events([], scoped, project: project, span: span, query: nil).json["senderScope"] != nil)
+        #expect(AskOutput.events([], all, project: project, span: span, query: nil).json["senderScope"] == nil)
+        #expect(Self.refusal("metric_daily", #"{"metric":"app_version"}"#)?.contains("breakdown=app_version") == true)
+    }
+
     @Test func reviewsFilterBeforeLimitingAndKeepUnknownsSeparate() throws {
         let project = Self.project(appStore: true)
         func row(_ id: String, country: String, offset: Int) -> Review {

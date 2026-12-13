@@ -118,6 +118,11 @@ struct AskInvestigationTests {
         let metric = AskThread.Step(callId: "read", name: "metric_daily", arguments: [:], output: #"{"count":4}"#)
         #expect(AskInvestigation.followUp(after: [metric])?.contains("baseline") == true)
         #expect(AskInvestigation.followUp(after: []) == nil)
+        let mobile = AskThread.Step(callId: "read", name: "metric_window", arguments: ["platform": "app:android"], output: Self.output)
+        #expect(AskInvestigation.followUp(after: [mobile])?.contains("platform=app:mobile") == true)
+        let untrusted = AskThread.Step(callId: "read", name: "metric_daily", arguments: ["platform": "untrusted"], output: Self.output)
+        #expect(AskInvestigation.followUp(after: [untrusted])?.contains("app:mobile") == false)
+        #expect(AskInvestigation.followUp(after: [untrusted])?.contains("untrusted") == false)
     }
 
     @Test func onlySuccessfulDefaultBranchReadsPromptARefCheck() throws {
@@ -235,6 +240,8 @@ struct AskInvestigationTests {
         #expect(guidance("metric_window", fields).contains("both values"))
         #expect(!guidance("sql", fields).contains("both values"))
         #expect(!guidance("metric_window", sample).contains("both values"))
+        #expect(guidance("revenue_breakdown", .obj(["partialDay": "2026-12-02"])).contains("partial"))
+        #expect(!guidance("revenue_breakdown", .obj(["label": "partialDay"])).contains("partial"))
         let read = AskThread.Step(callId: "a", name: "revenue_breakdown", arguments: [:], output: Self.output)
         #expect(AskInvestigation.followUp(after: [read])?.contains("pre-change baseline") == true)
     }

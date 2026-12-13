@@ -572,6 +572,9 @@ enum AskOutput {
         fields += spanFields(span)
         fields.append(AskJSON.Field(key: "columns", value: ["event", "people", "times"]))
         fields.append(AskJSON.Field(key: "rows", value: .array(rows.map { [.string($0.name), .int($0.people), .int($0.times)] })))
+        if rows.isEmpty, arguments.platform != nil, project.metrics.platformProperty == nil {
+            fields.append(.init(key: "senderScope", value: .string("No match on this sender. For outcomes search names across all senders and check event_properties for origin.")))
+        }
         if rows.count >= AskQueries.eventsLimit {
             fields.append(AskJSON.Field(key: "more", value: .bool(true)))
             if arguments.search.isEmpty { fields.append(AskJSON.Field(key: "note", value: "Smaller events are past these: search by words in a name to find one.")) }
