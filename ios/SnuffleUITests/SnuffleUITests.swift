@@ -4138,7 +4138,9 @@ final class SnuffleUITests: XCTestCase {
         }
         attach(app, name: "twin-projects")
         app.buttons["askAttachSearch"].tap()
-        app.textFields["askAttachSearchField"].typeText("累计用户")
+        let search = app.textFields["askAttachSearchField"]
+        search.typeText("累计用户")
+        let done = app.buttons["askAttachDone"]
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-total_users-'"))
         var ids = Set<String>()
         for (index, name) in names.enumerated() {
@@ -4147,12 +4149,22 @@ final class SnuffleUITests: XCTestCase {
             let row = rows.element(boundBy: index)
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             XCTAssertTrue(ids.insert(row.identifier).inserted)
-            if !row.isHittable { app.swipeUp() }
+            // On the outer display XCTest can report a hit through the selection tray above
+            // the keyboard. Scroll from the first visible row to reveal the entire next one.
+            if index > 0 {
+                XCTAssertTrue(done.waitForExistence(timeout: 5))
+                if !row.isHittable || row.frame.maxY > done.frame.minY - 8 {
+                    rows.element(boundBy: 0).swipeUp(velocity: .slow)
+                }
+                XCTAssertTrue(waitUntil(5) {
+                    row.isHittable && row.frame.minY >= search.frame.maxY && row.frame.maxY <= done.frame.minY - 8
+                })
+            }
             row.tap()
             XCTAssertTrue(row.isSelected)
         }
         attach(app, name: "twin-results")
-        app.buttons["askAttachDone"].tap()
+        done.tap()
         for name in names {
             let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label BEGINSWITH %@", name)
             XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 5))
