@@ -2337,6 +2337,7 @@ final class AskStore {
 
     /// An answer as AskEval recorded it: the steps it took, its text as the model wrote it, and the answer it became.
     private struct Replay: Decodable {
+        var catSeed: UInt8?
         var question: String
         var steps: [AskStep]
         var draft: String
@@ -2356,7 +2357,12 @@ final class AskStore {
             turn.answer = replay.answer
             all.append(AskConversation(demo: model.settings.demoMode, turns: [turn]))
         }
-        let turn = AskTurn(question: first.question)
+        var turn = AskTurn(question: first.question)
+        if let seed = first.catSeed {
+            var bytes = turn.id.uuid
+            bytes.0 = seed
+            turn.id = UUID(uuid: bytes)
+        }
         let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
         all.append(conversation)
         openId = conversation.id

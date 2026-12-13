@@ -46,6 +46,17 @@ final class AskStampTests: XCTestCase {
         XCTAssertEqual(plan.hidden, 0)
     }
 
+    func testStageKeepsThreeNewestActiveMarksAndCountsOverflow() {
+        var steps = (0..<4).map { AskStep(id: String($0), title: "read", source: .posthog, done: true) }
+        steps.append(AskStep(id: "5", title: "work", sources: [.github, .linear]))
+        steps.append(AskStep(id: "6", title: "sales", sources: [.posthog, .revenueCat]))
+        let plan = AskStampPlan.make(steps: steps, stacked: false, looking: true)
+        XCTAssertEqual(plan.active.map(\.mark), [.platform(.linear), .platform(.posthog), .platform(.revenueCat)])
+        XCTAssertEqual(plan.settled.map(\.stepId), ["2", "3"])
+        XCTAssertEqual(plan.hidden, 3)
+        XCTAssertTrue(AskStampPlan.make(steps: steps, stacked: true, looking: false).active.isEmpty)
+    }
+
     func testOwnStepsHostPeekingCatWhileRunningButStayOutOfSettledStamps() {
         let running = [
             AskStep(id: "p1", title: "新增", source: .posthog, kind: .source, done: true),
