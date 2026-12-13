@@ -76,7 +76,10 @@ final class AskClientTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let history = FileStore<[AskConversation]>(directory: folder, name: "conversations.json")
         let current = AskAccess(projects: model.projects.filter { !model.isLocked($0) })
-        let removed = AskAccess(projects: [DemoWorld.projects[0]])
+        // A previous UI test may have installed the sample projects in this workspace.
+        let removedProject = Project(name: "Removed", tint: .ink, links: DemoWorld.projects[0].links)
+        let removed = AskAccess(projects: [removedProject])
+        XCTAssertFalse(current.includes(removed))
         let first = AskTurn(question: "First", access: current.stamp, status: .done)
         let second = AskTurn(question: "Second", access: removed.stamp, status: .done)
         let checkpoint = FileStore<AskThread>(directory: folder.appending(path: "threads"), name: "\(second.id.uuidString).json")

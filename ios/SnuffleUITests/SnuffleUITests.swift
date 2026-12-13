@@ -1465,7 +1465,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
-        XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
+        // The single total can fit beside its title, with the number read first.
+        let initial = big.label
+        XCTAssertTrue(initial.split { $0.isPunctuation || $0.isWhitespace }.contains("累计用户"), initial)
+        XCTAssertTrue(initial.contains(where: \.isNumber), initial)
         attach(app, name: "card-editor-start")
 
         app.buttons["slot-0-2"].press(forDuration: 1, thenDragTo: big, withVelocity: .slow, thenHoldForDuration: 0.6)
