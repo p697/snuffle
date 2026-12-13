@@ -164,6 +164,10 @@ enum AskOutput {
         if let sender = platform ?? (measure.comparesSharedAndNativeSDKs ? "app:all" : nil) {
             fields.append(AskJSON.Field(key: "platform", value: .string(sender)))
         }
+        if platform == nil, measure.filters.contains(where: { $0.property == "$app_version" }),
+           !measure.filters.contains(where: { $0.property == "$lib" }) {
+            fields.append(.init(key: "versionScope", value: .string("All senders with this version. A version string alone cannot isolate a platform or SDK.")))
+        }
         if project.metrics.platformProperty == nil, platform != nil || breakdown == .platform {
             let event: String? = switch measure.metric {
             case .newUsers: if case .event(let name) = project.metrics.newUsers { name } else { nil }
@@ -172,7 +176,7 @@ enum AskOutput {
             case .activeUsers, .pageviews: nil
             }
             if let event, breakdown != .appVersion, measure.groups.isEmpty,
-               !measure.filters.contains(where: { $0.property == "$lib" || $0.property == "$app_version" }) {
+               !measure.filters.contains(where: \.sender) {
                 fields.append(.init(key: "platformScope", value: .string("Reporting surface for \(quoted(event)). Even zero here cannot rule out outcomes attributed to this surface by other senders.")))
             }
         }
@@ -217,18 +221,36 @@ enum AskOutput {
             let (a, b) = values(day)
             return [.string(day.description), .int(Int(a)), .int(Int(b))]
         }
+        // The endpoints and a change of leader do not establish a steady trend.
+        struct Direction {
+            var prior: Double?
+            var rose = false, fell = false
+            var mixed: Bool { rose && fell }
+
+            mutating func add(_ value: Double) {
+                if let prior {
+                    if value > prior { rose = true }
+                    if value < prior { fell = true }
+                }
+                prior = value
+            }
+        }
+        var first = Direction(), second = Direction()
         var changes: [AskDay] = []
         var previous: Bool?
         for date in whole {
             let (a, b) = values(date)
             guard a >= 0, b >= 0, Int(exactly: a) != nil, Int(exactly: b) != nil else { return nil }
+            first.add(a)
+            second.add(b)
             guard a != b else { continue }
             let leads = a > b
             if let previous, previous != leads { changes.append(date) }
             previous = leads
         }
         return .obj(["lastComplete": row(last),
-                     "leadChanged": changes.count == 1 ? changes.first.map(row) : nil])
+                     "leadChanged": changes.count == 1 ? changes.first.map(row) : nil,
+                     "mixedDirection": first.mixed || second.mixed ? .bool(true) : nil])
     }
 
     static func daily(_ read: Daily, measure: AskMeasure, project: Project, span: AskSpan, breakdown: AskBreakdown, platform: String?, query: String?) -> AskOutcome {
@@ -567,7 +589,7 @@ enum AskOutput {
         if !arguments.search.isEmpty { scope += "; only names containing " + arguments.search.map(quoted).joined(separator: " or ") + ", case ignored" }
         var fields = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("every event the project received, \(scope); people are distinct person_id; most people first; PostHog's bookkeeping events left out; days in \(zone(project).identifier)"))
+            AskJSON.Field(key: "definition", value: .string("every event the project received, \(scope); distinct person_id per event, ranked by people. Rows can overlap. No version filter. Excludes PostHog bookkeeping events. Days in \(zone(project).identifier)"))
         ]
         fields += spanFields(span)
         fields.append(AskJSON.Field(key: "columns", value: ["event", "people", "times"]))
