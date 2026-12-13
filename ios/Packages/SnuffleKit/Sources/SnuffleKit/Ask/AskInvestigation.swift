@@ -126,7 +126,7 @@ struct AskInvestigation {
             case "retention":
                 presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
-                presentation = "For a breakdown show [[\(name)]]: split for a single period, change only when comparing periods. Translate codes to rowNames in row order. No chart for one fact."
+                presentation = "For a breakdown show [[\(name)]]: split for a single period, change only when comparing periods. Translate codes in row order without adding motives or causes. No chart for one fact."
             case "revenue_breakdown":
                 presentation = "Answer the requested amount and scope. For a change show the driver in [[\(name)]]. A cause or a claim of normality needs its own evidence."
             default: break
