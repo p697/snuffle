@@ -313,6 +313,34 @@ struct AskEngineTests {
         #expect((previous?.characters ?? 0) < AskThread.historyCharacters + 50_000)
     }
 
+    @Test func matchingAPIsCannotCarryOldPhotosOrEvidenceAcrossRecipients() throws {
+        let first = Data([1]), second = Data([2])
+        let old = AskHistoryTurn(question: "private-photo", answer: "old-answer", turnId: UUID(), photoCount: 1)
+        for api in [AskAPI.messages, .responses, .chat] {
+            var previous = AskThread(api: api, model: "same-name", question: old.question, context: "prior-input",
+                                     history: [], tools: [], locale: "en", timeZone: nil, destination: first)
+            previous.steps = [.init(callId: "private-read", name: "reviews", arguments: [:], output: "prior-output")]
+            func follow(_ destination: Data?) -> AskThread {
+                AskThread(api: api, model: "same-name", question: "new-question", context: "new-input",
+                          history: [old], previous: previous, tools: [], locale: "en", timeZone: nil, destination: destination)
+            }
+            let retained = follow(first)
+            #expect(retained.history.first?.photoCount == 1)
+            #expect(retained.restarted(in: .responses).destination == first)
+            let changed = follow(second)
+            #expect(changed.history.isEmpty && changed.earlier == nil && changed.origins == nil)
+            let body = AskDialect.request(api, items: changed.items, tools: [], final: false).json
+            for old in ["private-photo", "old-answer", "prior-input", "prior-output"] {
+                #expect(!body.contains(old))
+            }
+            #expect(body.contains("new-question"))
+            let persisted = try JSONEncoder().encode(changed)
+            #expect(try JSONDecoder().decode(AskThread.self, from: persisted).destination == second)
+            previous.destination = nil
+            #expect(follow(first).history.isEmpty)
+        }
+    }
+
     /// Without the previous question's conversation as it was (another API, a turn answered in between, a thread
     /// from before turns were named), the conversation begins afresh: plain earlier turns and everything said.
     @Test func aConversationThatDoesNotMatchBeginsAfresh() {

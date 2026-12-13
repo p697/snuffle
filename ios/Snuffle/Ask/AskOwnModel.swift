@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import SnuffleKit
@@ -62,6 +63,13 @@ nonisolated struct AskOwnModel: Codable, Hashable, Sendable {
         return base.flatMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0.scheme == "https" || $0.scheme == "http" ? $0 : nil }
     }
 
+    /// A random revision changes when the person replaces a key. Neither the key nor
+    /// anything derived from it enters a checkpoint. Endpoints themselves stay in settings.
+    func destination(revision: String) -> Data {
+        let fields: JSONValue = [.string(provider.rawValue), .string(baseURL?.absoluteString ?? ""), .string(model), .string(revision)]
+        return Data(SHA256.hash(data: fields.wireData))
+    }
+
     /// How feedback names it: `deepseek:deepseek-chat`.
     var transcriptName: String { "\(provider.rawValue):\(model)" }
 }
@@ -77,7 +85,10 @@ final class AskOwnModels {
 
     /// The model questions go to, or nil for the official one.
     var current: AskOwnModel? {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: Self.configKey) }
+        didSet {
+            selectedDestination = nil
+            UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: Self.configKey)
+        }
     }
 
     @ObservationIgnored private lazy var session: URLSession = {
@@ -97,6 +108,38 @@ final class AskOwnModels {
     @ObservationIgnored private var keys: [AskOwnModel.Provider: String?] = [:]
     /// Bumped when a key changes, so whatever read one updates.
     private var keysChanged = 0
+    @ObservationIgnored private var selectedDestination: Data?
+
+    private static func revisionKey(_ provider: AskOwnModel.Provider) -> String {
+        "askModelRevision." + provider.rawValue
+    }
+
+    /// Both official APIs belong to the consented relay. Legacy checkpoints have no stamp.
+    static let official = Data([0])
+    static let consentKey = "askConsent"
+
+    /// Older builds also persisted JSON null on launch without a configured model.
+    /// Preserve a relay grant only with no configured provider or history of direct sends.
+    static func consent(in defaults: UserDefaults, usedOwnModel: Bool) -> Data? {
+        if let receipt = defaults.data(forKey: Self.consentKey) { return receipt }
+        guard defaults.bool(forKey: Self.consentKey) else { return nil }
+        let unconfigured = defaults.object(forKey: Self.configKey) == nil
+            || defaults.data(forKey: Self.configKey) == Data("null".utf8)
+        let relay = unconfigured && !usedOwnModel ? Self.official : nil
+        defaults.set(relay, forKey: Self.consentKey)
+        return relay
+    }
+
+    func destination(isPro: Bool) -> Data {
+        guard isPro, current != nil else { return Self.official }
+        _ = keysChanged
+        if let selectedDestination { return selectedDestination }
+        guard let own = active(isPro: true) else { return Self.official }
+        let revision = UserDefaults.standard.string(forKey: Self.revisionKey(own.model.provider)) ?? ""
+        let stamp = own.model.destination(revision: revision)
+        selectedDestination = stamp
+        return stamp
+    }
 
     func key(_ provider: AskOwnModel.Provider) -> String? {
         _ = keysChanged
@@ -111,6 +154,8 @@ final class AskOwnModels {
         let value = trimmed.isEmpty ? nil : trimmed
         guard keys[provider] != .some(value) else { return }
         AskKeychain.write(service: Self.keychain, account: provider.rawValue, value: value)
+        UserDefaults.standard.set(UUID().uuidString, forKey: Self.revisionKey(provider))
+        selectedDestination = nil
         keys[provider] = .some(value)
         keysChanged += 1
     }

@@ -550,12 +550,13 @@ struct AskView: View {
     private func resumeAcceptedQuestion() {
         guard !model.settings.demoMode, let pending = accepted else { return }
         accepted = nil
+        guard ask.acceptsDestination(of: pending) else { return }
         switch pending.request {
         case .retry(let turn):
             ask.retry(turn)
             return
         case let .question(question, project, conversation, attachments, images, entry):
-            guard ask.ask(question, about: project, in: conversation, attachments: attachments, photos: images, from: entry) != nil else { return }
+            guard ask.ask(question, about: project, in: conversation, attachments: attachments, photos: images, from: entry, topic: pending.topic) != nil else { return }
         }
         text = ""
         photos.removeAll()
