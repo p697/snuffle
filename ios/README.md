@@ -67,7 +67,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
   and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
-  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. When the open conversation finishes answering, the cat returns to the refresh button. Where it sits it lives on its own
+  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade.
+  While tools run, `AskToolStage` gives the cat up to three real active marks. A turn's UUID selects a routine
+  (`AskCatAct`), favoring fishing for one mark and juggling for several. A long lookup gets a different act after
+  7.2 seconds, then quiet peeking after 10.8 seconds. Reduce Motion keeps the static peek. The first words,
+  an approval prompt, cancellation or the last tool finishing immediately release the stage.
+  When the open conversation finishes answering, the cat returns to the refresh button. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
   answer's `mood`. A refresh always tells one story, a sniff, then the biggest news it found (`AppModel.finale`):
   two hops for a sale; for the first read of a product of the person's own, a longer sniff and a slow blink and

@@ -2142,6 +2142,42 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    func testAskCatJugglesThenYieldsToTheAnswer() throws {
+        try checkToolStage("zh-Hans", seed: 1, sources: ["posthog", "linear"])
+    }
+
+    func testAskCatGermanLayout() throws { try checkToolStage("de", seed: 1, sources: ["posthog"]) }
+    func testAskCatArabicLayout() throws { try checkToolStage("ar", seed: 180, sources: ["posthog", "linear", "revenueCat"]) }
+    func testAskCatMixerCanStop() throws { try checkToolStage("en", seed: 245, sources: ["posthog", "linear"], stop: true) }
+
+    private func checkToolStage(_ language: String, seed: Int, sources: [String], stop: Bool = false) throws {
+        let steps: [[String: Any]] = (1...4).map { i in
+            ["id": "step-\(i)", "title": "Sign-ups and revenue", "sources": sources, "done": true, "searching": false]
+        }
+        let replay: [[String: Any]] = [[
+            "question": "Compare the last two releases", "catSeed": seed, "steps": steps,
+            "draft": "The first release had more sign-ups.", "answer": ["answer": "The first release had more sign-ups."]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-cat-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askReplay", file.path], language: language)
+        app.launch()
+        let trace = app.descendants(matching: .any)["askTrace"].firstMatch
+        XCTAssertTrue(waitUntil(12) { trace.exists && trace.frame.height > 75 }, "the tools have arrived")
+        let stage = trace.frame
+        XCTAssertTrue(app.frame.contains(stage))
+        XCTAssertLessThan(stage.maxY, askField(in: app).frame.minY)
+        attach(app, name: "ask-cat-\(language)")
+        if stop {
+            app.buttons["askStop"].tap()
+            XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 6))
+        } else {
+            XCTAssertTrue(app.descendants(matching: .any)["askAnswer"].firstMatch.waitForExistence(timeout: 22))
+        }
+        XCTAssertTrue(waitUntil(5) { trace.exists && trace.frame.height < 65 }, "the stage gives way to the summary")
+    }
+
     func testAskStopKeepsTheVisibleDraftAndRetryStartsClean() throws {
         let replay: [[String: Any]] = [[
             "question": "Look up last month",

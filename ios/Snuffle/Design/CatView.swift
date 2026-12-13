@@ -120,7 +120,7 @@ struct CatPaws: View {
         return Int(phase) % 2 == 0 ? (down, 0) : (0, down)
     }
 
-    private struct Paw: View {
+    struct Paw: View {
         var size: CGFloat
         var fill: Color
         var border: Color
@@ -210,6 +210,8 @@ nonisolated struct CatMotion: Equatable {
 
 struct CatHead: View {
     var state: CatState
+    /// A coordinated move supplied by the clock driving the tools and paws.
+    var performance: CatLife.Move?
     var ready = false
     var width: CGFloat
     var hopLimit: CGFloat = 9
@@ -462,6 +464,7 @@ struct CatHead: View {
         }
 
         var moves: [CatLife.Move] = []
+        if let performance { moves.append(performance) }
         if state.thinking {
             let t = reduceMotion ? 10 : date.timeIntervalSince(thinkStart)
             moves.append(CatLife.thinking(t))

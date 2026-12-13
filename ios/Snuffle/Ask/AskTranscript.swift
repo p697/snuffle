@@ -597,7 +597,7 @@ struct AskQuestionBubble: View {
 /// The line atop an answer, one view from the first moment to done, so nothing jumps between them: the cat; a stamp
 /// for each place it looked, ticked as each comes back; and what it is doing until the words start, then how many
 /// places it looked, opening what it looked at.
-private struct AskStatusLine: View {
+struct AskStatusLine: View {
     var turn: AskTurn
     /// No words yet: it says what it is doing.
     var live = false
@@ -645,8 +645,7 @@ private struct AskStatusLine: View {
                         .transition(.opacity)
                 }
             }
-            .padding(.top, peeking ? 26 : 0)
-            .frame(minHeight: live || peeking ? 48 : 36, alignment: .leading)
+            .frame(minHeight: live ? 48 : 36, alignment: .leading)
             .animation(slotAnimation(open: slotOpen, launchingAway: launchingAway, peeking: peeking), value: slotOpen)
             .animation(peekingAnimation, value: peeking)
             .animation(contentAnimation, value: hasContent)
@@ -700,8 +699,8 @@ private struct AskStatusLine: View {
     /// The newest step still under way.
     private var running: AskStep? { turn.steps.last(where: { !$0.done }) }
 
-    /// One or more tools are running right now: the cat moves from the leading slot to peek over the active tool box.
-    private var peekingInBox: Bool { turn.status == .running && turn.steps.contains(where: { !$0.done }) }
+    /// A prompt or the first words take priority over performing, even if a tool is still in flight.
+    private var peekingInBox: Bool { live && waiting == nil && turn.status == .running && running != nil }
 
     private var waiting: String? {
         if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
@@ -745,10 +744,11 @@ private struct AskStatusLine: View {
 
     private func statusButton(summary: String?, phase: ContentPhase, headline: String?) -> some View {
         let peeking = peekingInBox
-        let stacked = !live && !peeking
-        let looking = live || peeking
+        let stacked = !live
+        let looking = live && waiting == nil
         let hasStamps = peeking || turn.steps.contains { $0.own != true }
         let canOpen = !live && !turn.steps.isEmpty && (summary != nil || hasStamps)
+        let plan = AskStampPlan.make(steps: turn.steps, stacked: stacked, looking: looking)
         return Button {
             guard canOpen else { return }
             withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.84)) {
@@ -756,18 +756,25 @@ private struct AskStatusLine: View {
             }
         } label: {
             HStack(spacing: live ? 10 : 6) {
-                if hasStamps {
-                    AskStamps(turn: turn.id, steps: turn.steps, stacked: stacked,
-                              looking: looking, showDoneBadges: live, paused: paused)
+                if !plan.active.isEmpty {
+                    AskToolStage(turn: turn.id, tiles: plan.active, paused: paused)
+                        .transition(.opacity)
+                } else if hasStamps {
+                    AskStamps(plan: plan, stacked: stacked, looking: looking, showDoneBadges: live)
                         .padding(.trailing, 2)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .leading).combined(with: .opacity))
                 }
                 if live {
-                    AskShimmer(text: headline ?? status, subtitle: runningSubtitle, paused: paused)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 4)),
-                            removal: .opacity.combined(with: .offset(y: -3))
-                        ))
+                    VStack(alignment: .leading, spacing: 7) {
+                        AskShimmer(text: headline ?? status, subtitle: runningSubtitle, paused: paused, besideStage: peeking)
+                        if !plan.active.isEmpty, !plan.settled.isEmpty || plan.hidden > 0 {
+                            AskStamps(plan: plan, stacked: false, looking: true, showDoneBadges: true)
+                        }
+                    }
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 4)),
+                        removal: .opacity.combined(with: .offset(y: -3))
+                    ))
                 } else {
                     if let summary {
                         Image(systemName: "checkmark.circle.fill")
@@ -788,7 +795,7 @@ private struct AskStatusLine: View {
             }
             .font(.system(size: 13.5, weight: .semibold))
             .foregroundStyle(Palette.ink2)
-            .frame(minHeight: live || peeking ? 48 : 36)
+            .frame(minHeight: live ? 48 : 36)
             .contentShape(Rectangle())
             .animation(contentAnimation, value: phase)
         }
@@ -817,6 +824,7 @@ private struct AskShimmer: View {
     var text: String
     var subtitle: String? = nil
     var paused = false
+    var besideStage = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -824,7 +832,8 @@ private struct AskShimmer: View {
             ZStack(alignment: .leading) {
                 label
                     .font(.system(size: 16, weight: .bold))
-                    .lineLimit(1)
+                    .lineLimit(besideStage ? 2 : 1)
+                    .minimumScaleFactor(besideStage ? 0.88 : 1)
                     .id(text)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .opacity.combined(with: .offset(y: 5)),
@@ -905,9 +914,8 @@ extension AskStep {
     }
 }
 
-/// Pure layout plan for `AskStamps` and `AskPeekBox`: separates active tiles under the peeking cat from settled tiles
-/// beside it, expands multi-source steps into individual platform tiles, and excludes `own` phone actions from the
-/// settled "查了 N 处" stamps.
+/// Expands multi-source tools into tiles, separates active tools from completed stamps
+/// and excludes phone-only actions from the settled "查了 N 处" stamps.
 struct AskStampPlan: Equatable {
     struct Tile: Equatable, Identifiable {
         var id: String
@@ -924,12 +932,14 @@ struct AskStampPlan: Equatable {
 
     /// Maximum tiles shown side by side while live; the rest are counted before them.
     static let maxShown = 5
+    static let maxActive = 3
     /// Maximum unique marks kept in the compact stacked summary.
     static let maxStacked = 4
 
     static func make(steps: [AskStep], stacked: Bool, looking: Bool) -> AskStampPlan {
         let activeSteps = looking && !stacked ? steps.filter { !$0.done } : []
-        let activeTiles = Array(Self.expand(activeSteps).suffix(2))
+        let running = Self.expand(activeSteps)
+        let activeTiles = Array(running.suffix(maxActive))
 
         // Phone-only steps (scheduled tasks, app edits) have their own cards below the answer and are excluded from
         // "查了 N 处", so they stay out of the settled stamps while still hosting the peeking cat while running.
@@ -942,9 +952,9 @@ struct AskStampPlan: Equatable {
 
         let poolSteps = activeSteps.isEmpty ? lookupSteps : lookupSteps.filter(\.done)
         let expandedPool = Self.expand(poolSteps)
-        let limit = max(1, Self.maxShown - activeTiles.count)
+        let limit = activeTiles.isEmpty ? maxShown : min(3, maxShown - activeTiles.count)
         let settled = Array(expandedPool.suffix(limit))
-        let hidden = max(0, expandedPool.count - settled.count)
+        let hidden = expandedPool.count - settled.count + running.count - activeTiles.count
         return AskStampPlan(settled: settled, active: activeTiles, hidden: hidden)
     }
 
@@ -979,26 +989,20 @@ struct AskStampPlan: Equatable {
     }
 }
 
-/// A stamp for each place an answer looked, in order: ticked as each comes back while live, amber where a source
-/// failed. While a tool runs, the active tile(s) become a slightly larger box with the cat peeking over its top edge
-/// (`AskPeekBox`). Once the answer starts writing, completed stamps gather into a compact stack, one per unique mark.
+/// Completed stamps sit below the status during an act, leaving the title room even on a narrow phone.
+/// Once the answer starts writing they gather into a compact stack, one per unique mark.
 private struct AskStamps: View {
-    var turn: UUID
-    var steps: [AskStep]
-    var stacked = false
-    /// Still looking: steps not back yet host the peeking cat box. One left behind by a stopped answer does not.
-    var looking = false
-    /// Show per-step checkmarks only before text begins streaming, avoiding redundant checkmarks beside the summary.
-    var showDoneBadges = false
-    var paused = false
+    var plan: AskStampPlan
+    var stacked: Bool
+    var looking: Bool
+    var showDoneBadges: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size: CGFloat = 20
     static let activeSize: CGFloat = 24
 
     var body: some View {
-        let plan = AskStampPlan.make(steps: steps, stacked: stacked, looking: looking)
-        let stampSize = stacked || !looking ? Self.size : Self.activeSize
+        let stampSize = stacked || !looking || !plan.active.isEmpty ? Self.size : Self.activeSize
 
         HStack(spacing: stacked ? -7 : (looking ? 7 : 5)) {
             if plan.hidden > 0 {
@@ -1016,16 +1020,9 @@ private struct AskStamps: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
-            if !plan.active.isEmpty {
-                AskPeekBox(turn: turn, tiles: plan.active, paused: paused)
-                    .padding(.leading, plan.settled.isEmpty ? 0 : 3)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
-            }
         }
         .fixedSize()
-        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78), value: steps.map(\.done))
-        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78), value: steps.count)
-        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.84), value: stacked)
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78), value: plan)
     }
 
     private func stamp(_ tile: AskStampPlan.Tile, size: CGFloat) -> some View {
@@ -1050,9 +1047,9 @@ private struct AskStamps: View {
     }
 }
 
-/// One or two active tool tiles styled as a little box that the cat peeks over, paws gripping the top edge while it
+/// A quiet row of active tiles styled as a little box that the cat peeks over, paws gripping the top edge while it
 /// rummages inside. Owns `CatSeat.answer(turn)` while tools run so there is still only one cat in the app.
-private struct AskPeekBox: View {
+struct AskPeekBox: View {
     var turn: UUID
     var tiles: [AskStampPlan.Tile]
     var paused = false
@@ -1061,14 +1058,14 @@ private struct AskPeekBox: View {
     /// Pop-up rise when the cat moves into a brand-new tool box.
     @State private var popOffset: CGFloat = 0
 
-    static let tile: CGFloat = 38
+    private var tileSize: CGFloat { tiles.count == 3 ? 30 : 36 }
     static let gap: CGFloat = 5
 
     private var dual: Bool { tiles.count > 1 }
     private var catWidth: CGFloat { dual ? 54 : 48 }
     private var boxWidth: CGFloat {
-        let one = Self.tile + 3
-        return dual ? one * 2 + Self.gap : one
+        let one = tileSize + 3
+        return (one + Self.gap) * CGFloat(tiles.count) - Self.gap
     }
     private var stepIds: [String] { tiles.map(\.stepId) }
 
@@ -1077,20 +1074,20 @@ private struct AskPeekBox: View {
         let sitting = director.sitting(at: seat)
         let room = director.expected(at: seat)
         let searching = tiles.contains(where: \.searching)
-        let pawSpread: CGFloat? = dual ? (Self.tile + 3 + Self.gap) / 2 : nil
+        let pawSpread: CGFloat? = dual ? (tileSize + 3 + Self.gap) / 2 : nil
 
         HStack(spacing: Self.gap) {
             ForEach(tiles) { tile in
-                AskMarkTile(mark: tile.mark, size: Self.tile)
+                AskMarkTile(mark: tile.mark, size: tileSize)
                     .padding(1.5)
-                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: (Self.tile + 3) * 0.27, style: .continuous))
+                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: (tileSize + 3) * 0.27, style: .continuous))
                     .accessibilityHidden(true)
             }
         }
         .background(alignment: .top) {
             CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                 if sitting {
-                    let cat = CatState(out: true, listening: searching, rummaging: tiles.count)
+                    let cat = CatState(out: true, listening: searching, rummaging: paused ? 0 : tiles.count)
                     PeekingCat(state: director.face(cat, at: seat), width: catWidth, motion: motion, touchable: true)
                         .offset(y: popOffset)
                         .opacity(director.faded ? 0 : 1)
@@ -1155,7 +1152,7 @@ struct AskStepIcon: View {
 
 /// One visual tile: either a connector's official logo or a minimalist mark on the same white, line-bordered tile so
 /// every source and built-in step shares one visual weight in both light and dark modes.
-private struct AskMarkTile: View {
+struct AskMarkTile: View {
     var mark: AskStepMark
     var size: CGFloat
 

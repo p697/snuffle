@@ -44,6 +44,30 @@ final class AdaptiveLayoutTests: XCTestCase {
         }
     }
 
+    func testAskToolStageFitsInnerPanesAndCompactWidths() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let ask = AskStore(model: model)
+        let director = CatDirector()
+        var turn = AskTurn(question: "Compare")
+        turn.steps = (0..<6).map { AskStep(id: String($0), title: "Read", source: .posthog, done: true) }
+        turn.steps.append(AskStep(id: "active", title: "Neue Nutzer und Umsätze vergleichen",
+                                  detail: "PostHog · Linear · RevenueCat", sources: [.posthog, .linear, .revenueCat]))
+        for size in [CGSize(width: 320, height: 568), CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let wide = size.width > size.height
+            let metrics = AdaptiveMetrics.resolve(
+                horizontalSizeClass: size.width < 600 ? .compact : .regular, verticalSizeClass: .regular, windowSize: size,
+                safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: wide ? 84 : 0),
+                verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: wide
+            )
+            let width = min(AdaptiveMetrics.readableMaxWidth, metrics.overlayWidth ?? metrics.contentWidth) - 40
+            let line = AskStatusLine(turn: turn, live: true, open: .constant(false))
+                .environment(ask).environment(model).environment(director).environment(\.adaptive, metrics)
+            let fit = UIHostingController(rootView: line).sizeThatFits(in: CGSize(width: width, height: size.height))
+            XCTAssertLessThanOrEqual(fit.width, width.rounded(.up))
+            XCTAssertTrue((75...110).contains(fit.height), "The stage reserves its height even in flight: \(fit)")
+        }
+    }
+
     func testAskComparisonsWrapInsideTwoColumnRows() throws {
         let card = AskCard(label: "A", value: 3268, previous: 2897,
                            previousLabel: "Nov 23, 2025 – Nov 29, 2025", source: "context")
