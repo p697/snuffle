@@ -210,7 +210,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .modifier(YieldNudgeOnScroll())
-            .modifier(OverviewPullGesture(refresh: model.pullOverview))
+            .pullToRefresh { model.pull() }
             .clearsTabBar()
         }
         .background(Palette.paper)

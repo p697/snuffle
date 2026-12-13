@@ -11,6 +11,7 @@ struct AllBoardsView: View {
     @State private var tag: String?
     @State private var expanded: Set<Group> = []
     @State private var failure: String?
+    @State private var reloading = false
 
     enum Group: Hashable { case pinned, other, generated }
 
@@ -34,13 +35,23 @@ struct AllBoardsView: View {
             }
             .padding(16)
         }
+        .pullToRefresh {
+            guard !reloading else { return }
+            reloading = true
+            Task {
+                await load(again: true)
+                reloading = false
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper)
         .navigationTitle(list.map { String(localized: "看板 \($0.count)") } ?? String(localized: "看板"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: Text("搜索"))
+        .toolbar {
+            if reloading { ToolbarItem(placement: .topBarTrailing) { ProgressView() } }
+        }
         .task { await load() }
-        .refreshable { await load(again: true) }
     }
 
     private func load(again: Bool = false) async {
