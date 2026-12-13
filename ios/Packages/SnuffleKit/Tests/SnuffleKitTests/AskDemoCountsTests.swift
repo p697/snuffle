@@ -5,13 +5,14 @@ import Testing
 /// The demo assigns disjoint shares. These exact sums do not apply to live people counts.
 struct AskDemoCountsTests {
     private let lumen = DemoWorld.projects[0]
-    private let provider: DemoProvider = {
+    private static func provider(hour: Int) -> DemoProvider {
         var random = SplitMix64(seed: 2026)
-        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15, minute: 30))!
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: hour, minute: 30))!
         return DemoProvider(world: DemoWorld.make(now: now, random: &random), latency: .zero) { _ in }
-    }()
+    }
 
-    private func read(_ arguments: String, tool: String = "metric_window", project: Project? = nil) async throws -> JSONValue {
+    private func read(_ arguments: String, tool: String = "metric_window", project: Project? = nil, hour: Int = 15) async throws -> JSONValue {
+        let provider = Self.provider(hour: hour)
         let result = await provider.ask(AskToolsTests.call(tool, "{\(arguments)}"), projects: [project ?? lumen], cache: RefreshCache())
         let body = try #require(JSONValue.parse(result.output))
         try #require(body["error"] == nil, "\(result.output.prefix(300))")
@@ -26,7 +27,8 @@ struct AskDemoCountsTests {
             let cells = try #require(row.items)
             try #require(cells.indices.contains(index))
             let name = try #require(cells.first?.text)
-            result[name] = try #require(cells[index].int)
+            let count = try #require(cells[index].int)
+            result[name] = count
         }
         return result
     }
@@ -111,6 +113,31 @@ struct AskDemoCountsTests {
         for period in ["current", "previous"] {
             let countries = try values(split, period)
             #expect(countries.values.reduce(0, +) == split["total"]?[period]?.int)
+        }
+    }
+
+    @Test(arguments: [(0, "review_shared", 15), (1, "Application Opened", 1), (2, "route_saved", 1)])
+    func scarceEventsStillCoverTheirSenders(_ index: Int, _ event: String, _ hour: Int) async throws {
+        let project = DemoWorld.projects[index]
+        let scope = #""metric":"event","event":"\#(event)","window":"today""#
+        for split in [#""breakdown":"platform""#, #""breakdown":"app_version""#, #""breakdown":"country""#,
+                      #""breakdown":"app_version","groups":[{"label":"mobile","values":["1.*","2.*","3.*"]}],"groups_only":true"#] {
+            let people = try await read("\(scope),\(split)", project: project, hour: hour)
+            let sends = try await read(#"\#(scope),\#(split),"count":"times""#, project: project, hour: hour)
+            for period in ["current", "previous"] {
+                #expect(people[period]?["until"] != nil)
+                let audience = try values(people, period)
+                let events = try values(people, period + "Events")
+                for (name, count) in audience {
+                    let occurrences = try #require(events[name])
+                    #expect(count >= 0 && occurrences >= count)
+                }
+                #expect(people["total"]?[period + "Events"] == sends["total"]?[period])
+                if people["more"] == nil {
+                    #expect(try values(sends, period) == events)
+                    #expect(events.values.reduce(0, +) == sends["total"]?[period]?.int)
+                }
+            }
         }
     }
 }

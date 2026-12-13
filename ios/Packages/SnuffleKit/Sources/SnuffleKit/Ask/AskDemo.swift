@@ -154,24 +154,35 @@ struct AskDemo: Sendable {
             var rows = allPlatforms(counting)
             let daysCount = Double(days.count)
             let distinct = unique ? 1 : Self.distinct(daysCount) / daysCount
+            var people = counting
+            people.people = true
+            let splitSends = counting.metric == .event && !counting.people && !unique && (card != nil || share != 1)
+            let base = splitSends ? allPlatforms(people) : rows
+            let population = base.reduce(0.0) { $0 + $1.values.reduce(0, +) } * distinct
             var scale = share
-            if let card {
-                var people = counting
-                people.people = true
-                let base = counting == people || unique ? rows : allPlatforms(people)
-                let population = base.reduce(0.0) { $0 + $1.values.reduce(0, +) } * distinct
-                if population > 0 { scale = card / population }
-            }
-            if !counting.isAdditive { scale *= distinct }
+            if let card, population > 0 { scale = card / population }
+            let peopleScale = scale * distinct
+            if !counting.isAdditive { scale = peopleScale }
             if scale != 1 {
                 // Round cumulative counts in fixed platform and day order so even small parts add up.
-                var running = 0.0
+                func take(_ value: Double, from running: inout Double) -> Double {
+                    let before = running.rounded()
+                    running += value
+                    return running.rounded() - before
+                }
+                // A sender contributes one occurrence first. The remaining occurrences continue
+                // from the end of that allocation so their rounding cannot take a sender's place.
+                var running = 0.0, repeats = population * scale
                 for name in Set(rows.flatMap { $0.keys }).sorted() {
                     for index in rows.indices {
                         guard let value = rows[index][name] else { continue }
-                        let next = running + value * scale
-                        rows[index][name] = counting.metric == .revenue ? value * scale : next.rounded() - running.rounded()
-                        running = next
+                        let scaled = value * scale
+                        if splitSends {
+                            let first = (base[index][name] ?? 0) * peopleScale
+                            rows[index][name] = take(first, from: &running) + take(scaled - first, from: &repeats)
+                        } else {
+                            rows[index][name] = counting.metric == .revenue ? scaled : take(scaled, from: &running)
+                        }
                     }
                 }
             }
@@ -445,12 +456,23 @@ struct AskDemo: Sendable {
     /// event's one send a day lands on each value about as often as its share over the days, instead of rounding to
     /// none in every day.
     private func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay) -> [String: Double] {
-        let offset = (day.start(in: .gmt).timeIntervalSince1970 / 86_400 * 0.618_034).truncatingRemainder(dividingBy: 1)
-        var values: [String: Double] = [:], before = 0.0, reached = 0.0
-        for (name, share) in shares {
-            reached += total * share
-            values[name, default: 0] += (reached + offset).rounded(.down) - (before + offset).rounded(.down)
-            before = reached
+        let position = day.start(in: .gmt).timeIntervalSince1970 / 86_400 * 0.618_034
+        let offset = position - position.rounded(.down)
+        // Allocate from the remainder. One more send adds either zero or one to each
+        // bucket, so a larger occurrence count cannot give a group fewer than its people.
+        var values: [String: Double] = [:], left = total, weight = 1.0
+        for (index, item) in shares.enumerated() {
+            let (name, share) = item
+            let amount: Double
+            if index == shares.count - 1 || share >= weight {
+                amount = left
+            } else {
+                let phase = (offset / weight).truncatingRemainder(dividingBy: 1)
+                amount = (left * (share / weight) + phase).rounded(.down)
+            }
+            values[name, default: 0] += amount
+            left -= amount
+            weight -= share
         }
         return values
     }
