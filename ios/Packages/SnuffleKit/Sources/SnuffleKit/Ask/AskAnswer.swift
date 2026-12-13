@@ -520,6 +520,12 @@ public struct AskCard: Codable, Hashable, Sendable {
         public let from: String
         public let to: String
 
+        init?(day: String) {
+            guard AskDay(day) != nil else { return nil }
+            from = day
+            to = day
+        }
+
         init?(_ span: JSONValue?) {
             guard span?["until"] == nil, span?["partialDay"] == nil,
                   let first = span?["from"]?.text, let last = span?["to"]?.text,

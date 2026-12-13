@@ -16,6 +16,7 @@ struct AskInvestigation {
     private let allowed: Bool
     private let paired: Set<String>
     private var unchecked = [String]()
+    private var defaultCode = false
     private var timeline = false
     private var revenue = false
     private var reviews = false
@@ -26,6 +27,9 @@ struct AskInvestigation {
     /// quote an issue, a field name from a customer or a previous model conclusion here.
     static func followUp(after steps: [AskThread.Step]) -> String? {
         let tools = Set(steps.lazy.filter { !$0.output.hasPrefix(#"{"error""#) }.map(\.name))
+        if tools.contains("code") {
+            return "For versions use only call sites verified at each exact ref. Give just the requested contrast. Skip the method unless asked."
+        }
         if !tools.isDisjoint(with: ["issues", "change_detail", "reviews"]) {
             return "For customer advice, give only the words to send. Treat a reproduction as a possibility for this user. Never assure them their data is safe, promise a recovery or offer to notify them. No internal notes."
         }
@@ -44,13 +48,16 @@ struct AskInvestigation {
         } else if timeline {
             hints.append("A merge alone cannot establish rollout. For impact, use metric_daily with anchor_day around the observed date, bounding to before any promotion. Label a proxy date and leave cause open.")
         }
+        if defaultCode {
+            hints.append("Search locates the symbol on HEAD. Find where it runs. For versions read that path at each exact ref now, preserving tag prefixes. Report any unavailable ref as unknown.")
+        }
         if !needsIssues.isEmpty {
             hints.append("Investigating a bug, priority or affected version for \(needsIssues.joined(separator: ", "))? Read issues by symptom before concluding. Skip for counts or a draft.")
         } else if issues {
-            hints.append("Distinguish reproduction, fix status and release. Verify availability before upgrade advice. No promises about an individual user's data.")
+            hints.append("Keep a report, a reproduction and a confirmed cause distinct. Check release status before upgrade advice. No promises about user data.")
         }
         if release {
-            hints.append("For status alone give only the fields asked. For launch impact check measured outcomes with equal complete days around the launch, plus concurrent changes.")
+            hints.append("Keep the storefront scope. Approval alone cannot establish availability. For release notes check changes. For impact compare equal full days and concurrent changes.")
         }
         if reviews {
             hints.append("Count? State the local review scope, even at zero. Draft? Only the reply, exactly their length. No unverified remedy, follow-up promise or request for account details.")
@@ -122,7 +129,7 @@ struct AskInvestigation {
             case "metric_daily":
                 daySeries = name
             case "funnel":
-                presentation = "For a funnel show [[\(name)]] with view stages, columns [], rowNames like [\"Open\", \"Buy\"] in the person's language. One plain verb phrase per step, no event codes. Lead with the biggest loss."
+                presentation = "For a funnel show [[\(name)]] with view stages, columns [], rowNames like [\"Open\", \"Buy\"] in the person's language. One plain verb phrase per step. Answer the requested conversion. Rank losses only for multiple transitions."
             case "retention":
                 presentation = "For cohort analysis show [[\(name)]] with one finding. Use only eligible people. Avoid benchmarks or layout instructions."
             case "metric_window", "sql":
@@ -132,6 +139,7 @@ struct AskInvestigation {
             default: break
             }
         }
+        if tool == "code", output.contains(#""ref":"HEAD""#) { defaultCode = true }
         if tool == "reviews" { reviews = true }
         if tool == "app_store_release" { release = true }
         if tool == "issues" { issues = true }
