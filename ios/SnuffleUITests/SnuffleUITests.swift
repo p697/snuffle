@@ -4154,6 +4154,7 @@ final class SnuffleUITests: XCTestCase {
             if index > 0 {
                 XCTAssertTrue(done.waitForExistence(timeout: 5))
                 if !row.isHittable || row.frame.maxY > done.frame.minY - 8 {
+                    attach(app, name: "twin-before-scroll")
                     rows.element(boundBy: 0).swipeUp(velocity: .slow)
                 }
                 XCTAssertTrue(waitUntil(5) {
@@ -4164,6 +4165,20 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(row.isSelected)
         }
         attach(app, name: "twin-results")
+        // Quiet Atlas is the last result. It must also remain reachable while two items are picked.
+        let last = rows.element(boundBy: 2)
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        if !last.isHittable || last.frame.maxY > done.frame.minY - 8 {
+            rows.element(boundBy: 1).swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(waitUntil(5) {
+            last.isHittable && last.frame.minY >= search.frame.maxY && last.frame.maxY <= done.frame.minY - 8
+        })
+        last.tap()
+        XCTAssertTrue(last.isSelected)
+        attach(app, name: "twin-last-picked")
+        last.tap()
+        XCTAssertFalse(last.isSelected)
         done.tap()
         for name in names {
             let match = NSPredicate(format: "identifier BEGINSWITH 'askAttachmentProject-metric-total_users-' AND label BEGINSWITH %@", name)
