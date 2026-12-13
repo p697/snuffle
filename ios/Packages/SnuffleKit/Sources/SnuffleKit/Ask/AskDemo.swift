@@ -112,8 +112,16 @@ struct AskDemo: Sendable {
         var read = AskOutput.Daily()
         var values: [String: [AskDay: Double]] = [:]
         for day in days {
-            let parts = parts(measure, day: board[day], project: project, platform: platform)
-            let bucket = partition(parts, breakdown, measure: measure, project: project, day: day)
+            let bucket: Bucket
+            if measure.metric == .event && !measure.people {
+                let row = allocated(measure, days: [day], board: board, project: project)[0]
+                let people = selected(row.parts, platform: platform)
+                let sends = selected(row.sends, platform: platform)
+                bucket = partition(sends, breakdown, measure: measure, project: project, day: day, people: people)
+            } else {
+                let parts = parts(measure, day: board[day], project: project, platform: platform)
+                bucket = partition(parts, breakdown, measure: measure, project: project, day: day)
+            }
             read.total[day] = bucket.total
             for (name, value) in bucket.values { values[name, default: [:]][day] = value }
         }
@@ -144,74 +152,37 @@ struct AskDemo: Sendable {
         let unique = event.map { name in
             DemoWorld.askEvents(project.id).first { $0.name == name }?.peopleShare == 1
         } ?? (measure.metric == .newUsers)
-        // Establish one population for the whole window before narrowing it to a platform or a group.
-        // Reuse the card's people scale for event occurrences, without deduplicating the occurrences.
-        func count(_ span: AskSpan, card: Double?, upTo share: Double = 1, counting: AskMeasure = measure) -> (total: Double, values: [String: Double]) {
+        // The demo has disjoint groups. Calibrate the whole population before narrowing it
+        // to a platform or group, with one shared allocation for people and occurrences.
+        func count(_ span: AskSpan, card: Double?, upTo share: Double = 1) -> (metric: Bucket, events: Bucket) {
             let days = span.dayList(in: zone)
-            func allPlatforms(_ metric: AskMeasure) -> [[String: Double]] {
-                days.map { parts(metric, day: board[$0], project: project, platform: nil) }
-            }
-            var rows = allPlatforms(counting)
-            let daysCount = Double(days.count)
-            let distinct = unique ? 1 : Self.distinct(daysCount) / daysCount
-            var people = counting
-            people.people = true
-            let splitSends = counting.metric == .event && !counting.people && !unique && (card != nil || share != 1)
-            let base = splitSends ? allPlatforms(people) : rows
-            let population = base.reduce(0.0) { $0 + $1.values.reduce(0, +) } * distinct
-            var scale = share
-            if let card, population > 0 { scale = card / population }
-            let peopleScale = scale * distinct
-            if !counting.isAdditive { scale = peopleScale }
-            if scale != 1 {
-                // Round cumulative counts in fixed platform and day order so even small parts add up.
-                func take(_ value: Double, from running: inout Double) -> Double {
-                    let before = running.rounded()
-                    running += value
-                    return running.rounded() - before
-                }
-                // A sender contributes one occurrence first. The remaining occurrences continue
-                // from the end of that allocation so their rounding cannot take a sender's place.
-                var running = 0.0, repeats = population * scale
-                for name in Set(rows.flatMap { $0.keys }).sorted() {
-                    for index in rows.indices {
-                        guard let value = rows[index][name] else { continue }
-                        let scaled = value * scale
-                        if splitSends {
-                            let first = (base[index][name] ?? 0) * peopleScale
-                            rows[index][name] = take(first, from: &running) + take(scaled - first, from: &repeats)
-                        } else {
-                            rows[index][name] = counting.metric == .revenue ? scaled : take(scaled, from: &running)
-                        }
-                    }
-                }
-            }
-            var total = 0.0, values: [String: Double] = [:]
+            let distinct = unique || (measure.isAdditive && measure.metric != .event) ? 1 : Self.distinct(Double(days.count)) / Double(days.count)
+            let rows = allocated(measure, days: days, board: board, project: project, distinct: distinct, card: card, share: share)
+            var metric = Bucket(), events = Bucket()
             for (day, row) in zip(days, rows) {
-                let bucket = partition(selected(row, platform: platform), breakdown, measure: counting, project: project, day: day)
-                total += bucket.total
-                values.merge(bucket.values, uniquingKeysWith: +)
+                let people = selected(row.parts, platform: platform)
+                if measure.metric != .event || measure.people {
+                    metric.add(partition(people, breakdown, measure: measure, project: project, day: day))
+                }
+                if measure.metric == .event {
+                    events.add(partition(selected(row.sends, platform: platform), breakdown, measure: measure, project: project, day: day, people: people))
+                }
             }
-            return (total, values)
+            return (measure.metric == .event && !measure.people ? events : metric, events)
         }
-        let sameTime = pair.sameTime ? fraction(clock) : 1
         let totals = card(measure, window: window, project: project)
         let current = count(pair.current, card: totals?.0)
-        let previous = count(pair.previous, card: totals?.1, upTo: sameTime)
-        var read = AskOutput.Window(current: current.total, previous: previous.total)
-        let names = Set(current.values.keys).union(previous.values.keys)
+        let previous = count(pair.previous, card: totals?.1, upTo: pair.sameTime ? fraction(clock) : 1)
+        var read = AskOutput.Window(current: current.metric.total, previous: previous.metric.total)
+        let names = Set(current.metric.values.keys).union(previous.metric.values.keys)
         if measure.includesEventCounts {
-            var events = measure
-            events.people = false
-            let eventsNow = count(pair.current, card: totals?.0, counting: events)
-            let eventsBefore = count(pair.previous, card: totals?.1, upTo: sameTime, counting: events)
-            read.eventCounts[""] = (Int(eventsNow.total), Int(eventsBefore.total))
+            read.eventCounts[""] = (Int(current.events.total), Int(previous.events.total))
             for name in names {
-                read.eventCounts[name] = (Int(eventsNow.values[name] ?? 0), Int(eventsBefore.values[name] ?? 0))
+                read.eventCounts[name] = (Int(current.events.values[name] ?? 0), Int(previous.events.values[name] ?? 0))
             }
         }
         read.rows = names.map {
-            ($0, current.values[$0] ?? 0, previous.values[$0] ?? 0)
+            ($0, current.metric.values[$0] ?? 0, previous.metric.values[$0] ?? 0)
         }
         read.rank(measure)
         let scan = AskQueries.scan(measure, settings: project.metrics)
@@ -441,6 +412,71 @@ struct AskDemo: Sendable {
         return selected(parts, platform: platform)
     }
 
+    private struct Bucket {
+        var total = 0.0
+        var values: [String: Double] = [:]
+
+        mutating func add(_ other: Bucket) {
+            total += other.total
+            values.merge(other.values, uniquingKeysWith: +)
+        }
+    }
+
+    private struct DayCounts {
+        var parts: [String: Double]
+        var sends: [String: Double] = [:]
+    }
+
+    /// Round cumulative boundaries so the parts always add up. Usually the occurrence
+    /// counts already fit. If a tiny share rounds onto an empty bucket or misses a sender,
+    /// keep the total and allocate the occurrences across the people actually present.
+    private func integers(_ amounts: [Double], offset: Double = 0.5, people: [Double]? = nil) -> [Double] {
+        var reached = 0.0, before = 0.0
+        let result = amounts.map { amount in
+            reached += amount
+            let after = (reached + offset).rounded(.down)
+            defer { before = after }
+            return after - before
+        }
+        guard let people, zip(result, people).contains(where: { $0 < $1 || ($0 > 0 && $1 == 0) }) else { return result }
+        let audience = people.reduce(0, +)
+        guard audience > 0 else { return people }
+        let rate = before / audience
+        return integers(people.map { $0 * rate })
+    }
+
+    /// Allocate a window in fixed platform and day order before selecting any subset.
+    private func allocated(_ measure: AskMeasure, days: [AskDay], board: [AskDay: ProjectBoard.Day], project: Project,
+                           distinct: Double = 1, card: Double? = nil, share: Double = 1) -> [DayCounts] {
+        var people = measure, events = measure
+        people.people = true
+        events.people = false
+        var population = 0.0
+        var rows = days.map { day in
+            let row = parts(people, day: board[day], project: project, platform: nil)
+            population += row.values.reduce(0, +)
+            let sends = measure.metric == .event ? parts(events, day: board[day], project: project, platform: nil) : [:]
+            return DayCounts(parts: row, sends: sends)
+        }
+        population *= distinct
+        var scale = share
+        if let card, population > 0 { scale = card / population }
+        let factor = distinct * scale
+        guard factor != 1 || measure.metric == .event else { return rows }
+
+        let names = Set(rows.flatMap { $0.parts.keys }).sorted()
+        let cells = names.flatMap { name in rows.indices.map { (day: $0, name: name) } }
+        let raw = cells.map { (rows[$0.day].parts[$0.name] ?? 0) * factor }
+        let counts = measure.metric == .revenue ? raw : integers(raw)
+        let sends = measure.metric == .event
+            ? integers(cells.map { (rows[$0.day].sends[$0.name] ?? 0) * scale }, people: counts) : []
+        for (i, cell) in cells.enumerated() {
+            rows[cell.day].parts[cell.name] = counts[i]
+            if !sends.isEmpty { rows[cell.day].sends[cell.name] = sends[i] }
+        }
+        return rows
+    }
+
     private func selected(_ parts: [String: Double], platform: String?) -> [String: Double] {
         switch platform {
         case "app:mobile": return parts.filter { $0.key == "ios" || $0.key == "android" }
@@ -455,39 +491,24 @@ struct AskDemo: Sendable {
     /// `total` sends shared out in whole numbers that add up to it, each day from its own starting point: a rare
     /// event's one send a day lands on each value about as often as its share over the days, instead of rounding to
     /// none in every day.
-    private func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay) -> [String: Double] {
+    private func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay, people: Double? = nil) -> [String: Double] {
         let position = day.start(in: .gmt).timeIntervalSince1970 / 86_400 * 0.618_034
         let offset = position - position.rounded(.down)
-        // Allocate from the remainder. One more send adds either zero or one to each
-        // bucket, so a larger occurrence count cannot give a group fewer than its people.
-        var values: [String: Double] = [:], left = total, weight = 1.0
-        for (index, item) in shares.enumerated() {
-            let (name, share) = item
-            let amount: Double
-            if index == shares.count - 1 || share >= weight {
-                amount = left
-            } else {
-                let phase = (offset / weight).truncatingRemainder(dividingBy: 1)
-                amount = (left * (share / weight) + phase).rounded(.down)
-            }
-            values[name, default: 0] += amount
-            left -= amount
-            weight -= share
-        }
-        return values
+        let members = people.map { count in integers(shares.map { count * $0.1 }, offset: offset) }
+        let values = integers(shares.map { total * $0.1 }, offset: offset, people: members)
+        return Dictionary(zip(shares.map { $0.0 }, values), uniquingKeysWith: +)
     }
 
     /// Only in the synthetic world are the assigned shares mutually exclusive. Real totals come from ROLLUP.
-    private func partition(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay)
-        -> (total: Double, values: [String: Double]) {
-        var values = split(parts, breakdown, measure: measure, project: project, day: day)
-        guard measure.groupsOnly else { return (parts.values.reduce(0, +), values) }
+    private func partition(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay, people: [String: Double]? = nil) -> Bucket {
+        var values = split(parts, breakdown, measure: measure, project: project, day: day, people: people)
+        guard measure.groupsOnly else { return Bucket(total: parts.values.reduce(0, +), values: values) }
         values.removeValue(forKey: AskQueries.missing)
         values.removeValue(forKey: AskQueries.other)
-        return (values.values.reduce(0, +), values)
+        return Bucket(total: values.values.reduce(0, +), values: values)
     }
 
-    private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay) -> [String: Double] {
+    private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay, people: [String: Double]?) -> [String: Double] {
         let total = parts.values.reduce(0, +)
         if measure.metric.isRevenue, breakdown == .country || breakdown == .product {
             let sales = salesDay(day, project: project, zone: AskOutput.zone(project))
@@ -503,10 +524,10 @@ struct AskDemo: Sendable {
         switch breakdown {
         case .none, .product: return [:]
         case .platform: return parts
-        case .country: return whole(total, Self.countries[project.id] ?? [], day: day)
+        case .country: return whole(total, Self.countries[project.id] ?? [], day: day, people: people?.values.reduce(0, +))
         case .property:
             let shares = propertyShares(measure, project: project).map { (AskGroup.name($0.0, groups: measure.groups), $0.1) }
-            return whole(total, shares, day: day)
+            return whole(total, shares, day: day, people: people?.values.reduce(0, +))
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {
@@ -519,7 +540,7 @@ struct AskDemo: Sendable {
                 if measure.metric == .revenue {
                     for (name, share) in shares { values[name, default: 0] += value * share }
                 } else {
-                    values.merge(whole(value, shares, day: day), uniquingKeysWith: +)
+                    values.merge(whole(value, shares, day: day, people: people?[platform]), uniquingKeysWith: +)
                 }
             }
             return values

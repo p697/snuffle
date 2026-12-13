@@ -107,6 +107,21 @@ struct AskDemoCountsTests {
         }
     }
 
+    @Test func wholeDayEventTotalsKeepTheirExistingBreakdownAcrossTools() async throws {
+        let scope = #""metric":"event","event":"review_finished","count":"times","property":"deck","from":"2026-11-10","to":"2026-11-16""#
+        let daily = try await read(scope, tool: "metric_daily")
+        let window = try await read(scope)
+        let columns = try #require(daily["columns"]?.items)
+        let rows = try #require(daily["rows"]?.items)
+        let totals = try values(window, "current")
+        try #require(rows.count == 7 && columns.count == totals.count + 2)
+        for (i, column) in columns.enumerated().dropFirst(2) {
+            let deck = try #require(column.text)
+            let occurrences = rows.compactMap { $0.items?[i].int }
+            #expect(occurrences.reduce(0, +) == totals[deck])
+        }
+    }
+
     @Test func smallCountrySharesStillAccountForTheWholeWindow() async throws {
         let split = try await read(#""metric":"new_users","breakdown":"country","window":"last_7_days""#, project: DemoWorld.projects[1])
         try #require(split["more"] == nil)
@@ -131,6 +146,7 @@ struct AskDemoCountsTests {
                 for (name, count) in audience {
                     let occurrences = try #require(events[name])
                     #expect(count >= 0 && occurrences >= count)
+                    #expect((count == 0) == (occurrences == 0))
                 }
                 #expect(people["total"]?[period + "Events"] == sends["total"]?[period])
                 if people["more"] == nil {
