@@ -62,7 +62,6 @@ struct AskAttachmentMenu: View {
     @State private var capture: UIImage?
     @State private var problem: Problem?
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var phase
 
     private enum Problem { case camera, permission, image }
 
@@ -124,8 +123,10 @@ struct AskAttachmentMenu: View {
             self.capture = nil
             loading = false
         }
+        // The system camera prompt can briefly deactivate the scene after returning
+        // its decision. Keep the alert presented until the person dismisses it.
         .alert(problem == .image ? Text("读不出这张图片") : Text("相机不可用"), isPresented: Binding(
-            get: { problem != nil && phase == .active }, set: { if !$0 { problem = nil } }
+            get: { problem != nil }, set: { if !$0 { problem = nil } }
         )) {
             if problem == .permission {
                 Button("设置") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }

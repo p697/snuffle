@@ -3355,6 +3355,7 @@ final class SnuffleUITests: XCTestCase {
 
     func testAskPhotoMenuCameraAndPickerCancellation() {
         let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .camera)
         app.launch()
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddAttachment"]
@@ -3366,15 +3367,23 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["拍照"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
-        if permission.waitForExistence(timeout: 3) {
-            let deny = permission.buttons.element(boundBy: 0)
-            deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(permission.waitForExistence(timeout: 3))
+        let deny = permission.buttons.element(boundBy: 0)
+        deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(permission.waitForNonExistence(timeout: 3))
+
+        func dismissDenial(_ name: String) {
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.buttons["设置"].isHittable)
+            attach(app, name: name)
+            alert.buttons["好"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         }
-        // With camera access denied the app offers Settings; on an authorized device
-        // the system camera offers Close or Cancel.
-        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "关闭", "OK", "Cancel", "Close"])).firstMatch
-        XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
-        closeCamera.tap()
+        dismissDenial("ask-camera-first-denial")
+        add.tap()
+        app.buttons["拍照"].tap()
+        dismissDenial("ask-camera-already-denied")
         add.tap()
         app.buttons["从相册选"].tap()
         let picker = app.otherElements["PHPickerViewController"]
