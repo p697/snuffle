@@ -645,21 +645,20 @@ final class AppModel {
         var failedProjects = 0
         var quietProjects = 0
         var met = false
-        let start = ContinuousClock.now
-        let spacing = RevealQueue<RefreshResult>.spacing(for: projects.count)
-        guard let first = projects.first, !Task.isCancelled else { return }
-        stages[first.id] = .loading
-        var nextBeat = start + .milliseconds(650)
-        for await (index, result) in RefreshRun.reveals(batch.events, count: projects.count) {
+        guard !projects.isEmpty, !Task.isCancelled else { return }
+        let meetings = settings.demoMode ? [] : Set(projects.indices.filter { cache.snapshots[projects[$0].id] == nil })
+        for await action in RefreshRun.reveals(batch.events, count: projects.count, meetings: meetings) {
             guard !Task.isCancelled else { return }
+            let index: Int, result: RefreshResult
+            switch action {
+            case .lift(let turn):
+                stages[projects[turn].id] = .loading
+                continue
+            case .land(let landed, let read):
+                (index, result) = (landed, read)
+            }
             let project = projects[index]
-            if run.completed.isEmpty && index != 0 { stages[first.id] = .waiting }
-            stages[project.id] = .loading
-            let meeting = cache.snapshots[project.id] == nil && !settings.demoMode
-            // Network time already spent on this round counts towards the first meeting.
-            let earliest = meeting ? max(nextBeat, start + .milliseconds(2400)) : nextBeat
-            try? await Task.sleep(until: earliest, clock: .continuous)
-            guard !Task.isCancelled else { return }
+            let meeting = meetings.contains(index)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
@@ -697,7 +696,6 @@ final class AppModel {
                 feedback.sale()
             }
             refreshProgress = Double(run.completed.count) / Double(projects.count)
-            nextBeat = ContinuousClock.now + spacing
         }
         guard !Task.isCancelled, cardsLanded else { return }
         // The last card's rise is seen before the cat's own reaction takes over.
