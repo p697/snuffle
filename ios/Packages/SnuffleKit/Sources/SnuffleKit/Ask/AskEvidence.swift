@@ -227,13 +227,20 @@ struct AskEvidence {
         if !multiple, !columns.isEmpty {
             for (row, line) in (body["rows"]?.items ?? []).enumerated() {
                 guard let cells = line.items, columns.count == cells.count, let group = cells.first?.string else { continue }
+                // Resolve dates only for requested numbers. An unfinished day must not
+                // appear as a completed comparison period.
+                var day: AskCard.Period?
                 for index in cells.indices.dropFirst() {
                     guard let column = columns[index].text else { continue }
                     let path = "rows.\(row).\(index)"
                     let cell = cells[index]
                     switch tool {
                     case "metric_daily":
-                        append(cell, path, "value", measured, group: index == 1 ? "" : column)
+                        guard case .number(let value) = cell, wanted.contains(value) else { continue }
+                        if day == nil, columns.first == "day", group != body["partialDay"]?.text {
+                            day = AskCard.Period(day: group)
+                        }
+                        append(cell, path, "value", measured, group: index == 1 ? "" : column, period: day)
                     case "metric_window":
                         guard let kind = Self.window(column) else { continue }
                         append(cell, path, kind.role, kind.unit ?? measured, group: group,
@@ -326,7 +333,7 @@ struct AskEvidence {
                     if root == "context", path.hasSuffix(".dailyActive"), key == "complete", let days = value.fields {
                         for (date, number) in days {
                             guard case .number(let n) = number, wanted.contains(n),
-                                  let period = AskCard.Period(["from": .string(date), "to": .string(date)]) else { continue }
+                                  let period = AskCard.Period(day: date) else { continue }
                             append(number, "\(next).\(date)", "dailyActive", "count", group: group, period: period)
                         }
                         continue
