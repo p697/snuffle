@@ -175,6 +175,12 @@ struct AskInvestigation {
         // The phone writes compact JSON and quotes embedded strings. No parsing of row values.
         if originCandidates.contains(result.callId), output.contains(#""platformScope":"#) { senderOnly.append(name) }
         if tool == "events", output.contains(#""rows":[["#) { eventList = true }
+        if tool == "property_stats", output.contains(#""type":"text""#) {
+            categories = true
+            if result.visual != nil {
+                presentation = "For a distribution show [[\(name)]] with split, columns [1], translated rowNames in order. Cite sends with total.sends or rows.i.1. State the denominator. Skip the chart for one fact."
+            }
+        }
         if tool == "metric_daily" || tool == "metric_window" {
             if output.contains(#""versionScope":"#) { versionOnly = true }
             if output.contains(#""breakdown":"property""#) { categories = true }
