@@ -3136,8 +3136,14 @@ final class SnuffleUITests: XCTestCase {
         // 3. Tapping blank space in the conversation dismisses the keyboard.
         tapOnceSettled(field)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)).tap()
+        // Aim above the cat, in the conversation column, clear of either side rail.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: -72)).tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "tapping blank space in the conversation should dismiss the keyboard")
+        if !bottomBar {
+            let mic = app.buttons["askMic"]
+            XCTAssertTrue(waitUntil(3) { mic.frame.maxY >= refresh.frame.midY }, "the composer settles beside the rail's refresh button")
+        }
 
         // 4. On 问问 home, swiping down on the composer dismisses the keyboard too.
         app.buttons["askNew"].tap()
