@@ -92,7 +92,7 @@ struct AskInvestigation {
             hints.append("Report recorded categories neutrally in text and labels. A status can be automatic. Never turn a result into a deliberate choice or name who caused it without evidence.")
         }
         if paymentSignal {
-            hints.append("Reported events only. Verify any requested version. Never infer a processor, missing revenue or a service to connect from the sender or mismatched counts.")
+            hints.append("Reported events only. Lead with the requested version or say it is unknown. For comparisons flag differing time zones. Unsplit orders give no plan mix. Never infer a processor, missing revenue or a service to connect from the sender or count gaps.")
         }
         if revenue {
             hints.append("For realized subscription revenue or its mix, read revenue_breakdown. MRR alone cannot explain its drivers, payment mix or bank deposits.")
