@@ -49,11 +49,21 @@ enum AskRun {
         }
         let outcome = await run(checked, project)
         let resolvedSources = outcome.sources ?? outcome.source.map { [$0] } ?? checked.sources(project)
+        let cap = AskTools[call.name]?.outputCap ?? AskToolResult.maxOutput
+        let room = AskVisual.contentLimit(cap, visual: outcome.visual, items: outcome.items)
+        var items = outcome.items
+        let output = outcome.json.fitted(to: room) { field, shown in
+            // Only the reviews in the delivered prefix may appear in the answer.
+            if field == "reviews", let list = items, list.kind == .review {
+                items = AskItems(.review, ids: Array(list.ids.prefix(shown)))
+            }
+        }
+        let failed = output == AskJSON.tooLarge
         var result = AskToolResult(
-            callId: call.id, output: outcome.json.fitted(to: AskTools[call.name]?.outputCap ?? AskToolResult.maxOutput), title: title,
+            callId: call.id, output: output, title: title,
             detail: outcome.detail, source: outcome.source ?? checked.source(project), sources: resolvedSources.isEmpty ? nil : resolvedSources,
             projectId: project.id, query: outcome.query,
-            failure: outcome.failure, visual: outcome.visual, items: outcome.items
+            failure: outcome.failure, visual: failed ? nil : outcome.visual, items: failed ? nil : items
         )
         if AskInvestigation.metrics.contains(call.name) || AskInvestigation.store.contains(call.name), outcome.json["error"] == nil {
             result.canCheckChanges = project.links.contains { $0.connector == .github || $0.connector == .linear }

@@ -98,7 +98,7 @@ indirect enum AskJSON: Equatable, Sendable {
 
     /// The text at most `limit` UTF-16 units long (what the server counts): the longest list in the top-level object
     /// keeps as many of its first items as fit, and the object says `"truncated": true`.
-    func fitted(to limit: Int = AskToolResult.maxOutput) -> String {
+    func fitted(to limit: Int = AskToolResult.maxOutput, onTrim: (String, Int) -> Void = { _, _ in }) -> String {
         let whole = text
         guard whole.utf16.count > limit else { return whole }
         guard case .object(var fields) = self,
@@ -129,7 +129,9 @@ indirect enum AskJSON: Equatable, Sendable {
             if render(middle).utf16.count <= limit { low = middle } else { high = middle - 1 }
         }
         let fitted = render(low)
-        return fitted.utf16.count <= limit ? fitted : Self.tooLarge
+        guard fitted.utf16.count <= limit else { return Self.tooLarge }
+        onTrim(fields[index].key, low)
+        return fitted
     }
 
     private static func count(_ value: AskJSON) -> Int {

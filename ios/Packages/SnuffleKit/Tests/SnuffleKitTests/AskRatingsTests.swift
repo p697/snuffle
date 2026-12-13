@@ -168,18 +168,39 @@ struct AskRatingsTests {
         #expect(missing.visual == nil)
     }
 
-    @Test func theWireLimitOnlyCutsShownTexts() throws {
+    @Test func croppedReviewsKeepOnlyTheReturnedReferences() async throws {
         let project = AskToolsTests.project(appStore: true)
         let now = AskToolsTests.now
         let reviews = (0..<40).map { Review(storeId: String($0), platform: .appStore, projectId: project.id, rating: 4,
-                                             body: String(repeating: "r", count: 600), author: "Never shown", createdAt: now) }
-        let data = AskReviews.run(project: project, store: .appStore, stars: [4], days: 7, limit: 40,
-                                  cache: RefreshCache(reviews: [project.id: reviews]), now: now).json.fitted()
+                                             body: String(repeating: "⭐️", count: 600), author: "Never shown", createdAt: now) }
+        let listing = StoreListing(rating: 4, ratingCount: 40)
+        let cache = RefreshCache(reviews: [project.id: reviews], listings: [project.id: StoreListings(appStore: listing)])
+        let call = AskToolsTests.call("reviews", #"{"store":"app_store","stars":[4],"days":7,"limit":40}"#)
+        let result = await AskRun.result(call, projects: [project]) { _, project in
+            AskReviews.run(project: project, store: .appStore, stars: [4], days: 7, limit: 40, cache: cache, now: now)
+        }
+        #expect(result.visual != nil)
+        let name = "r\(Int.max)"
+        let data = AskVisual.named(AskVisual.named(result.output, name, key: "ref"), name)
         #expect(data.utf16.count <= AskToolResult.maxOutput && !data.contains("Never shown"))
         let body = try #require(JSONValue.parse(data))
         let held = try #require(body["held"])
-        #expect(body["truncated"] == true && held["shown"]?.int == body["reviews"]?.items?.count)
+        let count = try #require(body["reviews"]?.items?.count)
+        #expect(count > 0 && count < 40 && held["shown"]?.int == count)
         #expect(held["matching"] == 40 && held["matchingByStars"]?["4"] == 40)
+        #expect(result.items?.ids == reviews.prefix(count).map(\.id))
+
+        var thread = AskEvidenceTests.thread([.init(callId: call.id, name: call.name, arguments: call.arguments,
+                                                    output: data, listed: result.items, source: .appStore, projectId: project.id)])
+        #expect(thread.listed(.review)["r1.\(count + 1)"] == nil)
+        #expect(thread.listed(.review)["\(call.id).\(count + 1)"] == nil)
+        let turn = UUID()
+        thread.steps = []
+        thread.history = [.init(question: "Read", answer: "Read", turnId: turn)]
+        thread.earlier = [call.id: data]
+        thread.origins = [call.id: .init(turnId: turn, name: "reviews", ref: name, chart: true, source: .appStore, projectId: project.id)]
+        #expect(thread.draftFromHistory(.init(review: "\(name).\(count)", reply: "Thanks")) == "Thanks")
+        #expect(thread.draftFromHistory(.init(review: "\(name).\(count + 1)", reply: "Thanks")) == nil)
     }
 
     @Test func evidenceKeepsExactMarketsAndStarKeysAcrossReads() throws {

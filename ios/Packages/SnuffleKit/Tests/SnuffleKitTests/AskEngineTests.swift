@@ -698,6 +698,38 @@ struct AskEngineTests {
         #expect(output?.hasPrefix(#"{"chart":"r1","ref":"r1","#) == true)
     }
 
+    @Test func outputLimitIncludesAliasesAndCountsUTF16BeforeShowingItems() async throws {
+        let ratings = AskVisual.ratings([.init(platform: .appStore, shown: ShownRating(rating: 4, count: 9))])
+        let ids = AskItems(.review, ids: ["app_store:7"])
+        let cap = AskToolResult.maxOutput
+        let room = AskVisual.contentLimit(cap, visual: ratings, items: ids, name: "r1")
+        let mask = #"{"body":""}"#
+        for size in [room, room + 1, cap + 1] {
+            let count = size - mask.utf16.count
+            let value = String(repeating: "🐈", count: count / 2) + String(repeating: "x", count: count % 2)
+            let output = #"{"body":"\#(value)"}"#
+            let model = ScriptedModel([
+                Responses.toolCall(id: "call", name: "reviews", arguments: "{}"),
+                Responses.answer([#"{"answer":"Done","charts":["r1"],"reviews":[{"review":"r1.1","reply":null}]}"#])
+            ])
+            let engine = AskEngine(send: { _, request in model.send(request) }, run: { call in
+                AskToolResult(callId: call.id, output: output, title: call.name, visual: ratings, items: ids)
+            }, search: { _ in [] })
+            var thread = AskThread(api: .responses, model: "official", question: "Reviews", context: "{}", history: [],
+                                   tools: AskTools.all, locale: nil, timeZone: nil)
+            var delivered: AskToolResult?
+            let answer = try await engine.answer(&thread) { if case .result(let read) = $0 { delivered = read } }
+            let sent = try #require(model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text)
+            if size == room {
+                #expect(sent.utf16.count == cap && delivered?.items == ids && answer.reviews.count == 1)
+            } else {
+                #expect(JSONValue.parse(sent)?["error"] == "too_large")
+                #expect(delivered?.items == nil && delivered?.visual == nil)
+                #expect(answer.reviews.isEmpty && answer.charts.isEmpty)
+            }
+        }
+    }
+
     @Test func messagesKeepsThinkingAndSearchesTheWeb() async throws {
         let model = ScriptedModel([
             Messages.toolUse(id: "toolu_1", name: "web_search", json: [#"{"query": "app"#, #" benchmarks"}"#]),

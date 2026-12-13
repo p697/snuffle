@@ -425,7 +425,9 @@ context and the attachments together.
 ## Tools
 
 Function tools the model may call, run by the phone. Arguments are JSON; outputs are compact JSON text of at most
-24,000 UTF-16 units. When a list is shortened to fit, `trimmedList` gives its field, displayed size and size before trimming. Dates are
+24,000 UTF-16 units including chart and review aliases. When a list is shortened to fit, `trimmedList` gives
+its field, displayed size and size before trimming. Only reviews in the returned prefix are addressable by
+number. The filtered count (`held.matching`) still covers the full selection. Dates are
 `YYYY-MM-DD` in the project's time zone (Stripe and RevenueCat: UTC); a range is at most 92 days, `to` defaults to today and is
 held there. Today is partial and says so (`"partialDay"`; today's window says `"until"` with the time it was read
 to). List and count tools describe their scope: review counts cover the device cache, issue lists distinguish candidates read from a known total, and Stripe search counts have a cap. A tool that cannot answer returns `{ "error":
