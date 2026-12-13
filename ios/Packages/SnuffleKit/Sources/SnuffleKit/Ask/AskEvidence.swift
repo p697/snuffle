@@ -220,7 +220,10 @@ struct AskEvidence {
                      body["totalScope"]?.text ?? "", tool == "funnel" ? body["steps"]?.json ?? "" : ""]
         let currency = body["currency"]?.text?.uppercased() ?? (source == "revenuecat" ? "USD" : nil)
         let measured = metric == "revenue" ? "money" : "count"
-        let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) : nil
+        // A property distribution reports one range at the top level. Both its total
+        // and its row cells refer to that range, except when the last day is partial.
+        let distribution = tool == "property_stats" ? AskCard.Period(body) : nil
+        let current = body["partialDay"] == nil ? AskCard.Period(body["current"] ?? body["range"]) ?? distribution : nil
         let earlier = AskCard.Period(body["previous"] ?? body["before"])
         func append(_ node: JSONValue?, _ field: String, _ role: String, _ unit: String, group: String = "",
                     money: String? = nil, period: AskCard.Period? = nil, requiresDayPath: Bool = false) {
@@ -267,7 +270,7 @@ struct AskEvidence {
                             append(cell, path, column, kind.money ? "money" : "count")
                         }
                     default:
-                        if let unit = Self.unit(column) { append(cell, path, column, unit, group: group) }
+                        if let unit = Self.unit(column) { append(cell, path, column, unit, group: group, period: distribution) }
                     }
                 }
             }

@@ -646,6 +646,9 @@ whole object:
   when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
   Two named count groups may include `summary.dayAndTwoGroups`, with the latest complete day and
   a unique change of leader in source order. Ties do not establish a new leader.
+  A placed text `property_stats` chart can use `split` for its sends column when all 2–8 categories
+  reconcile to the reported total. Distinct people, rates and histograms never substitute for sends.
+  Its numeric citations carry the measured window unless the last day is incomplete.
   For daily summaries a card carries the measured period. Days in progress are excluded from
   whole-day averages and medians. A sum that includes a partial day gets no complete-period label.
   A complete single-day revenue breakdown can offer a different baseline if a full local history was

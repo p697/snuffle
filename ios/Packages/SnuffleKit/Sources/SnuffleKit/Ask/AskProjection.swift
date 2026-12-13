@@ -79,6 +79,8 @@ enum AskProjection {
             return nil
         } else if tool == "revenue_breakdown", result["chartGroup"] != nil, result["partialDay"] == nil {
             first = ["view": "change", "columns": [], "labels": []]
+        } else if tool == "property_stats", result["type"] == "text" {
+            first = ["view": "split", "columns": [1], "labels": []]
         } else if tool == "funnel" {
             first = ["view": "stages", "columns": [], "labels": []]
         } else if tool == "chart" {
@@ -256,7 +258,7 @@ enum AskProjection {
         var panel = makePanel(view, columns: columns, labels: usesActions ? rowNames : labels,
                               note: note, tool: tool, body: body)
         if canTranslate, let original = panel, view == .change || view == .split,
-           body["breakdown"] == "property" || tool == "sql" || tool == "events",
+           body["breakdown"] == "property" || tool == "sql" || tool == "events" || tool == "property_stats",
            tool != "revenue_breakdown", rowNames.count == original.rows.count {
             guard aligned(rowNames, with: original.rows.map(\.label)) else { return nil }
             let rows = zip(original.rows, rowNames).map { Row(label: $1, values: $0.values) }
@@ -290,6 +292,7 @@ enum AskProjection {
         case ("revenue_breakdown", .change), ("revenue_breakdown", .split):
             return revenue(body, view: view, columns: columns, labels: labels, note: note)
         case ("chart", .days), ("metric_daily", .days), ("metric_window", .change), ("metric_window", .split),
+             ("property_stats", .split),
              ("sql", .days), ("sql", .change), ("sql", .split), ("events", .split), ("traffic_sources", .split):
             return table(body, tool: tool, view: view, columns: columns, labels: labels, note: note)
         default:
@@ -309,6 +312,21 @@ enum AskProjection {
             guard body["more"] != true, !["share", "events", "events_per_person"].contains(body["orderBy"]?.text ?? ""),
                   body["current"]?["until"] == nil, body["previous"]?["until"] == nil,
                   body["current"]?["partialDay"] == nil else { return nil }
+        }
+        if tool == "property_stats" {
+            // A text distribution partitions sends. People can occur in several rows.
+            // Boolean rates, numeric buckets and partial lists keep their native chart.
+            guard body["type"] == "text", let property = body["property"]?.text,
+                  keys == [property, "sends", "people", "percent"], columns.isEmpty || columns == [1],
+                  body["more"] != true, body["truncated"] != true, body["moreRows"] == nil,
+                  let total = body["total"]?["sends"].flatMap(number), total > 0 else { return nil }
+            var sum = 0.0
+            for row in rows {
+                guard let cells = row.items, cells.count == keys.count,
+                      let count = number(cells[1]), count.rounded() == count else { return nil }
+                sum += count
+            }
+            guard sum == total else { return nil }
         }
         switch view {
         case .days:
@@ -331,7 +349,7 @@ enum AskProjection {
         let originals = picks.map { key in body["labels"]?[keys[key]]?.text ?? keys[key] }
         let periods = view == .change ? periodLabels(body) : nil
         let renameRows = view == .split && labels.count == rows.count &&
-            (tool == "sql" || tool == "events" || body["breakdown"] == "property")
+            (tool == "sql" || tool == "events" || tool == "property_stats" || body["breakdown"] == "property")
         let provided = labels.isEmpty || renameRows ? originals : labels
         guard let headings = names(periods ?? provided), aligned(headings, with: originals) else { return nil }
         var items: [Row] = []

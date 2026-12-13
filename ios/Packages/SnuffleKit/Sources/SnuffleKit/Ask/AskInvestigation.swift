@@ -92,7 +92,7 @@ struct AskInvestigation {
             hints.append("Report recorded categories neutrally in text and labels. A status can be automatic. Never turn a result into a deliberate choice or name who caused it without evidence.")
         }
         if paymentSignal {
-            hints.append("Reported events only. Verify any requested version. Never infer a processor, missing revenue or a service to connect from the sender or mismatched counts.")
+            hints.append("Reported events only. Lead with the requested version or say it is unknown. For comparisons flag differing time zones. Unsplit orders give no plan mix. Never infer a processor, missing revenue or a service to connect from the sender or count gaps.")
         }
         if revenue {
             hints.append("For realized subscription revenue or its mix, read revenue_breakdown. MRR alone cannot explain its drivers, payment mix or bank deposits.")
@@ -175,6 +175,12 @@ struct AskInvestigation {
         // The phone writes compact JSON and quotes embedded strings. No parsing of row values.
         if originCandidates.contains(result.callId), output.contains(#""platformScope":"#) { senderOnly.append(name) }
         if tool == "events", output.contains(#""rows":[["#) { eventList = true }
+        if tool == "property_stats", output.contains(#""type":"text""#) {
+            categories = true
+            if result.visual != nil {
+                presentation = "For a distribution show [[\(name)]] with split, columns [1], translated rowNames in order. Cite sends with total.sends or rows.i.1. State the denominator. Skip the chart for one fact."
+            }
+        }
         if tool == "metric_daily" || tool == "metric_window" {
             if output.contains(#""versionScope":"#) { versionOnly = true }
             if output.contains(#""breakdown":"property""#) { categories = true }
