@@ -1,12 +1,23 @@
 {
   "name": "English",
   "meta": {
-    "title": "Snuffle — Get a cat. It reads your numbers.",
-    "description": "Users, revenue, reviews and releases from PostHog, RevenueCat, Stripe, the App Store, Google Play, GitHub and Linear in one app. One tap refreshes every project; when a number moves, Ask tells you why. Open source; accounts and keys stay on your phone."
+    "title": "Snuffle — Your numbers. One curious cat.",
+    "description": "Refresh users, revenue and store reviews across projects on iPhone. Explore interactive charts with Ask AI, connect seven services and give your cat a look of its own."
   },
   "hero": {
-    "title": ["Get a cat.", "It reads your [numbers]."],
-    "sub": "One tap refreshes every project. When a number moves, it tells you why."
+    "title": [
+      "Your numbers.",
+      "One [curious cat.]"
+    ],
+    "sub": "Track users, revenue and reviews across your projects. See a spike? Ask Snuffle what changed.",
+    "nav": [
+      "Charts",
+      "Ask AI",
+      "The cat",
+      "Integrations"
+    ],
+    "refresh": "Refresh demo data",
+    "hint": "Tap to refresh"
   },
   "download": {
     "soon": "Coming soon",
@@ -16,15 +27,140 @@
   },
   "join": {
     "title": "Join the beta in 3 steps",
-    "get": ["Get TestFlight", "Apple’s free app for betas", "Open App Store", "Apple’s free beta app. Scan to get it."],
-    "open": ["Open the invite", "Scan this with your iPhone camera", "Right here on this iPhone", "Open invite"],
-    "install": ["Accept, then Install", "Two taps, and the cat moves onto your Home Screen.", "Accept", "Install"],
+    "get": [
+      "Get TestFlight",
+      "Apple’s free app for betas",
+      "Open App Store",
+      "Apple’s free beta app. Scan to get it."
+    ],
+    "open": [
+      "Open the invite",
+      "Scan this with your iPhone camera",
+      "Right here on this iPhone",
+      "Open invite"
+    ],
+    "install": [
+      "Accept, then Install",
+      "Two taps, and the cat moves onto your Home Screen.",
+      "Accept",
+      "Install"
+    ],
     "note": "Needs iOS 18 or later. Android is on the way."
   },
-  "trust": ["Open source", "Direct connection", "Keys on device"],
+  "demo": "App preview · Sample data",
+  "charts": {
+    "title": [
+      "Zoom in on",
+      "[what changed.]"
+    ],
+    "sub": "One tap refreshes every project. Pick what goes on each card, then explore the numbers without leaving Overview.",
+    "examples": {
+      "week": [
+        "Traffic over time",
+        "Switch between visitors, page views and new visitors. Compare the past week with the dashed line for the week before."
+      ],
+      "focus": [
+        "One platform at a time",
+        "Tap a platform to focus the curve. Keep website traffic separate from app users."
+      ],
+      "project": [
+        "Project dashboards",
+        "Open a project to browse PostHog dashboards and ask about a specific number."
+      ],
+      "revenue": [
+        "Revenue and orders",
+        "See the daily trend, compare projects and trace the total back to individual sales."
+      ],
+      "regions": [
+        "Store ratings",
+        "Compare App Store and Google Play ratings by country or region."
+      ]
+    }
+  },
+  "ask": {
+    "title": [
+      "Ask a question.",
+      "[Explore the answer.]"
+    ],
+    "sub": "Ask builds a chart, a funnel or a comparison from your connected data. Pick a day, check a source or send the chart with your next question.",
+    "examples": {
+      "ask": [
+        "Which day brought in the most users?",
+        "March 6 led with 665. Open the breakdown to see where they came from."
+      ],
+      "change": [
+        "Why is revenue up?",
+        "iOS gained $60.90, more than covering the $28.75 drop on Android."
+      ],
+      "stages": [
+        "Where are we losing trial users?",
+        "497 people signed in. Just 112 started a trial. That’s the step to investigate."
+      ]
+    },
+    "expand": "Show traffic sources",
+    "collapse": "Hide traffic sources",
+    "skills": [
+      [
+        "Check the evidence",
+        "Open the source behind a figure."
+      ],
+      [
+        "Draft a reply",
+        "Start with the original review."
+      ],
+      [
+        "Check a release",
+        "Look up related PRs and issues."
+      ],
+      [
+        "Edit a dashboard",
+        "Ask for a chart and undo the change."
+      ],
+      [
+        "Save a definition",
+        "Tell Ask what counts as a signup."
+      ],
+      [
+        "Schedule a brief",
+        "Get a regular check on a metric."
+      ]
+    ]
+  },
+  "cat": {
+    "title": [
+      "Make the cat",
+      "[your own.]"
+    ],
+    "sub": "In the app, choose from 20 coats across 7 breeds, pick each eye color and earn accessories. Your first sale unlocks a crown.",
+    "pet": "Pet Snuffle",
+    "coat": "Coat",
+    "wear": "Accessories",
+    "coats": [
+      "Black",
+      "Orange tabby",
+      "Blue and white",
+      "Calico",
+      "Ragdoll"
+    ],
+    "accessories": [
+      "Glasses",
+      "Sprout",
+      "Crown"
+    ],
+    "moods": [
+      "Sniff",
+      "Celebrate",
+      "Read",
+      "Nap",
+      "Purr"
+    ],
+    "play": "Try a move",
+    "hint": "Pet the cat or hold and drag to play. Your look follows you on this page."
+  },
   "data": {
-    "title": ["[Sign in.]", "That’s the setup."],
-    "sub": "Seven services. Connect any one to start.",
+    "title": [
+      "Connect [one] to start."
+    ],
     "dashboards": "PostHog dashboards",
     "ways": {
       "signIn": "Sign in",
@@ -34,66 +170,70 @@
       "included": "Comes with it"
     },
     "groups": {
-      "users": { "title": "Users", "tags": ["New users", "Active", "Online", "By platform", "Funnels", "Retention", "Sources"] },
-      "revenue": { "title": "Revenue", "tags": ["Every order", "Subscriptions", "Trials", "Countries"] },
-      "stores": { "title": "Stores", "tags": ["Ratings", "Reviews", "Replies", "Every region"] },
-      "work": { "title": "Shipping", "tags": ["Releases", "Code changes", "Issues", "Progress"] }
+      "users": {
+        "title": "Users",
+        "tags": [
+          "New users",
+          "Active",
+          "Online",
+          "By platform",
+          "Funnels",
+          "Retention",
+          "Sources"
+        ]
+      },
+      "revenue": {
+        "title": "Revenue",
+        "tags": [
+          "Every order",
+          "Subscriptions",
+          "Trials",
+          "Countries"
+        ]
+      },
+      "stores": {
+        "title": "Stores",
+        "tags": [
+          "Ratings",
+          "Reviews",
+          "Replies",
+          "Every region"
+        ]
+      },
+      "work": {
+        "title": "Shipping",
+        "tags": [
+          "Releases",
+          "Code changes",
+          "Issues",
+          "Progress"
+        ]
+      }
     }
   },
-  "ask": {
-    "title": ["Not just numbers.", "It finds [the why]."],
-    "sub": "It digs through your data, reviews, code changes and issues, and every number comes with its source.",
-    "tabs": ["Find why", "Read reviews", "Make changes"],
-    "questions": ["Why did revenue drop the last two days?", "What are this week’s bad reviews saying?", "Too busy. Keep only users and revenue."],
-    "skills": [
-      ["Charts the why", "The chart sits in the answer"],
-      ["Drafts replies", "Reads the review, writes back"],
-      ["Talks product", "Knows your changes and issues"],
-      ["Makes changes", "Cards and dashboards, with undo"],
-      ["Remembers you", "Say it once"],
-      ["Morning brief", "Checks everything each morning"]
-    ]
-  },
-  "cat": {
-    "title": ["One tap.", "See [what went up]."],
-    "sub": "New users, new sales. Every gain lights up.",
-    "button": "Refresh",
-    "demo": {
-      "overview": "Overview",
-      "statusRest": "Just now · refresh #{n}",
-      "statusAgo": "Last: 4 minutes ago",
-      "countPrefix": "Refresh #",
-      "countSuffix": "",
-      "todoTitle": "Waiting for you",
-      "todo": ["Unanswered", "Assigned to you", "Unread inbox"],
-      "online": "{n} online",
-      "refreshing": "Refreshing…",
-      "totalToday": "Total users · +{n} today",
-      "days14": "Active, last 14 days",
-      "surfaces": ["Web", "Browser extension", "iOS", "Android", "Site visitors"],
-      "separate": "Separate",
-      "stats": ["Active today", "7-day active", "Revenue"],
-      "sales": "{n} sales",
-      "tabs": ["Overview", "Revenue", "Stores", "Ask"]
-    },
-    "moods": [
-      ["Sniffs", "While refreshing"],
-      ["Jumps", "A new order"],
-      ["Looks around", "Nothing new"],
-      ["Reads along", "Answering"],
-      ["Naps", "Left alone"],
-      ["Purrs", "Hold it"]
-    ],
-    "tease": "Hold the refresh button to play"
-  },
   "privacy": {
-    "title": ["Your keys stay", "on your phone."],
+    "title": [
+      "Your keys stay",
+      "on your phone."
+    ],
     "sub": "Snuffle never stores credentials on its servers.",
     "rows": [
-      ["Direct", "Data comes straight from each platform"],
-      ["On device", "Accounts and keys stay on your phone"],
-      ["Ask", "Goes to the model through snuffle.ai, which keeps only usage"],
-      ["Open source", "Every line of code is public"]
+      [
+        "Direct",
+        "Data comes straight from each platform"
+      ],
+      [
+        "On device",
+        "Accounts and keys stay on your phone"
+      ],
+      [
+        "Ask",
+        "The built-in model receives your question and relevant data via snuffle.ai after you agree."
+      ],
+      [
+        "Open source",
+        "Every line of code is public"
+      ]
     ],
     "code": "Read the code"
   },
@@ -102,11 +242,15 @@
     "items": [
       {
         "q": "What is Ask?",
-        "a": "The AI inside Snuffle. Ask it something and it looks through the data, reviews, code changes and issues you connected, then answers with charts and numbers that show their source. It also drafts review replies and edits your cards and dashboards, and every change can be undone. The free version gets an allowance every 30 days; Pro gets ten times as much."
+        "a": "Ask is Snuffle’s AI assistant. It reads the sources you connect and can show interactive charts, compare periods or break down a funnel. Tap a number for its source. You can also ask it to draft a review reply or edit a PostHog dashboard."
       },
       {
         "q": "What is Snuffle?",
         "a": "Snuffle is a phone app that puts the new users, revenue and store reviews of every project you run in one place. One tap refreshes them all, and when a number moves you can ask it why. It is made for indie developers, product managers and founders who run more than one app, website or service."
+      },
+      {
+        "q": "What can the cat do?",
+        "a": "It sniffs while you refresh, jumps twice for a sale and sometimes fishes or juggles while Ask looks things up. Hold the refresh button for a little gift, or drag away to play chase. Some coats and accessories require Pro or a milestone."
       },
       {
         "q": "How do I join the beta?",
@@ -135,7 +279,10 @@
     ]
   },
   "final": {
-    "title": ["The cat’s ready.", "Go on, [ask]."]
+    "title": [
+      "The cat’s ready.",
+      "Go on, [ask]."
+    ]
   },
   "footer": {
     "privacy": "Privacy",
@@ -143,16 +290,18 @@
     "contact": "Contact"
   },
   "alt": {
-    "overview": "Snuffle’s overview: total users, active users and revenue for each project",
-    "refreshBefore": "The overview before a refresh",
-    "refreshAfter": "After a refresh, every number that went up is highlighted in yellow",
-    "ask": "Ask explaining why revenue dropped, with a chart of daily revenue",
-    "reviews": "Ask reading the bad reviews, finding the matching issue and fix, and drafting a reply",
-    "change": "Ask trimming the cards to users and revenue, with undo",
+    "overview": "Snuffle Overview with a traffic curve, a platform breakdown and revenue for Lumen Notes",
+    "week": "Seven days of page views against the previous week",
+    "focus": "The traffic card filtered to website visitors",
     "project": "A project page with a row of PostHog dashboards at the top",
     "revenue": "Today’s revenue across all projects, with each order",
     "regions": "The stores’ regions, with both stores’ rating in each",
-    "work": "Ask answering what shipped lately and what the next version holds"
+    "ask": "Ask comparing daily new users on iOS and Android, with March 6 selected",
+    "detail": "Expanded breakdown of the 665 new users by source",
+    "change": "Revenue changes on iOS, Android and the web",
+    "stages": "Funnel from first open to sign-in to starting a trial",
+    "wardrobe": "Trying an orange tabby in Snuffle’s wardrobe",
+    "after": "The same card after refresh with new users and revenue highlighted"
   },
   "shots": {
     "change": "Lumen Notes’ cards are too busy. Keep only users and revenue.",

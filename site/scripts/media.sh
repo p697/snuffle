@@ -1,11 +1,11 @@
 #!/bin/bash
-# Turns the app screenshots that marketing/app-store/capture.sh takes into the site's images, copies the platform
+# Turns the app screenshots in SCREENS/<language>/ into the site's images, copies the platform
 # logos, and renders each language's social preview card (1200 × 630). Rerun after a new capture.
 # Usage: ./scripts/media.sh [lang ...]   (default: every language). Needs cwebp (brew install webp), Google Chrome and
 # python3 with Pillow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-screens=../marketing/app-store/screens
+screens=${SCREENS:?Set SCREENS to the absolute path to the website PNGs (see site/README.md)}
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 langs=("$@")
 if [ ${#langs[@]} -eq 0 ]; then
@@ -13,14 +13,15 @@ if [ ${#langs[@]} -eq 0 ]; then
 fi
 lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
 
-# capture.sh name → site name. The resting home screen is the "before" of the refresh demo.
+# Alt text keys double as the manifest for each locale.
 for lang in "${langs[@]}"; do
   dir="public/media/$(lower "$lang")"
   mkdir -p "$dir"
-  for pair in home-rest:overview home:after ask:ask reviews-ask:reviews ask-change:change ask-work:work project:project money-today:revenue regions:regions; do
-    src="$screens/$lang/${pair%%:*}.png"
-    [ -f "$src" ] || { echo "missing $src: run marketing/app-store/capture.sh $lang first" >&2; exit 1; }
-    cwebp -quiet -q 82 -m 6 -sharp_yuv -resize 900 0 "$src" -o "$dir/${pair##*:}.webp"
+  read -r -a names <<< "$(node -e 'console.log(Object.keys(require(process.argv[1]).alt).join(" "))' "./src/i18n/$lang.json")"
+  for name in "${names[@]}"; do
+    src="$screens/$lang/$name.png"
+    [ -f "$src" ] || { echo "missing $src" >&2; exit 1; }
+    cwebp -quiet -q 85 -m 6 -sharp_yuv -resize 900 0 "$src" -o "$dir/$name.webp"
   done
 done
 
@@ -32,7 +33,7 @@ done
 
 # Social cards: written by build.mjs from the site's own CSS and fonts, photographed by headless Chrome.
 node build.mjs --og >/dev/null
-shots=$(mktemp -d)
+shots=$(mktemp -d "$PWD/.og/shots.XXXXXX")
 trap 'rm -rf "$shots" .og' EXIT
 mkdir -p public/media/og
 for lang in "${langs[@]}"; do

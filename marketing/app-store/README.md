@@ -26,8 +26,8 @@ copy, never "apps", since Snuffle follows websites and services too.
 
 - `copy.js`: the text of every poster in every language, and the font each language uses.
 - `index.html`: the layout. Open it in Chrome for a contact sheet of all languages; `?lang=de&shot=3` shows one poster.
-- `capture.sh`: takes the simulator screenshots into `screens/<lang>/` (git-ignored). The website's phones use the
-  same screenshots (`site/scripts/media.sh`), plus four only it shows, taken for the languages the website has.
+- `capture.sh`: takes the simulator screenshots into `screens/<lang>/` (git-ignored). The website now uses a
+  separate set of captures documented in `site/README.md`. Keep the originals outside this script's output directory.
 - `render.sh`: renders the posters into `out/<lang>/1.png` … `8.png`, plus the 1206 × 2622 copies App Store Connect
   takes in `out/<lang>/upload/` (git-ignored).
 

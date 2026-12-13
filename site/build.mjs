@@ -2,6 +2,7 @@
 // pages from src/pages/, the 404 page, sitemap.xml and llms.txt. No dependencies.
 //   node build.mjs        the site
 //   node build.mjs --og   only the social preview cards, into .og/<code>.html, for scripts/media.sh to photograph
+import { cat, coats, accessories } from "./src/cat.mjs";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { displayLines, languages, loadCopy } from "./src/copy.mjs";
@@ -91,40 +92,10 @@ function title(tag, lines, language, className, em = emOf(lines, language)) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Pieces drawn from the app: the phone, the cat (CatGeometry.swift's 120 × 99 grid), the refresh arrow, platform logos.
+// Pieces drawn from the app: the phone, the platform logos. The cat lives in src/cat.mjs.
 
 const phone = (screen, extra = "") => `<div class="phone"><div class="screen">${screen}<span class="island"></span></div>${extra}</div>`;
 
-// The cat's head on CatGeometry.swift's 120 × 99 grid. `eyes`: "open", "happy", "sleep", or "all" (each in its own group,
-// for site.js to switch between). `look` moves the pupils and `squint` shortens them. `sniff` and `jump` add scent and
-// motion lines.
-function catHead({ eyes = "open", look = [0, 0], squint = false, sniff = false, jump = false } = {}) {
-  const pupils = `<g class="pupils">${[40, 80].map((x) => `<ellipse cx="${x + look[0]}" cy="${61 + look[1]}" rx="2.5" ry="${squint ? 4.8 : 6.6}" fill="#121210"/>`).join("")}</g>`;
-  const open = `${[40, 80].map((x) => `<rect x="${x - 7.5}" y="50.5" width="15" height="21" rx="7.5" fill="var(--yellow)"/>`).join("")}${pupils}`;
-  const arcs = (d) => `<path d="${d}" fill="none" stroke="var(--yellow)" stroke-width="4.5" stroke-linecap="round"/>`;
-  const happy = arcs("M33.5 64Q40 53 46.5 64M73.5 64Q80 53 86.5 64");
-  const sleep = arcs("M33.5 62Q40 67 46.5 62M73.5 62Q80 67 86.5 62");
-  const face = { open, happy, sleep, all: `<g class="eyes-open">${open}</g><g class="eyes-happy">${happy}</g><g class="eyes-sleep">${sleep}</g>` }[eyes];
-  const lines = (className, d, width) => `<path class="${className}" d="${d}" fill="none" stroke="var(--cat)" stroke-width="${width}" stroke-linecap="round"/>`;
-  const ear = "M17 54C15.5 40 17.5 25 22 15C24.2 10 29.2 9.2 32.6 12.4C40.5 19.8 48 27.5 54 35Z";
-  return `<svg class="cat-head" viewBox="0 0 120 99" aria-hidden="true">
-    <g fill="var(--cat)" stroke="var(--cat-line, var(--cat))" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
-    ${face}${sniff ? lines("scent", "M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67", 3) : ""}${jump ? lines("spring", "M-6 6L2 12M8-6L10 4M126 6L118 12M112-6L110 4", 3.5) : ""}<path class="nose" d="M55.5 75H64.5L60 80.5Z" fill="var(--yellow)" stroke="var(--yellow)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-}
-
-const paws = `<span class="paws" aria-hidden="true"><span class="paw"></span><span class="paw"></span></span>`;
-// A cat looking over the top edge of whatever it is placed on; style sets its size, place and paw outline.
-const peek = (className, options) => `<div class="peek ${className}">${catHead(options)}${paws}</div>`;
-
-// The page's one cat, for site.js to clone: the head with every face and what it shows with them, and the paws as a
-// layer of their own, so they can hold the front of an edge the head sits behind (the refresh button).
-const catTemplate = () => `<template id="cat">
-  <div class="peek actor" aria-hidden="true">${catHead({ eyes: "all", sniff: true, jump: true })}<span class="dots"><i></i><i></i><i></i></span><span class="zz">z<small>z</small></span><span class="heart">${icons.heart}</span></div>
-  <div class="peek actor actor-paws" aria-hidden="true">${paws}</div>
-</template>`;
-
-// RefreshButton.swift: the 24pt arrow (its arc trimmed for progress while spinning) and the tick it morphs into.
-const refreshArrow = `<svg class="push-arrow" viewBox="0 0 24 24" aria-hidden="true"><path class="push-arc" pathLength="100" d="M20 12A8 8 0 1 1 17.66 6.34"/><path d="M20 4V8H16"/></svg><svg class="push-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12.5L10.5 16L17.5 8.5"/></svg>`;
 const platforms = {
   posthog: { name: "PostHog", logo: "media/logos/posthog.svg" },
   revenuecat: { name: "RevenueCat", logo: "media/logos/revenuecat.svg" },
@@ -136,7 +107,7 @@ const platforms = {
 };
 const logo = (key) => platforms[key].logo;
 
-// Line icons, drawn in the yellow of the dark sections (site.css).
+// Line icons, styled by site.css.
 const line = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const icons = {
   apple: `<svg viewBox="-1 -0.5 26 26" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>`,
@@ -146,12 +117,6 @@ const icons = {
   down: line(`<path d="M12 4V19M6 13L12 19L18 13"/>`),
   next: line(`<path d="M4 12H19M13 6L19 12L13 18"/>`),
   dashboards: line(`<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>`),
-  // Open source, direct to each platform, keys on device: code brackets, an arrow, a phone.
-  trust: [
-    `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M13.5 4.5L10.5 19.5"/>`,
-    `<path d="M3.5 12H20.5M14 5.5L20.5 12L14 18.5"/>`,
-    `<path d="M6.5 5.3A2.8 2.8 0 0 1 9.3 2.5H14.7A2.8 2.8 0 0 1 17.5 5.3V18.7A2.8 2.8 0 0 1 14.7 21.5H9.3A2.8 2.8 0 0 1 6.5 18.7Z"/><path d="M10.5 5.5H13.5"/>`,
-  ].map(line),
   // What 问问 does, in copy.ask.skills order: a chart, a reply, code, an edit, a bulb, a clock.
   skills: [
     `<path d="M4 20V10M9 20V5M14 20V13M19 20V8"/>`,
@@ -161,16 +126,7 @@ const icons = {
     `<path d="M12 3.5C8 3.5 5.5 6.3 5.5 9.6C5.5 12 6.8 13.4 8 14.6V18H16V14.6C17.2 13.4 18.5 12 18.5 9.6C18.5 6.3 16 3.5 12 3.5Z"/><path d="M9.5 21H14.5"/>`,
     `<circle cx="12" cy="13" r="7.5"/><path d="M12 9V13L14.5 15M9.5 2.5H14.5"/>`,
   ].map(line),
-  heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5C7 16.6 3.5 13.6 3.5 9.6C3.5 7 5.4 5 7.9 5C9.6 5 11.1 6 12 7.4C12.9 6 14.4 5 16.1 5C18.6 5 20.5 7 20.5 9.6C20.5 13.6 17 16.6 12 20.5Z"/></svg>`,
-  // The cat's moods, in copy.cat.moods order: scent, a jump, looking around, reading, a nap, a heart.
-  moods: [
-    `<path d="M8.5 8Q6 12 8.5 16M4.5 5Q-0.5 12 4.5 19M15.5 8Q18 12 15.5 16M19.5 5Q24.5 12 19.5 19"/>`,
-    `<path d="M12 19V5M6.5 10.5L12 5L17.5 10.5M5 21H19"/>`,
-    `<rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/><path d="M8 12H8.01M12 12H12.01M16 12H16.01" stroke-width="3"/>`,
-    `<path d="M4 6.5H20M4 11.5H20M4 16.5H13"/>`,
-    `<path d="M4 6H11L4 14H11M14 12H20L14 19H20"/>`,
-    `<path d="M12 20.5C7 16.6 3.5 13.6 3.5 9.6C3.5 7 5.4 5 7.9 5C9.6 5 11.1 6 12 7.4C12.9 6 14.4 5 16.1 5C18.6 5 20.5 7 20.5 9.6C20.5 13.6 17 16.6 12 20.5Z"/>`,
-  ].map(line),
+
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -324,7 +280,7 @@ ${preloads(language)}
 
 function structuredData(language, copy) {
   const page = url(language);
-  const shots = ["ask", "overview", "after", "reviews", "change", "project", "revenue", "regions", "work"].map((name) => origin + asset(media(language, name)).url);
+  const shots = Object.keys(copy.alt).map((name) => origin + asset(media(language, name)).url);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -346,7 +302,7 @@ function structuredData(language, copy) {
         installUrl: stores.appStore ?? beta.invite,
         image: `${origin}/apple-touch-icon.png`,
         screenshot: shots,
-        featureList: [copy.hero.sub, copy.data.sub, copy.ask.sub, ...copy.ask.skills.map(([name, note]) => `${name}: ${note}`), copy.cat.sub, copy.privacy.sub],
+        featureList: [copy.hero.sub, copy.charts.sub, copy.ask.sub, ...copy.ask.skills.map(([name, note]) => `${name}: ${note}`), copy.cat.sub, copy.privacy.sub],
         publisher: { "@id": `${origin}/#org` },
         sameAs: [repo, ...Object.values(stores).filter(Boolean)],
       },
@@ -360,168 +316,50 @@ function structuredData(language, copy) {
   };
 }
 
-// Interactive overview phone inside the refresh section: mirrors HomeView, ProjectCard, ToDoCard, Odometer,
-// Highlighter, DeltaChip, DayBars, RefreshLift and TabBar from the iOS app.
-function refreshDemo(copy) {
-  const d = copy.cat.demo;
-  const sub = (tpl, val) => esc(tpl.replace("{n}", val));
-  const bars = (heights, hotKey = "") =>
-    `<span class="d-bars"${hotKey ? ` data-bars="${hotKey}"` : ""}>${heights.map((h, i) => `<i style="--h:${h}%"${i === heights.length - 1 ? ' class="d-bar-last"' : ""}></i>`).join("")}</span>`;
-  const odo = (key, val, cls = "") => `<span class="odo${cls ? ` ${cls}` : ""}" data-k="${key}" data-val="${esc(val)}">${esc(val)}</span>`;
-  const trace = `<svg class="d-trace" aria-hidden="true"><rect class="d-trace-line" x="1.5" y="1.5" pathLength="100"/></svg>`;
-  const sIcon = {
-    globe: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12H20.5M12 3.5C14.4 6 15.6 8.8 15.6 12S14.4 18 12 20.5C9.6 18 8.4 15.2 8.4 12S9.6 6 12 3.5Z"/></svg>`,
-    puzzle: `<svg viewBox="0 0 24 24"><path d="M10 4.5A2 2 0 1 1 14 4.5H17.5A1.5 1.5 0 0 1 19 6V9.5A2 2 0 1 1 19 13.5V17.5A1.5 1.5 0 0 1 17.5 19H6.5A1.5 1.5 0 0 1 5 17.5V13.5A2 2 0 1 0 5 9.5V6A1.5 1.5 0 0 1 6.5 4.5Z"/></svg>`,
-    phone: `<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M10.5 6H13.5"/></svg>`,
-    gear: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
-    replay: `<svg viewBox="0 0 24 24"><path d="M4 12A8 8 0 1 0 6.34 6.34M4 4V8H8"/></svg>`,
-    house: `<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 3.2L3.6 10.2A1 1 0 0 0 4.2 12H6V19.5A1.5 1.5 0 0 0 7.5 21H10.5V15.5H13.5V21H16.5A1.5 1.5 0 0 0 18 19.5V12H19.8A1 1 0 0 0 20.4 10.2Z"/></svg>`,
-    coin: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V16.5M14.3 9.7C14.3 8.7 13.3 8.2 12 8.2S9.7 8.8 9.7 9.8C9.7 10.9 10.7 11.4 12 11.8C13.3 12.2 14.4 12.7 14.4 13.9C14.4 15 13.4 15.7 12 15.7S9.6 15.1 9.6 14.1"/></svg>`,
-    star: `<svg viewBox="0 0 24 24"><path d="M12 3.5L14.6 8.8L20.4 9.6L16.2 13.7L17.2 19.5L12 16.7L6.8 19.5L7.8 13.7L3.6 9.6L9.4 8.8Z"/></svg>`,
-    ask: `<svg viewBox="0 0 24 24"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4H17A2.5 2.5 0 0 1 19.5 6.5V14.5A2.5 2.5 0 0 1 17 17H10.5L6.5 20.5V17H7A2.5 2.5 0 0 1 4.5 14.5Z"/><path d="M8.5 12L11 9.5L13 11.5L16 8.5"/></svg>`,
-  };
-  const surfaces = [
-    ["web", sIcon.globe, d.surfaces[0], "17,804", [70, 74, 80, 78, 84, 76, 82, 88, 86, 84, 88, 80, 82, 88]],
-    ["ext", sIcon.puzzle, d.surfaces[1], "3,561", [64, 68, 74, 72, 78, 74, 80, 86, 82, 80, 84, 78, 80, 86]],
-    ["ios", sIcon.phone, d.surfaces[2], "8,546", [60, 65, 72, 70, 76, 72, 78, 84, 80, 78, 82, 76, 78, 84]],
-    ["android", sIcon.phone, d.surfaces[3], "5,697", [56, 62, 68, 66, 72, 68, 74, 80, 76, 74, 78, 72, 74, 80]],
-  ];
-  const surfaceRow = ([key, icon, name, val, heights]) =>
-    `<div class="d-srow"><span class="d-sicon">${icon}</span><span class="d-sname">${esc(name)}</span>${bars(heights)}<span class="d-sval">${odo(key, val)}</span></div>`;
-  const appStoreLogo = `<img src="${asset(logo("appstore")).url}" width="20" height="20" alt="">`;
-  const googlePlayLogo = `<img src="${asset(logo("googleplay")).url}" width="20" height="20" alt="">`;
-  const linearLogo = `<img src="${asset(logo("linear")).url}" width="20" height="20" alt="">`;
-
-  return `<div class="demo-app" aria-hidden="true"
-    data-tpl-status="${esc(d.statusRest)}"
-    data-tpl-ago="${esc(d.statusAgo)}"
-    data-tpl-online="${esc(d.online)}"
-    data-tpl-today="${esc(d.totalToday)}"
-    data-tpl-sales="${esc(d.sales)}">
-    <div class="d-status">
-      <span>09:41</span>
-      <span class="d-status-r">
-        <svg class="d-sig" viewBox="0 0 18 12"><rect x="0.5" y="7" width="3" height="4.5" rx="0.8"/><rect x="5" y="5" width="3" height="6.5" rx="0.8"/><rect x="9.5" y="2.8" width="3" height="8.7" rx="0.8"/><rect x="14" y="0.5" width="3" height="11" rx="0.8"/></svg>
-        <svg class="d-wifi" viewBox="0 0 16 12"><path d="M1.2 4.2A10 10 0 0 1 14.8 4.2M3.8 7A6.2 6.2 0 0 1 12.2 7M6.5 9.8A2.4 2.4 0 0 1 9.5 9.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <svg class="d-bat" viewBox="0 0 26 12"><rect x="0.8" y="1" width="21.5" height="10" rx="2.8" fill="#34c759"/><path d="M23.5 4.2V7.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.4"/><path d="M12.2 2.4L9 6.6H11.6L10.8 9.6L14 5.4H11.4Z" fill="#fff"/></svg>
-      </span>
+// The phone and its selector share one ordered set of real simulator captures.
+function gallery(language, id) {
+  const copy = copies[language.code];
+  const section = copy[id];
+  const ask = id === "ask";
+  const keys = Object.keys(section.examples);
+  const shots = [...keys, ...(ask ? ["detail"] : [])];
+  const frames = shots.map((key) => img(media(language, key), copy.alt[key], { className: key })).join("");
+  const choices = keys.map((key, i) => {
+    const [label, note] = section.examples[key];
+    return `<button type="button" data-show="${key}" aria-pressed="${!i}" aria-controls="${id}-screen">
+      <b>${esc(label)}</b>${icons.next}<span>${esc(note)}</span>
+    </button>`;
+  }).join("");
+  return `<section id="${id}" class="gallery band ${ask ? "ink" : "paper"}"><div class="wrap feature">
+    <div class="pitch">
+      <p class="kicker">${esc(copy.hero.nav[ask ? 1 : 0])}</p>
+      ${title("h2", section.title, language, "t-section")}
+      <p class="lead">${esc(section.sub)}</p>
     </div>
-    <div class="d-body">
-      <div class="d-hdr">
-        <div class="d-hdr-main">
-          <div class="d-titles">
-            <span class="d-title d-title-rest">${esc(d.overview)}</span>
-            <span class="d-title d-title-run"><span>${esc(d.countPrefix)}</span>${odo("count", "1", "d-count-num")}<span>${esc(d.countSuffix)}</span></span>
-          </div>
-          <span class="d-sub">
-            <span class="d-sub-rest" data-sub-rest>${sub(d.statusRest, "1")}</span><span class="d-sub-icon">${sIcon.replay}</span>
-            <span class="d-sub-run">${esc(d.statusAgo)}</span>
-          </span>
-        </div>
-        <span class="d-gear">${sIcon.gear}</span>
-      </div>
-
-      <div class="d-card d-todo">
-        <div class="d-todo-head">${esc(d.todoTitle)}</div>
-        <div class="d-todo-grid">
-          <div class="d-tcell" style="--col:0">
-            <div class="d-tfig"><span class="d-tlogos">${appStoreLogo}${googlePlayLogo}</span>${odo("todo0", "9", "d-tnum")}<i class="d-tdot"></i></div>
-            <div class="d-tcap">${esc(d.todo[0])}</div>
-          </div>
-          <div class="d-tcell" style="--col:1">
-            <div class="d-tfig"><span class="d-tlogos">${linearLogo}</span>${odo("todo1", "6", "d-tnum")}</div>
-            <div class="d-tcap">${esc(d.todo[1])}</div>
-          </div>
-          <div class="d-tcell" style="--col:2">
-            <div class="d-tfig"><span class="d-tlogos">${linearLogo}</span>${odo("todo2", "5", "d-tnum")}</div>
-            <div class="d-tcap">${esc(d.todo[2])}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="d-card d-proj" data-card="lumen">
-        ${trace}
-        <div class="d-phead">
-          <span class="d-pbadge d-pbadge-ink">L</span>
-          <span class="d-pname">Lumen Notes</span>
-          <span class="d-pstate">
-            <span class="d-online"><i class="d-green"></i><span data-online="lumen">${sub(d.online, "56")}</span></span>
-            <span class="d-reading">${esc(d.refreshing)}</span>
-          </span>
-        </div>
-        <div class="d-hero">
-          <div class="d-hero-l">
-            <div class="d-cap" data-today="lumen">${sub(d.totalToday, "5,688")}</div>
-            <div class="d-hero-row">
-              <span class="d-num-wrap d-num-big"><span class="d-hl" data-hl="lumenTotal"></span>${odo("lumenTotal", "1,076,888", "d-big")}</span>
-              <span class="d-chip d-chip-big" data-chip="lumenTotal">+52</span>
-            </div>
-          </div>
-          <div class="d-hero-r">
-            ${bars([62, 66, 76, 78, 84, 78, 86, 92, 90, 88, 90, 84, 86, 91], "lumen")}
-            <span class="d-bcap">${esc(d.days14)}</span>
-          </div>
-        </div>
-        <div class="d-div"></div>
-        <div class="d-surfaces">
-          ${surfaces.map(surfaceRow).join("")}
-          <div class="d-sep"><span>${esc(d.separate)}</span><i></i></div>
-          ${surfaceRow(["visitors", sIcon.globe, d.surfaces[4], "63,825", [68, 72, 78, 75, 82, 76, 84, 90, 86, 84, 88, 82, 84, 90]])}
-        </div>
-        <div class="d-div"></div>
-        <div class="d-stats">
-          <div class="d-stat">
-            <div class="d-stat-h"><span>${esc(d.stats[0])}</span><span class="d-chip" data-chip="activeToday">+175</span></div>
-            <span class="d-num-wrap"><span class="d-hl" data-hl="activeToday"></span>${odo("activeToday", "33,592", "d-mid")}</span>
-            <div class="d-ref d-up">▲ 6.4%</div>
-          </div>
-          <div class="d-stat">
-            <div class="d-stat-h"><span>${esc(d.stats[1])}</span><span class="d-chip" data-chip="active7d">+70</span></div>
-            <span class="d-num-wrap"><span class="d-hl" data-hl="active7d"></span>${odo("active7d", "127,337", "d-mid")}</span>
-            <div class="d-ref d-up">▲ 28.5%</div>
-          </div>
-          <div class="d-stat">
-            <div class="d-stat-h"><span>${esc(d.stats[2])}</span><span class="d-chip" data-chip="revenue">+$192</span></div>
-            <span class="d-num-wrap"><span class="d-hl" data-hl="revenue"></span>${odo("revenue", "$3,392", "d-mid")}</span>
-            <div class="d-ref" data-sales="lumen">${sub(d.sales, "19")}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="d-card d-proj" data-card="pocket">
-        ${trace}
-        <div class="d-phead">
-          <span class="d-pbadge d-pbadge-coral">P</span>
-          <span class="d-pname">Pocket Ferry</span>
-          <span class="d-pstate">
-            <span class="d-online"><i class="d-green"></i><span data-online="pocket">${sub(d.online, "1")}</span></span>
-            <span class="d-reading">${esc(d.refreshing)}</span>
-          </span>
-        </div>
-        <div class="d-hero">
-          <div class="d-hero-l">
-            <div class="d-cap" data-today="pocket">${sub(d.totalToday, "25")}</div>
-            <div class="d-hero-row">
-              <span class="d-num-wrap d-num-big"><span class="d-hl" data-hl="pocketTotal"></span>${odo("pocketTotal", "2,365", "d-big")}</span>
-              <span class="d-chip d-chip-big" data-chip="pocketTotal">+0</span>
-            </div>
-          </div>
-          <div class="d-hero-r">
-            ${bars([48, 52, 62, 58, 72, 66, 76, 84, 80, 78, 84, 74, 76, 86], "pocket")}
-            <span class="d-bcap">${esc(d.days14)}</span>
-          </div>
-        </div>
-      </div>
+    <div class="choices">
+      ${choices}
+      ${ask ? `<button type="button" class="breakdown" aria-expanded="false" aria-controls="ask-screen" data-more="${esc(section.expand)}" data-less="${esc(section.collapse)}">${esc(section.expand)}</button>` : ""}
     </div>
-
-    <div class="d-tabbar">
-      <div class="d-tab d-tab-on"><span class="d-ticon">${sIcon.house}</span><span>${esc(d.tabs[0])}</span></div>
-      <div class="d-tab"><span class="d-ticon">${sIcon.coin}</span><span>${esc(d.tabs[1])}</span></div>
-      <div class="d-tab-gap"></div>
-      <div class="d-tab"><span class="d-ticon">${sIcon.star}<i class="d-tab-dot"></i></span><span>${esc(d.tabs[2])}</span></div>
-      <div class="d-tab"><span class="d-ticon">${sIcon.ask}</span><span>${esc(d.tabs[3])}</span></div>
-      <span class="d-home-bar"></span>
+    <div class="preview" id="${id}-screen">
+      ${phone(frames)}
+      <small>${esc(copy.demo)}</small>
     </div>
+  </div>${ask ? `<ul class="wrap skills">${section.skills.map(([name, note], i) =>
+    `<li>${icons.skills[i]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("")}</ul>` : ""}</section>`;
+}
+
+function wardrobe(copy) {
+  const { cat } = copy;
+  const options = (kind, keys, labels, name) => `<fieldset>
+    <legend>${esc(name)}</legend>
+    ${keys.map((key, i) => `<button type="button" data-${kind}="${key}"${kind === "move" ? "" : ` aria-pressed="${kind === "fur" && !i}"`}>
+      ${kind === "fur" ? `<i class="swatch ${key}"></i>` : ""}${esc(labels[i])}</button>`).join("")}
+  </fieldset>`;
+  return `<div class="dresser">
+    ${options("fur", coats, cat.coats, cat.coat)}
+    ${options("wear", accessories, cat.accessories, cat.wear)}
+    ${options("move", ["sniff", "jump", "read", "nap", "purr"], cat.moods, cat.play)}
+    <p>${esc(cat.hint)}</p>
   </div>`;
 }
 
@@ -529,69 +367,42 @@ function home(language) {
   const copy = copies[language.code];
   const m = (name) => media(language, name);
   const logoImg = (key, size) => `<img src="${asset(logo(key)).url}" width="${size}" height="${size}" alt="">`;
-
-  // Seven services as stickers around the phone, with --x/--y (in phone widths) for each (site.css).
-  const stickers = [["posthog", -0.68, 0.85], ["appstore", -0.62, 1.2], ["linear", -0.68, 1.55], ["revenuecat", 0.6, 0.3],
-    ["stripe", 0.66, 0.65], ["googleplay", 0.6, 1.0], ["github", 0.66, 1.35]]
-    .map(([key, x, y], index) => `<span class="sticker-logo" style="--x:${x};--y:${y};--r:${index % 2 ? 6 : -7}deg;--d:${0.35 + index * 0.07}s">${logoImg(key, 64)}</span>`).join("");
-
-  // The four kinds of data, each with its two ways in, what it brings and a screen of it.
   const ways = copy.data.ways;
   const stripeWay = process.env.STRIPE_SIGN_IN === "1" ? ways.signIn : ways.key;
   const groups = [
-    ["users", [["posthog", ways.signIn], ["dashboards", ways.included]], "project"],
-    ["revenue", [["revenuecat", ways.key], ["stripe", stripeWay]], "revenue"],
-    ["stores", [["appstore", ways.search], ["googleplay", ways.google]], "regions"],
-    ["work", [["github", ways.signIn], ["linear", ways.signIn]], "work"],
-  ].map(([key, sources, shot]) => {
+    ["users", [["posthog", ways.signIn], ["dashboards", ways.included]]],
+    ["revenue", [["revenuecat", ways.key], ["stripe", stripeWay]]],
+    ["stores", [["appstore", ways.search], ["googleplay", ways.google]]],
+    ["work", [["github", ways.signIn], ["linear", ways.signIn]]],
+  ].map(([key, sources]) => {
     const group = copy.data.groups[key];
     const items = sources.map(([source, how]) => {
-      const [mark, name] = source === "dashboards" ? [`<span class="glyph">${icons.dashboards}</span>`, copy.data.dashboards] : [logoImg(source, 38), platforms[source].name];
-      return `<li class="source">${mark}<span><b>${esc(name)}</b><span class="how">${esc(how)}</span></span></li>`;
+      const [mark, name] = source === "dashboards" ? [icons.dashboards, copy.data.dashboards] : [logoImg(source, 34), platforms[source].name];
+      return `<li>${mark}<span><b>${esc(name)}</b><small>${esc(how)}</small></span></li>`;
     }).join("");
-    return `<article class="group">
-      <div class="group-card">
-        ${title("h3", group.title, language, "t-group")}
-        <ul class="sources">${items}</ul>
-        <ul class="tags">${group.tags.map((tag) => `<li>${esc(tag)}</li>`).join("")}</ul>
-      </div>
-      <div class="group-shot">${phone(img(m(shot), copy.alt[shot]))}</div>
-    </article>`;
+    return `<article class="group"><h3>${esc(group.title)}</h3><ul>${items}</ul><p>${group.tags.map(esc).join(" · ")}</p></article>`;
   }).join("");
 
-  // 问问: three questions and their answers (tabs on phones), then what else it does.
-  const answers = [["ask", "ask"], ["reviews", "reviews"], ["change", "change"]].map(([shot, alt], index) => `<figure class="answer" id="answer-${index}" role="tabpanel">
-      <p class="bubble">${esc(copy.ask.questions[index])}</p>
-      ${phone(img(m(shot), copy.alt[alt]))}
-    </figure>`).join("");
-  const tabs = copy.ask.tabs.map((tab, index) => `<button type="button" role="tab" aria-controls="answer-${index}" aria-selected="${index === 0}">${esc(tab)}</button>`).join("");
-  const skills = copy.ask.skills.map(([name, note], index) => `<li>${icons.skills[index]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("");
-
-  // The cat's moods: the cat hops onto the one picked and plays it (site.js).
-  const moods = ["sniff", "jump", "around", "read", "nap", "purr"].map((key, index) => `<li><button class="mood" type="button" data-mood="${key}">
-      ${icons.moods[index]}<b>${esc(copy.cat.moods[index][0])}</b><span class="when">${esc(copy.cat.moods[index][1])}</span></button></li>`).join("");
-
-  const wordEm = emOf(copy.privacy.rows.map(([word]) => word), language);
   const facts = copy.privacy.rows.map(([word, note], index, rows) => `<div class="fact">
-      ${title("dt", word, language, "t-word", wordEm)}
-      <dd>${esc(note)}${index === rows.length - 1 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
+      <dt>${esc(word)}</dt><dd>${esc(note)}${index === rows.length - 1 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
     </div>`).join("");
-
+  const links = ["charts", "ask", "cat", "data"].map((key, i) => `<a href="#${key}">${esc(copy.hero.nav[i])}</a>`).join("");
   const script = language === english ? redirect(`function(p){return p!=="en"&&"/"+p.toLowerCase()+"/"}`) : "";
   return `${head(language, copy, { title: copy.meta.title, description: copy.meta.description, script })}
 <script type="application/ld+json">${JSON.stringify(structuredData(language, copy)).replace(/</g, "\\u003c")}</script>
 </head>
 <body>
-<div class="hero">
-  <header class="bar wrap">
-    ${brand(language.path)}
-    <nav class="tools">
-      <a class="icon-link" href="${repo}" aria-label="GitHub">${icons.github}</a>
-      ${switcher(otherOf(language), otherOf(language).path)}
-    </nav>
-  </header>
-  <main id="top">
-  <section class="intro wrap">
+<header class="bar wrap">
+  ${brand(language.path)}
+  <nav class="jump-links">${links}</nav>
+  <nav class="tools">
+    <a class="icon-link" href="${repo}" aria-label="GitHub">${icons.github}</a>
+    ${switcher(otherOf(language), otherOf(language).path)}
+  </nav>
+</header>
+<main id="top">
+<section class="hero">
+  <div class="intro wrap">
     <div class="pitch">
       ${title("h1", copy.hero.title, language, "t-hero")}
       <p class="lead">${esc(copy.hero.sub)}</p>
@@ -599,54 +410,36 @@ function home(language) {
       ${scan(copy)}
     </div>
     <div class="stage">
-      ${phone(img(m("ask"), copy.alt.ask, { eager: true }))}
-      ${peek("hero-cat")}
-      <p class="question" aria-hidden="true">${esc(copy.ask.questions[0])}</p>
-      ${stickers}
+      <svg class="trace" viewBox="0 0 600 480" aria-hidden="true">
+        <path d="M5 362C50 353 70 273 102 282S145 340 192 292S285 180 340 187S430 244 475 160S543 121 586 44"/>
+        <circle cx="102" cy="282" r="9"/><circle cx="475" cy="160" r="9"/><path d="m552 56 36-16 7 39"/>
+      </svg>
+      ${["posthog", "revenuecat", "stripe", "appstore"].map(key => `<span class="sticker ${key}">${logoImg(key, 56)}</span>`).join("")}
+      ${phone(img(m("overview"), copy.alt.overview, { eager: true }) + img(m("after"), copy.alt.after, { className: "after" }),
+        `<button class="refresh" aria-label="${esc(copy.hero.refresh)}" type="button"><span>${esc(copy.hero.hint)}</span></button>`)}
+      ${cat(esc(copy.cat.pet))}
     </div>
-  </section>
-  <ul class="trust">${copy.trust.map((label, index) => `<li>${icons.trust[index]}<b>${esc(label)}</b></li>`).join("")}</ul>
-</div>
-
-<section class="band paper data">
-  <div class="wrap">
+  </div>
+</section>
+${gallery(language, "charts")}
+${gallery(language, "ask")}
+<section class="band yellow tailor" id="cat">
+  <div class="wrap atelier">
     <div class="pitch">
-      ${title("h2", copy.data.title, language, "t-section")}
-      <p class="lead">${esc(copy.data.sub)}</p>
+      <p class="kicker">${esc(copy.hero.nav[2])}</p>
+      ${title("h2", copy.cat.title, language, "t-section")}
+      <p class="lead">${esc(copy.cat.sub)}</p>
+      <div class="sample">${phone(img(m("wardrobe"), copy.alt.wardrobe))}</div>
     </div>
+    ${wardrobe(copy)}
+  </div>
+</section>
+<section class="band paper" id="data">
+  <div class="wrap">
+    <div class="pitch">${title("h2", copy.data.title, language, "t-section")}</div>
     <div class="groups">${groups}</div>
   </div>
 </section>
-
-<section class="band ink ask">
-  <div class="wrap">
-    <div class="pitch">
-      ${title("h2", copy.ask.title, language, "t-section")}
-      <p class="lead">${esc(copy.ask.sub)}</p>
-    </div>
-    <div class="tabs" role="tablist">${tabs}</div>
-    <div class="answers" data-on="0">${answers}</div>
-    <ul class="skills">${skills}</ul>
-  </div>
-</section>
-
-<section class="band yellow cat">
-  <div class="wrap">
-    <div class="split">
-      <div class="pitch">
-        ${title("h2", copy.cat.title, language, "t-section")}
-        <p class="lead">${esc(copy.cat.sub)}</p>
-      </div>
-      <div class="demo" data-state="rest">
-        ${phone(refreshDemo(copy),
-          `<button class="push" type="button" aria-label="${esc(copy.cat.button)}">${refreshArrow}</button>`)}
-      </div>
-    </div>
-    <ul class="moods">${moods}</ul>
-    <p class="tease">${esc(copy.cat.tease)}</p>
-  </div>
-</section>
-
 <section class="band ink privacy">
   <div class="wrap">
     <div class="pitch">
@@ -673,7 +466,6 @@ function home(language) {
 </section>
 </main>
 ${footer(copy, language)}
-${catTemplate()}
 <script src="${asset("site.js").url}" defer></script>
 </body>
 </html>
@@ -802,7 +594,7 @@ function ogCard(language) {
   ${title("div", copy.hero.title, language, "t-og")}
   <div class="og-brand"><img src="${rel("apple-touch-icon.png")}" alt=""><span>Snuffle</span></div>
 </div>
-<div class="og-stage">${phone(`<img src="${rel(media(language, "overview"))}" alt="">`)}${peek("hero-cat", {})}</div>
+<div class="og-stage">${phone(`<img src="${rel(media(language, "overview"))}" alt="">`)}${cat(esc(copy.cat.pet))}</div>
 </body></html>`;
 }
 

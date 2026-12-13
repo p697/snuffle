@@ -1,17 +1,17 @@
 #!/bin/bash
-# Takes the simulator screenshots the posters and the website use, for each language, into screens/<lang>/:
-#   home-rest.png    the home screen at rest                                   (poster 1, website)
-#   ask.png          问问 answering copy.js's ask.question                      (poster 2, website)
-#   home.png         home right after a refresh that found something, cat out   (poster 3, website)
-#   reviews-ask.png  问问 answering copy.js's reviews.question                  (poster 4, website)
-#   money-today.png  the revenue tab on 今天                                    (poster 6, website)
+# Takes the simulator screenshots for the posters, for each language, into screens/<lang>/:
+#   home-rest.png    the home screen at rest                                   (poster 1)
+#   ask.png          问问 answering copy.js's ask.question                      (poster 2)
+#   home.png         home right after a refresh that found something, cat out   (poster 3)
+#   reviews-ask.png  问问 answering copy.js's reviews.question                  (poster 4)
+#   money-today.png  the revenue tab on 今天                                    (poster 6)
 #   store.png        the 商店 tab                                               (poster 7)
 # and, for the languages the website has (site/src/i18n/<lang>.json):
 #   project.png      Lumen Notes' project page with its PostHog dashboards
 #   regions.png      商店's regions sheet for Lumen Notes
 #   ask-change.png   问问 answering the site's shots.change (it edits a card)
 #   ask-work.png     问问 answering the site's shots.work (releases and what is next, from GitHub and Linear)
-# site/scripts/media.sh turns them into the website's images.
+# The current website has its own capture list (site/README.md).
 #
 # Needs: a booted iPhone 17 Pro Max simulator (1320 × 2868) with a debug build of the app installed, python3 with
 # Pillow, and the server running locally with model keys (ASK_SERVER; README.md › Making them).
