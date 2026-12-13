@@ -381,7 +381,8 @@ struct AskScrim: View {
         VStack(spacing: 0) {
             LinearGradient(colors: [Palette.paper.opacity(0), Palette.paper], startPoint: .top, endPoint: .bottom)
                 .frame(height: 20)
-            Palette.paper
+            // The scroll view can draw past the safe area. Extend only the opaque backing to the screen edge.
+            Palette.paper.ignoresSafeArea(.container, edges: .bottom)
         }
         .frame(height: height + 4)
         .allowsHitTesting(false)
