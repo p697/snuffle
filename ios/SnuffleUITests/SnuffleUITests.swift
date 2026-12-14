@@ -811,6 +811,25 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// XCTest can report a visible metric tile as unhittable. Swiping again at the top starts a refresh.
+    private func tapMetricTile(_ tile: XCUIElement, in app: XCUIApplication) {
+        let window = app.frame
+        let viewport = window.insetBy(dx: 0, dy: window.height * 0.15)
+        for attempt in 0...6 {
+            if tile.exists {
+                let frame = tile.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if !frame.isEmpty, viewport.contains(center) {
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: center.x - window.minX, dy: center.y - window.minY)).tap()
+                    return
+                }
+            }
+            if attempt < 6 { app.swipeDown() }
+        }
+        XCTFail("Expected the metric tile to be visible above the tab bar")
+    }
+
     func testTabsAndReply() {
         let app = launch()
         refresh(app)
@@ -863,10 +882,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["每日新增 · 按平台"].waitForExistence(timeout: 5))
         attach(app, name: "project-detail-week")
         // Each number says how it is counted.
-        let tile = app.buttons["tile-active_week"]
-        for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
-        tile.tap()
+        tapMetricTile(app.buttons["tile-active_week"], in: app)
         XCTAssertTrue(app.staticTexts["一句话"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["7 日活跃"].exists)
         XCTAssertTrue(app.buttons["metricSheetExplain"].exists, "问问 explains it")
         attach(app, name: "metric-sheet")
         // The parts, the HogQL and the editor wait folded.
@@ -4217,8 +4235,7 @@ final class SnuffleUITests: XCTestCase {
         // 问问讲讲 asks right away.
         leaveAsk(app, to: "tab-today")
         let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
-        for _ in 0..<6 where !tile.isHittable { app.swipeDown() }
-        tile.tap()
+        tapMetricTile(tile, in: app)
         let explain = app.buttons["metricSheetExplain"]
         XCTAssertTrue(explain.waitForExistence(timeout: 5))
         explain.tap()
