@@ -31,24 +31,32 @@ def output(*cmd):
 
 def bounded(cmd, seconds, **kwargs):
     """Run `cmd` with a hard limit, since macOS has no `timeout`: past `seconds` its whole process group gets
-    SIGTERM, then SIGKILL 30 s later, and the result exits 124 like `timeout -k 30`."""
+    SIGTERM, then SIGKILL 30 s later, and the result exits 124 like `timeout -k 30`. Like `timeout`, a command
+    that ends in time leaves its background processes alone (simulators and build services outlive it)."""
     process = sp.Popen(cmd, start_new_session=True, **kwargs)
     try:
         return sp.CompletedProcess(cmd, process.wait(seconds))
     except sp.TimeoutExpired:
         print(f"Stopped {cmd[0]} after {seconds} s", flush=True)
-        os.killpg(process.pid, signal.SIGTERM)
+        stop(process, signal.SIGTERM)
         try:
             process.wait(30)
         except sp.TimeoutExpired:
             pass
-        return sp.CompletedProcess(cmd, 124)
-    finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop(process, signal.SIGKILL)
         process.wait()
+        return sp.CompletedProcess(cmd, 124)
+    except BaseException:
+        stop(process, signal.SIGKILL)
+        process.wait()
+        raise
+
+
+def stop(process, sig):
+    try:
+        os.killpg(process.pid, sig)
+    except ProcessLookupError:
+        pass
 
 
 def run(*cmd, seconds=180):
@@ -224,10 +232,9 @@ def execute(device, lane, path, full):
         return {}
     udid = device["udid"]
     started = time.monotonic()
-    if device["state"] == "Shutdown":
-        run("xcrun", "simctl", "boot", udid)
     try:
-        run("xcrun", "simctl", "bootstatus", udid)
+        # Boots a shut-down simulator and waits until it is ready, which a separate `boot` does not.
+        run("xcrun", "simctl", "bootstatus", udid, "-b", seconds=600)
         if os.getenv("SNUFFLE_SEED_PHOTOS") == "1" and (full or PHOTO in tests):
             seed(udid)
         args = []
