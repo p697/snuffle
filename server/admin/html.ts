@@ -56,12 +56,7 @@ function icon(path: string) {
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 
-// The cat from the app's model-official asset, in the default lemon accent.
-const brand = html`<span class="mark" aria-hidden="true"><svg viewBox="4 2 112 102" width="32" height="32">
-  <g fill="#121210"><path d="M17 54Q15 31 22 15Q25 6 33 12Q44 22 54 35Z M103 54Q105 31 98 15Q95 6 87 12Q76 22 66 35Z"/>
-  <path d="M50 30H70C92 30 110 42 110 58V64C110 86 93 97 60 97S10 86 10 64V58C10 42 28 30 50 30Z"/></g>
-  <g fill="#ffdd33"><rect x="32" y="50" width="16" height="22" rx="8"/><rect x="72" y="50" width="16" height="22" rx="8"/></g>
-  <path stroke="#121210" stroke-width="4.8" stroke-linecap="round" d="M40 56v10m40-10v10"/></svg></span>
+const brand = html`<img class="mark" src="/icon.png" width="44" height="44" alt="">
   <span class="wordmark">Snuffle<small>问问后台</small></span>`;
 
 type Section = string | { path: string; env: string };
@@ -93,6 +88,7 @@ export function page(title: string, body: Html, nav: Section | null, status = 20
     : workspace(title, body, nav);
   const document = html`<!doctype html>
 <html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/icon.png">
 <meta name="robots" content="noindex"><title>${title} · Snuffle 后台</title><style>${new Html(styles)}</style></head>
 <body>${content}</body></html>`;
   return new Response(document.value, { status, headers: { ...HEADERS, ...headers } });

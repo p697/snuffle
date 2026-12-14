@@ -339,9 +339,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   is the app's own.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
-- `scripts/render-icon.swift` — draws the icon (light, dark and tinted) with the app's own cat
-  (`Snuffle/Design/CatGeometry.swift`) and writes every copy: the app icons, the site's favicon and touch icons, and
-  the logo in the store screenshots. Its first lines say how to run it.
+- `marketing/app-store/logos/snuffle.png` is the full-resolution icon master and the poster logo. From the repository
+  root, run `swift ios/scripts/render-icon.swift` to export the three app appearances, the shared in-app mark,
+  site icons, admin icon and Stripe app icon. Then run `site/scripts/media.sh --cards-only` to refresh the social cards.
+  The interactive cat and widgets still use `Snuffle/Design/CatGeometry.swift`.
 - `scripts/localization.py` — syncs, checks and fills the string catalogs (see "Localization").
 
 ## Composing a question

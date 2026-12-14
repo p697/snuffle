@@ -62,6 +62,8 @@ The home page uses 1320 × 2868 PNGs captured on a simulator with the debug app,
 - For `regions`, launch with `-tab reviews -storeProject "Lumen Notes" -pickRegions`. For `reply`, open a review and leave the draft in the editor. For `wardrobe`, choose the orange tabby in Cat Style.
 - Ask uses five scripted conversations displayed in the app. The examples show daily signups with sources expanded (`ask`), a revenue comparison (`change`), the trial funnel (`stages`), cohort retention (`retention`) and a release-informed draft (`feedback`). The captures used temporary synthetic fixtures based on `AskPanelFixture` and `AskStore`. Keep the question, chart, source counts, related review and gallery caption consistent when replacing them.
 
+For an icon-only update, run `swift ios/scripts/render-icon.swift` from the repository root, then `site/scripts/media.sh --cards-only`. This reuses the current app captures.
+
 Run `SCREENS=/absolute/path/to/screens ./scripts/media.sh [lang ...]` from `site/`. It converts the captures to WebP and renders each language's 1200 × 630 card using cwebp, Google Chrome and Python with Pillow. The poster capture directory has a different set of screens and gets cleared on each capture.
 
 ## Interaction checks
