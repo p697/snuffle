@@ -11,7 +11,7 @@ import subprocess as sp
 import time
 
 import ios_verify
-from ios_verify import IOS, ROOT, output, run
+from ios_verify import IOS, ROOT, bounded, output, run
 import testflight_status
 
 
@@ -84,10 +84,10 @@ def upload(archive_path, receipt, record):
         log = logs / f"upload-{time.time_ns()}.log"
         print("Uploading. Private log:", log)
         with log.open("w") as stream:
-            result = sp.run(["timeout", "-k", "30", "900", "xcodebuild", "-exportArchive", "-quiet",
-                             "-archivePath", str(archive_path), "-exportOptionsPlist", "ExportOptions.plist",
-                             "-exportPath", str(log.with_suffix(".export")), "-allowProvisioningUpdates"],
-                            stdout=stream, stderr=sp.STDOUT)
+            result = bounded(["xcodebuild", "-exportArchive", "-quiet",
+                              "-archivePath", str(archive_path), "-exportOptionsPlist", "ExportOptions.plist",
+                              "-exportPath", str(log.with_suffix(".export")), "-allowProvisioningUpdates"],
+                             900, stdout=stream, stderr=sp.STDOUT)
         message = log.read_text(errors="replace")
         if result.returncode == 0:
             record.update(stage="accepted", acceptedAt=time.time())

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess as sp
 import tempfile
 import time
@@ -28,8 +29,32 @@ def output(*cmd):
     return sp.check_output(cmd, text=True).strip()
 
 
+def bounded(cmd, seconds, **kwargs):
+    """Run `cmd` with a hard limit, since macOS has no `timeout`: past `seconds` its whole process group gets
+    SIGTERM, then SIGKILL 30 s later, and the result exits 124 like `timeout -k 30`."""
+    process = sp.Popen(cmd, start_new_session=True, **kwargs)
+    try:
+        return sp.CompletedProcess(cmd, process.wait(seconds))
+    except sp.TimeoutExpired:
+        print(f"Stopped {cmd[0]} after {seconds} s", flush=True)
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(30)
+        except sp.TimeoutExpired:
+            pass
+        return sp.CompletedProcess(cmd, 124)
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+
 def run(*cmd, seconds=180):
-    sp.run(["timeout", "-k", "30", str(seconds), *cmd], check=True)
+    result = bounded(cmd, seconds)
+    if result.returncode:
+        raise sp.CalledProcessError(result.returncode, cmd)
 
 
 def choose_devices(runtimes, wanted, parallel):
