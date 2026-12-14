@@ -636,8 +636,9 @@ The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses 
    permission and shared navigation flows) and add `--purchases` when purchasing changed. Use `--smoke-only`
    only when no extra UI cases apply. Complete any required Duo visual QA separately.
 2. Before distributing a build to external testers or submitting to App Store review, use full regression for
-   the release commit. The `iOS full regression` workflow runs nightly on `main` and can be started early with
-   `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
+   the release commit. Start the `iOS full regression` workflow on `main` with
+   `gh workflow run ios-regression.yml --ref main`. The UI suite now outgrows its 90-minute run on one
+   hosted simulator, so split it across runners or run full verification locally until that is fixed. Add `-f purchases=true` when purchasing changes. Check for a
    successful run with `gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url`.
    A purchase change needs a run titled `iOS full regression (with purchases)`. For local full verification,
    also run the SnuffleKit tests.
