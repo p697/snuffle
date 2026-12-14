@@ -1,29 +1,37 @@
 import SwiftUI
 
-/// The system refresh control can keep the overview pinned below its resting position on Duo
-/// even after the action returns. Observe the scroll view's own drag without changing its insets.
-struct OverviewPullGesture: ViewModifier {
-    let refresh: () -> Void
+extension View {
+    /// Pull to refresh without the system refresh control. `UIRefreshControl` can stay pinned with a frozen spinner when
+    /// the app leaves the front, or the Duo changes posture, while its action is still running, and only a scroll
+    /// clears it. This reads the scroll view's natural overscroll on release and starts `action` without holding the
+    /// list down; the page or the refresh button shows the progress.
+    func pullToRefresh(_ action: @escaping () -> Void) -> some View {
+        modifier(PullToRefresh(action: action))
+    }
+}
+
+private struct PullToRefresh: ViewModifier {
+    let action: () -> Void
     @Environment(\.accent) private var accent
     @Environment(\.pageShown) private var shown
     @Environment(\.scenePhase) private var scene
-    @State private var pull = OverviewPull()
+    @State private var pull = ScrollPull()
 
     func body(content: Content) -> some View {
         content
             .scrollBounceBehavior(.always, axes: .vertical)
-            .onScrollGeometryChange(for: OverviewPull.Sample.self) { geometry in
-                OverviewPull.Sample(geometry)
+            .onScrollGeometryChange(for: ScrollPull.Sample.self) { geometry in
+                ScrollPull.Sample(geometry)
             } action: { _, sample in
                 pull.move(to: sample)
             }
             .onScrollPhaseChange { _, phase, context in
                 guard shown, scene == .active else { return }
-                if pull.transition(to: phase, at: .init(context.geometry)) { refresh() }
+                if pull.transition(to: phase, at: .init(context.geometry)) { action() }
             }
-            .onChange(of: scene) { pull = OverviewPull() }
-            .onChange(of: shown) { pull = OverviewPull() }
-            .onDisappear { pull = OverviewPull() }
+            .onChange(of: scene) { pull = ScrollPull() }
+            .onChange(of: shown) { pull = ScrollPull() }
+            .onDisappear { pull = ScrollPull() }
             .overlay(alignment: .top) {
                 if pull.hint != .hidden {
                     let armed = pull.hint == .armed
@@ -40,10 +48,10 @@ struct OverviewPullGesture: ViewModifier {
     }
 }
 
-struct OverviewPull {
+struct ScrollPull {
     enum Hint { case hidden, pulling, armed }
 
-    /// Keep per-frame work independent of the number of cards. Only publish threshold or layout changes.
+    /// Keep per-frame work independent of the page's content. Only publish threshold or layout changes.
     struct Sample: Equatable {
         let size: CGSize
         let top: CGFloat
@@ -66,7 +74,7 @@ struct OverviewPull {
 
     mutating func move(to sample: Sample) {
         guard let start else { return }
-        guard sample.sameViewport(as: start) else { self = OverviewPull(); return }
+        guard sample.sameViewport(as: start) else { self = ScrollPull(); return }
         hint = sample.hint
     }
 
@@ -76,7 +84,7 @@ struct OverviewPull {
             hint = sample.hint
             return false
         }
-        defer { self = OverviewPull() }
+        defer { self = ScrollPull() }
         guard let start, phase == .decelerating || phase == .idle else { return false }
         // Use the actual release position, even if the last geometry notification was coalesced.
         return sample.sameViewport(as: start) && sample.hint == .armed

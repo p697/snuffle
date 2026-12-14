@@ -18,10 +18,9 @@ struct HomeView: View {
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
     @State private var editingToDos = false
-    /// The project pages open on top of the overview (compact / single-column modes).
+    /// The open project: pushed on the overview in one column, shown in the right pane on dual-pane layouts. One
+    /// state for both, so folding or unfolding never rewrites a navigation path mid-rotation.
     @State private var path: [UUID] = []
-    /// Active project displayed in the right detail pane on iPhone Duo inner landscape.
-    @State private var selectedProjectId: UUID?
     /// Expands the right detail pane across the full inner display for multi-chart dashboard inspection.
     @State private var detailFullWidth = false
     @State private var searchStore = GlobalSearchStore()
@@ -33,7 +32,7 @@ struct HomeView: View {
     /// Resolves the project shown in the right detail pane on dual-pane layouts.
     private var activeDetailProject: Project? {
         let unlocked = model.projects.filter { !model.isLocked($0) }
-        if let selectedProjectId, let match = unlocked.first(where: { $0.id == selectedProjectId }) {
+        if let id = path.last, let match = unlocked.first(where: { $0.id == id }) {
             return match
         }
         return unlocked.first
@@ -47,109 +46,106 @@ struct HomeView: View {
         let canReorder = cards.count > 1
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
         let searching = sheets.homeSearching
-        NavigationStack(path: $path) {
-            Group {
-                if searching {
-                    VStack(spacing: 0) {
-                        expandedSearchHeader
-                        GlobalSearchView(
-                            store: searchStore,
-                            openProject: { project, board in
-                                closeSearch()
-                                model.openBoards[project.id] = board
-                                if adaptive.usesDualPane {
-                                    selectedProjectId = project.id
-                                } else {
-                                    path = [project.id]
-                                }
-                            },
-                            dismissSearch: closeSearch
-                        )
-                        .transition(.opacity.combined(with: .offset(y: 10)))
-                    }
-                    .readableWidth(720, active: adaptive.isRegularWidth)
-                    .background(Palette.paper)
-                } else if adaptive.usesDualPane, let detailProject = activeDetailProject {
-                    if detailFullWidth {
-                        NavigationStack {
-                            ProjectDetailView(project: detailProject, embedded: true, fullWidth: $detailFullWidth)
-                                .id(detailProject.id)
-                        }
-                        .background(Palette.paper)
+        let list = { (dualPane: Bool, activeId: UUID?) in
+            overviewList(cards: cards, todos: todos, hasSources: !todos.isEmpty || !more.isEmpty, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: dualPane, activeId: activeId)
+        }
+        // Two layouts, never nested: a navigation stack inside the overview's bound stack makes SwiftUI compare the
+        // two paths when the posture changes, and it traps (`AnyNavigationPath.Error.comparisonTypeMismatch`).
+        Group {
+            if adaptive.usesDualPane, searching {
+                search
+            } else if adaptive.usesDualPane, let detailProject = activeDetailProject {
+                if detailFullWidth {
+                    detail(detailProject)
                         .transition(.opacity)
-                    } else {
-                        HStack(spacing: 0) {
-                            overviewList(cards: cards, todos: todos, hasSources: !todos.isEmpty || !more.isEmpty, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
-                                .frame(width: adaptive.leadingPaneWidth)
-                            PaneDivider()
-                            NavigationStack {
-                                ProjectDetailView(project: detailProject, embedded: true, fullWidth: $detailFullWidth)
-                                    .id(detailProject.id)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .background(Palette.paper)
-                    }
                 } else {
-                    overviewList(cards: cards, todos: todos, hasSources: !todos.isEmpty || !more.isEmpty, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: false, activeId: nil)
-                }
-            }
-            .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0), value: searching)
-            .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.28), value: detailFullWidth)
-            .navigationDestination(for: UUID.self) { id in
-                if let project = model.projects.first(where: { $0.id == id }) {
-                    ProjectDetailView(project: project)
-                }
-            }
-            .sheet(item: $settingsSheet) { sheet in
-                SettingsView(path: sheet == .projects ? [.projects] : [])
-            }
-            .sheet(item: $editingCard) { project in CardEditor(project: project) }
-            .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
-            .sheet(isPresented: $adding) { AddProjectFlow(model: model).disableVerticalToolbarIfAvailable() }
-            .sheet(isPresented: $showingInbox) {
-                InboxSheet()
-                    .presentationDetents(adaptive.isShortHeight ? [.large] : [.medium, .large])
-                    .presentationDragIndicator(.visible)
-                    .disableVerticalToolbarIfAvailable()
-            }
-            .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout).disableVerticalToolbarIfAvailable() }
-            .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: model.settings.demoMode) {
-                searchStore.resetForModeChange()
-                if sheets.homeSearching { sheets.homeSearching = false }
-                selectedProjectId = nil
-                detailFullWidth = false
-            }
-            // Seamless fold ↔ unfold continuity: preserve the open project when expanding into Master-Detail.
-            .onChange(of: adaptive.usesDualPane) { _, dual in
-                if dual, let pushed = path.last {
-                    selectedProjectId = pushed
-                    path.removeAll()
-                } else if !dual {
-                    if let id = selectedProjectId, let project = projects[id], !model.isLocked(project) {
-                        path = [id]
+                    HStack(spacing: 0) {
+                        list(true, detailProject.id)
+                            .frame(width: adaptive.leadingPaneWidth)
+                        PaneDivider()
+                        detail(detailProject)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    selectedProjectId = nil
-                    detailFullWidth = false
+                    .background(Palette.paper)
+                }
+            } else {
+                NavigationStack(path: $path) {
+                    Group {
+                        if searching { search } else { list(false, nil) }
+                    }
+                    .navigationDestination(for: UUID.self) { id in
+                        if let project = model.projects.first(where: { $0.id == id }) {
+                            ProjectDetailView(project: project)
+                        }
+                    }
+                    .toolbar(.hidden, for: .navigationBar)
                 }
             }
         }
-        .modifier(DeskPresentation(preferred: path.last ?? selectedProjectId))
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0), value: searching)
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.28), value: detailFullWidth)
+        .sheet(item: $settingsSheet) { sheet in
+            SettingsView(path: sheet == .projects ? [.projects] : [])
+        }
+        .sheet(item: $editingCard) { project in CardEditor(project: project) }
+        .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
+        .sheet(isPresented: $adding) { AddProjectFlow(model: model).disableVerticalToolbarIfAvailable() }
+        .sheet(isPresented: $showingInbox) {
+            InboxSheet()
+                .presentationDetents(adaptive.isShortHeight ? [.large] : [.medium, .large])
+                .presentationDragIndicator(.visible)
+                .disableVerticalToolbarIfAvailable()
+        }
+        .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout).disableVerticalToolbarIfAvailable() }
+        .onChange(of: model.settings.demoMode) {
+            searchStore.resetForModeChange()
+            if sheets.homeSearching { sheets.homeSearching = false }
+            path.removeAll()
+            detailFullWidth = false
+        }
+        .onChange(of: adaptive.usesDualPane) { _, dual in
+            if !dual { detailFullWidth = false }
+        }
+        // A project deleted while it sat in the right pane must not come back as an empty page after folding.
+        .onChange(of: model.projects.map(\.id)) { _, ids in path.removeAll { !ids.contains($0) } }
+        .modifier(DeskPresentation(preferred: path.last))
         #if DEBUG
         // `-openProject "Lumen Notes"` opens that project's page: the site's screenshots use it.
         .task {
             guard let name = UserDefaults.standard.string(forKey: "openProject") else { return }
             try? await Task.sleep(for: .seconds(1))
             if let project = model.projects.first(where: { $0.name == name }) {
-                if adaptive.usesDualPane {
-                    selectedProjectId = project.id
-                } else {
-                    path = [project.id]
-                }
+                path = [project.id]
             }
         }
         #endif
+    }
+
+    private var search: some View {
+        VStack(spacing: 0) {
+            expandedSearchHeader
+            GlobalSearchView(
+                store: searchStore,
+                openProject: { project, board in
+                    closeSearch()
+                    model.openBoards[project.id] = board
+                    path = [project.id]
+                },
+                dismissSearch: closeSearch
+            )
+            .transition(.opacity.combined(with: .offset(y: 10)))
+        }
+        .readableWidth(720, active: adaptive.isRegularWidth)
+        .background(Palette.paper)
+    }
+
+    /// The right pane on dual-pane layouts, with its own stack for the project's 全部看板.
+    private func detail(_ project: Project) -> some View {
+        NavigationStack {
+            ProjectDetailView(project: project, embedded: true, fullWidth: $detailFullWidth)
+                .id(project.id)
+        }
+        .background(Palette.paper)
     }
 
     private func overviewList(
@@ -214,7 +210,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .modifier(YieldNudgeOnScroll())
-            .modifier(OverviewPullGesture(refresh: model.pullOverview))
+            .pullToRefresh { model.pull() }
             .clearsTabBar()
         }
         .background(Palette.paper)
@@ -305,7 +301,7 @@ struct HomeView: View {
                 Button {
                     model.feedback.select()
                     withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.24)) {
-                        selectedProjectId = project.id
+                        path = [project.id]
                     }
                 } label: {
                     ProjectCard(project: project, selected: selected)

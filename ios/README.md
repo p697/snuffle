@@ -35,17 +35,22 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
   into the refresh's count while it runs). A button tap or pull admits up to three included projects in display
   order, starting with the open project. Each completed read frees a network slot immediately. On screen, cards lift and reveal their results
-  one at a time without moving. For the first 1.2 seconds, ready cards wait for earlier projects. After that,
-  ready cards bypass slow ones. Ordinary reveals start at 650 ms and are spaced by 450, 300 or 220 ms for
-  up to three, four to five or more projects. A first meeting waits until 2.4 seconds into the round. Standalone account reads can finish after the cards.
+  one at a time in that order, without moving (`RevealPlan`). A card lifts on its turn whether or not its read is
+  back, and its lift goes only in the same frame as its numbers land. The first card lands no sooner than 650 ms
+  into the round; each later card lifts 200 ms after the previous landing and stays lifted at least 450, 300 or
+  220 ms for up to three, four to five or more projects. A first meeting waits until 2.4 seconds into the round. A
+  card whose read takes over 5 seconds stays lifted while later cards that are back go on, and lands as soon as its
+  read returns. Standalone account reads can finish after the cards.
   The app and widget use the same scheduler (`RefreshBatch`). Within each process, `RefreshQueue` allows eight
   refresh HTTP transfers at once, with at most three queries per PostHog project and four background transfers.
   Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
   service limits. Identical reads share an in-flight request and small successful responses can be reused during
   the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
-  refresh. The overview reads the scroll view's natural overscroll on release. An arrow appears only during
-  the drag, with no refresh control holding the list down. The cards and refresh button show progress.
-  Pulling on a project page lets go once its project lands. Tapping the yellow button while reading
+  refresh. No page uses the system refresh control (`.refreshable`): it could stay pinned with a frozen spinner
+  after the app left the front or the Duo changed posture mid-refresh. `pullToRefresh` (`Design/PullToRefresh.swift`)
+  reads the scroll view's natural overscroll on release. An arrow appears only during the drag, and the list is never
+  held down. The cards and refresh button show progress; a project page's pull reads its project first, and on a
+  dashboard it reruns the charts, which count what is computing. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
   Holding the button plays with the cat instead (`CatPlay`): past 0.45 s it peeks and the lift no longer refreshes;
@@ -420,8 +425,10 @@ safe-area fallback):
     for all four tabs. Floating banners stay on the rail side.
   - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
   - **总览 (`HomeView`)**: Master-Detail workspace (project list + live `ProjectDetailView` on the
-    right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
-    pushed navigation stack and `selectedProjectId`.
+    right, with a one-tap `全宽看板` / `恢复双栏` toggle). One `path` holds the open project in both layouts: pushed in
+    one column, shown in the right pane in two, so folding and unfolding keep it without rewriting a path mid-rotation.
+    The two layouts are siblings: never put a `NavigationStack` inside the overview's bound stack. SwiftUI compares
+    their paths on the posture change and traps (`comparisonTypeMismatch`); `HomeFoldTests` covers it.
   - **收入 (`MoneyView`)**: two-pane split (hero + breakdown left, orders + subscriptions right).
   - **商店 (`StoreView`)**: left pane holds store health, ratings and KPI tiles; right pane shows the
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.

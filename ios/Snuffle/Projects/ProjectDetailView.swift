@@ -69,6 +69,16 @@ struct ProjectDetailView: View {
             .padding(.top, embedded ? adaptive.paneTopPadding : 16)
             .padding(.bottom, 24)
         }
+        // Every project, like the button, with this one first. On a dashboard, the pull computes its charts afresh
+        // instead; each chart shows its own progress.
+        .pullToRefresh {
+            if let openBoard {
+                let run = model.dashboardRun(for: current, openBoard)
+                Task { await run.reload(current, provider: model.provider) }
+            } else {
+                model.pull(first: project.id)
+            }
+        }
         .clearsTabBar()
         .background(Palette.paper)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -92,15 +102,6 @@ struct ProjectDetailView: View {
             }
             if !embedded, !demo {
                 ToolbarItem(placement: .topBarTrailing) { menu }
-            }
-        }
-        // Every project, like the button, with this one first; the pull lets go once it has landed. On a dashboard, the
-        // pull computes its charts afresh instead.
-        .refreshable {
-            if let openBoard {
-                await model.dashboardRun(for: current, openBoard).reload(current, provider: model.provider)
-            } else {
-                await model.refreshAll(first: project.id, until: project.id)
             }
         }
         .onAppear {
