@@ -26,7 +26,7 @@ a:hover { text-decoration-thickness: 2px }
 aside { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 30px 16px 18px; background: var(--card); border-right: 1px solid var(--line) }
 .brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none }
 aside .brand { margin: 0 8px 30px }
-.mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--accent); flex: none }
+.mark { width: 44px; height: 44px; border-radius: 11px; flex: none; background: url("/icon.png") center / cover }
 .wordmark { font-size: 23px; line-height: 1; letter-spacing: -.055em; font-weight: 850 }
 .wordmark small { display: block; margin-top: 6px; font-size: 11px; letter-spacing: .08em; color: var(--secondary) }
 .nav-label { display: block; color: var(--secondary); font-size: 11px; font-weight: 700; margin: 18px 12px 6px }
@@ -165,7 +165,7 @@ ul { margin: 6px 0; padding-left: 20px }.step { padding-left: 16px; border-left:
   .shell { display: block }
   aside { position: static; height: auto; display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 14px 16px 8px; border: 0; border-bottom: 1px solid var(--line) }
   aside .brand { margin: 0 } aside > form { grid-column: 2; grid-row: 1; margin: auto 0; padding: 0 }
-  .mark { width: 36px; height: 36px; border-radius: 11px } .mark svg { width: 27px }
+  .mark { width: 36px; height: 36px; border-radius: 9px }
   .wordmark { font-size: 20px } .wordmark small { margin-top: 3px }
   .navigation { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px }
   .nav-group { display: contents } .nav-label { display: none }

@@ -323,6 +323,8 @@ struct AskProviderMark: View {
     var provider: AskOwnModel.Provider?
     var size: CGFloat = 34
 
+    private var markSize: CGFloat { provider == nil ? size : size * 0.62 }
+
     var body: some View {
         Group {
             if let provider {
@@ -334,11 +336,12 @@ struct AskProviderMark: View {
                         .renderingMode(.template).resizable().scaledToFit()
                 }
             } else {
-                Image("model-official").resizable().scaledToFit()
+                Image("logo-snuffle").resizable()
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.29))
             }
         }
         .foregroundStyle(Palette.ink)
-        .frame(width: size * 0.62, height: size * 0.62)
+        .frame(width: markSize, height: markSize)
         .frame(width: size, height: size)
         .background(Palette.pill, in: RoundedRectangle(cornerRadius: size * 0.29))
         .accessibilityHidden(true)

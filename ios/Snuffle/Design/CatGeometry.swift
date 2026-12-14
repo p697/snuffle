@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// Snuffle's head on a 120-wide grid, y down: a round bun of a face with a soft, round chin, ears splayed out, accent
-/// eyes with slit pupils and a small nose. The app's cat and the widgets' (`CatFace`) and the icon
-/// (`scripts/render-icon.swift`) all draw from here, so they stay one cat. The paths are built once and never changed,
+/// eyes with slit pupils and a small nose. The app's interactive cat and widgets (`CatFace`) share
+/// this geometry. The paths are built once and never changed,
 /// so the widgets, which run off the main actor, read them too.
 nonisolated enum CatGeometry {
     /// The grid: ear tips near y 8, the chin at 97, the outline's stroke below it.

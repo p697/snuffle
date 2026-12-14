@@ -44,7 +44,7 @@ export async function handle(request: Request, env: AdminEnv, now: Date): Promis
     if (path === "/login") return post ? await sendLink(env, url, now) : loginPage(url);
     if (path === "/login/confirm") return await confirm(request, env, url, now);
     if (path === "/logout" && post) return redirect("/login", { "set-cookie": endSession });
-    if (path === "/favicon.ico") return text(404, "");
+    if (path === "/favicon.ico") return redirect("/icon.png");
     if (!(await signedIn(request, env.ADMIN_SESSION_KEY, now))) return post ? text(403, "Sign in again") : redirect("/login");
     return (await signedInRoute(request, env, url, now)) ?? page("没有这一页", html`<p><a href="/">回概览</a></p>`, null, 404);
   } catch (error) {
