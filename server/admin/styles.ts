@@ -26,7 +26,7 @@ a:hover { text-decoration-thickness: 2px }
 aside { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 30px 16px 18px; background: var(--card); border-right: 1px solid var(--line) }
 .brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none }
 aside .brand { margin: 0 8px 30px }
-.mark { border-radius: 11px; flex: none }
+.mark { width: 44px; height: 44px; border-radius: 11px; flex: none; background: url("/icon.png") center / cover }
 .wordmark { font-size: 23px; line-height: 1; letter-spacing: -.055em; font-weight: 850 }
 .wordmark small { display: block; margin-top: 6px; font-size: 11px; letter-spacing: .08em; color: var(--secondary) }
 .nav-label { display: block; color: var(--secondary); font-size: 11px; font-weight: 700; margin: 18px 12px 6px }

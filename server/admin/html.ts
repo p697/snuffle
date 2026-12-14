@@ -56,7 +56,7 @@ function icon(path: string) {
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 
-const brand = html`<img class="mark" src="/icon.png" width="44" height="44" alt="">
+const brand = html`<span class="mark" aria-hidden="true"></span>
   <span class="wordmark">Snuffle<small>问问后台</small></span>`;
 
 type Section = string | { path: string; env: string };
