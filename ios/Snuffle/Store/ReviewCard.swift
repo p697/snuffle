@@ -69,9 +69,9 @@ struct ReviewCard: View {
                     .padding(.vertical, -8)
                     .padding(.horizontal, -7)
                 }
-                Text(review.platform.displayName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
+                PlatformLogo(platform: review.platform, size: 22)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: review.platform.displayName))
             }
             if let title = shown.title, !title.isEmpty {
                 Text(verbatim: title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
