@@ -31,3 +31,6 @@
 
 /site.js
   Cache-Control: public, max-age=31536000, immutable
+
+/cat-acts.js
+  Cache-Control: public, max-age=31536000, immutable

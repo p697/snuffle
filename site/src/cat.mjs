@@ -51,15 +51,68 @@ const eye = (x) => `<g transform="translate(${x} 61)" fill="var(--${x === 40 ? "
   <path class="happy" d="M-7 3 Q0 -8 7 3" stroke="var(--lid)" stroke-width="4.5" fill="none"/>
   <path class="sleep" d="M-7 1 Q0 7 7 1" stroke="var(--lid)" stroke-width="4.5" fill="none"/>
 </g>`;
-const paw = (x) => `<g transform="translate(${x} 96)">
+const paw = (x) => `<g class="hand" transform="translate(${x - 60} 0)">
   <g class="paw ${x === 20 ? "left" : "right"}-paw"><rect x="-11" y="-8" width="22" height="16" rx="7.8" stroke="#121210" stroke-width="2.8" fill="var(--${x === 20 ? "paw" : "second"},var(--paw))"/>
     <path d="M-3 6v-4M3 6v-4" stroke="var(--toe)" stroke-width="1.6"/></g>
 </g>`;
 
-export function cat(label) {
+// The same three marks move between the paws, fishing line and turntables.
+// All coordinates here are relative to the middle of the ledge.
+export const acts = ["fish", "juggle", "mix", "balance"];
+
+const repeat = (n, draw) => Array.from({ length: n }, (_, i) => draw(i)).join("");
+const star = '<path class="spark" d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10" fill="#ffde39" stroke="#121210" stroke-width="1.6"/>';
+const headphones = `<g class="phones" stroke="#121210" stroke-width="3">
+    <path d="M5 63C2 -7 118 -7 115 63" stroke-width="10" fill="none"/>
+    <path d="M5 63C2 -7 118 -7 115 63" stroke-width="4" stroke="#ff793e" fill="none"/>
+    ${[0, 1].map(i => `<g transform="translate(${i ? 112 : 8} 63) rotate(${i ? -9 : 9})">
+      <rect x="-10" y="-18" width="20" height="36" rx="9" fill="#ff793e"/>
+      <rect x="-5" y="-11" width="10" height="22" rx="5" fill="#ffde39"/></g>`).join("")}
+  </g>`;
+
+function props() {
+  const deck = x => `<g transform="translate(${x} -25)">
+    <circle r="30" fill="#141410" stroke="#121210" stroke-width="2"/>
+    <circle r="25" fill="none" stroke="#77766e" stroke-width="1.2"/>
+    <circle r="22" fill="none" stroke="#55554b"/>
+    <path class="groove" d="M-26 -6A27 27 0 0 1 -11 -25M26 6A27 27 0 0 1 11 25" fill="none" stroke="#fff" stroke-width="3"/>
+  </g>`;
+  return `<g class="props">
+    <g class="fishing" stroke="#121210" fill="none">
+      <ellipse cx="57" cy="-2" rx="49" ry="5" fill="#60c9f7" stroke="none"/>
+      <ellipse class="ripple" cx="57" cy="-3" rx="38" ry="5" stroke="#1579ae" stroke-width="2"/>
+      <path class="rod" stroke-width="5"/><path class="line" stroke-width="2"/>
+      <circle class="eyelet" r="4" fill="#ffdc33" stroke-width="2"/>
+      <g class="float"><rect x="-4" y="-7" width="8" height="14" rx="4" fill="white" stroke-width="2"/>
+        <path d="M-4 0V-3a4 4 0 0 1 8 0V0Z" fill="#ff633e" stroke="none"/></g>
+      ${repeat(6, () => '<ellipse class="drop" rx="2.6" ry="4.6" fill="#27b5fa" stroke="none"/>')}
+    </g>
+    <g class="decks">
+      <rect x="-85" y="-48" width="170" height="53" rx="12" fill="#383833" stroke="#121210" stroke-width="4"/>
+      ${deck(-45)}${deck(45)}
+      <rect x="-9" y="-38" width="18" height="31" rx="4" fill="#111"/>
+      <path d="M0 -33V-12" stroke="#888" stroke-width="2"/>
+      <rect class="fader" x="-8" y="-3" width="16" height="6" rx="2" fill="#ffdc33"/>
+      ${repeat(2, i => `<g transform="translate(${i ? 1 : -1} 0) scale(${i ? 1 : -1} 1)">
+        ${repeat(5, j => `<path class="level" d="M${58 + j * 9} 0v-1" stroke="${["#ff7858","#ff9950","#ffc032","#75dfa6","#5ec4fc"][j]}" stroke-width="6"/>`)}
+      </g>`)}
+      ${repeat(2, i => `<path class="note" d="M-2 2V-12L9 -15V-9L2 -7V6C2 14 -13 14 -12 7Q-11 1 -2 2Z" fill="${i ? "#ffdc33" : "#ff8051"}" stroke="#121210" stroke-width="2.5"/>`)}
+    </g>
+    ${repeat(3, () => '<path class="trail" fill="none" stroke="#f59d35" stroke-width="3.5"/>')}
+    <g class="marks">${repeat(3, () => `<g class="mark">
+      <rect x="-19" y="-17" width="38" height="38" rx="11" fill="#121210"/>
+      <rect x="-19" y="-19" width="38" height="38" rx="11" fill="white" stroke="#121210" stroke-width="2.6"/>
+      <image x="-14" y="-14" width="28" height="28"/>
+    </g>`)}</g>
+    ${star}${star}
+  </g>`;
+}
+
+export function cat(label, live = false) {
   return `<button type="button" class="kitty" data-coat="black" aria-label="${label}">
     <svg viewBox="0 0 120 108" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
-      <g class="bob"><g class="face">
+      <g transform="translate(60 96)">
+      <g class="actor"><g transform="translate(-60 -96)"><g class="bob"><g class="face">
         ${coats.map(fur).join("")}
         ${eye(40)}${eye(80)}
         <path class="nose" d="${paths.nose}" stroke="var(--liner, var(--nose))" fill="var(--nose)" stroke-width="1.6"/>
@@ -68,9 +121,11 @@ export function cat(label) {
         <g class="crown" fill="#ffdc33" stroke="#121210" stroke-width="2.5">
           <path d="${paths.crown}"/><circle cx="40" cy="11" r="2.6"/><circle cx="60" cy="7" r="2.8"/><circle cx="80" cy="11" r="2.6"/>
         </g>
-      </g></g>
+        ${live ? headphones : ""}
+      </g></g></g></g>
+      ${live ? props() : ""}
       ${paw(20)}${paw(100)}
-      <g class="balls" stroke="#121210" stroke-width="2.5"><circle r="8" fill="#ffdd33"/><circle r="8" fill="#ff7361"/></g>
+      </g>
       <path class="love" fill="#ff6363" stroke="#121210" stroke-width="2" d="M101 16C85 7 93 -3 101 4C109 -3 117 7 101 16Z"/>
       <path class="zzz" fill="none" stroke="#121210" stroke-width="3" d="M95 12h7l-7 9h7m4-21h11l-11 13h11"/>
     </svg></button>`;

@@ -165,7 +165,14 @@
       "Purr"
     ],
     "play": "Try a move",
-    "hint": "Pet the cat or hold and drag to play. Your look follows you on this page."
+    "hint": "Pet the cat or hold and drag to play. Your look follows you on this page.",
+    "perform": "Cat performances",
+    "acts": [
+      "Fish",
+      "Juggle",
+      "DJ",
+      "Balance"
+    ]
   },
   "data": {
     "title": [

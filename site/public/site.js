@@ -7,6 +7,7 @@
   const cat = $(".kitty");
   const stage = $(".stage");
   const dresser = $(".dresser");
+  const showcase = $(".showcase");
   document.addEventListener("click", event => {
     const link = event.target.closest("[data-lang]");
     if (link) try { localStorage.setItem("lang", link.dataset.lang); } catch {}
@@ -19,7 +20,7 @@
     [$("#ask .phone"), .5, .3, "read"],
     [$(".skills"), .8, .055, "read"],
     [dresser, .5, .4, "look"],
-    [$(".platforms i"), .5, .86, "look"],
+    [showcase, .5, .43, "look"],
     [$(".facts"), .72, .16, "nap"],
     [$(".qa"), .81, .08, "read"],
     [$(".join"), .84, .07, "look"],
@@ -33,8 +34,8 @@
       const r = el.getBoundingClientRect();
       const cover = el.closest(".stage");
       const footer = el.matches(".foot");
-      const max = el === dresser ? 180 : cover ? 160 : footer ? 130 : 90;
-      return { el, mood, priority: !!cover || footer || el === dresser, x: r.left + r.width * fraction, top: r.top + scrollY, size: clamp(r.width * relative, 56, max) };
+      const max = el === dresser ? 180 : cover ? 160 : footer || el === showcase ? 130 : 90;
+      return { el, mood, priority: !!cover || footer || el === dresser || el === showcase, x: r.left + r.width * fraction, top: r.top + scrollY, size: clamp(r.width * relative, 56, max) };
     });
     if (current) schedule();
   }
@@ -108,25 +109,127 @@
     const left = clamp(x - size / 2, 4, w - size - 4);
     const upper = clamp(y - size * .8 - lift, 5, h - size * .9 - 6);
     // Ignore hits in flight so a crossing cat cannot steal a tap.
-    cat.style.pointerEvents = !holding && Math.hypot(goal.x - x, goal.y - y) > 24 ? "none" : "";
+    cat.classList.toggle("flying", !holding && Math.hypot(goal.x - x, goal.y - y) > 24);
     cat.style.transform = `translate3d(${left + (viewport?.offsetLeft || 0)}px,${upper + (viewport?.offsetTop || 0)}px,0) scale(${size / 120})`;
     cat.style.setProperty("--tilt", `${clamp(xSpeed / 210, -8, 8)}deg`);
+    direct(w, upper + size * .8);
     if (x !== goal.x || y !== goal.y || size !== goal.size) schedule();
   }
 
+  // Allow a short settling time after a scroll. Shows run only on ledges with
+  // reserved space, once per visit with a pause between the acts.
+  const logos = new Map(all(".platforms img").map(img => [img.dataset.logo, img]));
+  const show = createCatShow(cat, logos);
+  const programs = new Map([
+    [$(".stage .phone"), [145, ["fish", "juggle", "mix"]]],
+    [$("#charts .phone"), [136, ["balance", "fish", "juggle"]]],
+    [$("#ask .phone"), [136, ["juggle", "fish", "mix"]]],
+    [showcase, [200, ["mix", "juggle", "balance", "fish"]]],
+    [dresser, [206, ["juggle", "mix", "fish", "balance"]]],
+    [$(".foot"), [120, ["mix", "fish"]]],
+  ]);
+  const casts = {
+    fish: [["posthog", "github"], ["stripe", "revenuecat"], ["linear", "appstore"]],
+    juggle: [["github", "linear", "posthog"], ["appstore", "googleplay", "revenuecat"]],
+    mix: [["appstore", "googleplay"], ["github", "linear"], ["stripe", "posthog"]],
+    balance: [["revenuecat", "stripe"], ["googleplay", "posthog"]],
+  };
+  const turns = { fish: 0, juggle: 0, mix: 0, balance: 0 };
+  const buttons = all("[data-show]", dresser);
+  let seat, cue, playing, requested, requestExpiry, nextAct = 0;
+
+  // Fit the 240 × 164 performance area above the moving paws. Use the
+  // spring position so a new scroll target cannot instantly resize a prop.
+  function fit(width, baseline) {
+    const [room] = programs.get(seat);
+    const unit = Math.min(room / 164, (baseline - 9) / 164, (width - 20) / 240);
+    return unit * 120 / current.size;
+  }
+
+  function queue(delay) {
+    clearTimeout(cue);
+    cue = setTimeout(() => {
+      if (!seat || playing || reduced.matches || document.hidden || holding || actionTimer) return;
+      const [, program] = programs.get(seat);
+      const name = requested || program[nextAct++];
+      if (!name) return;
+      requested = null;
+      playing = true;
+      cat.dataset.mood = "look";
+      const cast = casts[name];
+      const keys = cast[turns[name]++ % cast.length];
+      if (seat === dresser) {
+        for (const button of buttons) button.classList.toggle("performing", button.dataset.show === name);
+      }
+      const featured = seat === showcase ? keys.map(key => logos.get(key).closest("li")) : [];
+      for (const item of featured) item.classList.add("on-stage");
+      show.play(name, keys, fit(viewport?.width ?? innerWidth, current.y), () => {
+        playing = false;
+        for (const item of featured) item.classList.remove("on-stage");
+        for (const button of buttons) button.classList.remove("performing");
+        if (!actionTimer && !holding) cat.dataset.mood = resting;
+        if (!seat) schedule();
+        else if (nextAct < programs.get(seat)[1].length) queue(1750);
+      });
+    }, delay);
+  }
+
+  function direct(width, baseline) {
+    const settled = Math.hypot(goal.x - current.x, goal.y - current.y) < 6 && Math.abs(goal.size - current.size) < 2;
+    const eligible = programs.has(goal.el) && goal.y > 112 && !reduced.matches && !document.hidden;
+    if (seat && (!eligible || seat !== goal.el || (!playing && !settled))) {
+      clearTimeout(cue);
+      seat = null;
+      show.end(reduced.matches || document.hidden);
+    }
+    if (seat && playing) show.resize(fit(width, baseline));
+    if (!eligible || !settled || seat || playing || actionTimer || holding) return;
+    seat = goal.el;
+    nextAct = 0;
+    if (!requested || seat === dresser) queue(requested ? 60 : 420);
+  }
+
+  function cancelShow() {
+    clearTimeout(cue);
+    clearTimeout(requestExpiry);
+    requested = seat = null;
+    show.end(true);
+  }
+
+  function requestShow(name) {
+    cancelShow();
+    clearTimeout(actionTimer);
+    actionTimer = null;
+    requested = name;
+    requestExpiry = setTimeout(() => {
+      if (!requested) return;
+      requested = seat = null;
+      schedule();
+    }, 3000);
+    schedule();
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelShow();
+    else schedule();
+  });
+  reduced.addEventListener("change", cancelShow);
+
   function act(mood, duration = 1500) {
+    cancelShow();
     clearTimeout(actionTimer);
     cat.dataset.mood = mood;
     actionTimer = setTimeout(() => {
       actionTimer = null;
       cat.dataset.mood = resting;
+      schedule();
     }, duration);
   }
   function wake() {
     clearTimeout(napTimer);
     if (!actionTimer && cat.dataset.mood === "nap" && resting !== "nap") cat.dataset.mood = "look";
     napTimer = setTimeout(() => {
-      if (!holding && !actionTimer) cat.dataset.mood = "nap";
+      if (!holding && !playing && !actionTimer) cat.dataset.mood = "nap";
     }, 20000);
   }
   addEventListener("pointermove", event => {
@@ -188,7 +291,12 @@
       );
       clock.onfinish = () => show(index + 1);
       sync();
-      if (manual) act(gallery.id === "ask" ? "juggle" : "sniff");
+      if (manual && !playing) {
+        if (seat === phone) {
+          nextAct %= programs.get(seat)[1].length;
+          queue(80);
+        } else act(gallery.id === "ask" ? "read" : "sniff");
+      }
     }
 
     toggle.onclick = () => {
@@ -246,7 +354,7 @@
   dresser.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button) return;
-    const { fur, wear, move } = button.dataset;
+    const { fur, wear, move, show: routine } = button.dataset;
     if (fur) {
       cat.dataset.coat = fur;
       all("[data-fur]").forEach(option => pressed(option, option === button));
@@ -261,7 +369,9 @@
     }
     // Bring the chosen look into view if a short screen has scrolled past the perch.
     const top = dresser.getBoundingClientRect().top;
-    if (top < 160 || top > innerHeight - 120) dresser.scrollIntoView({ block: "start" });
+    if (!reduced.matches && (top < 213 || top > innerHeight - 120)) dresser.scrollIntoView({ block: "start" });
+    if (routine) return requestShow(routine);
+    if (playing && !move) return;
     act(move || "purr", move === "nap" ? 4200 : 1400);
   });
 

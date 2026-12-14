@@ -2,7 +2,7 @@
 // pages from src/pages/, the 404 page, sitemap.xml and llms.txt. No dependencies.
 //   node build.mjs        the site
 //   node build.mjs --og   only the social preview cards, into .og/<code>.html, for scripts/media.sh to photograph
-import { cat, coats, accessories } from "./src/cat.mjs";
+import { cat, coats, accessories, acts } from "./src/cat.mjs";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { displayLines, languages, loadCopy } from "./src/copy.mjs";
@@ -116,6 +116,12 @@ const icons = {
   arrow: line(`<path d="M7 17L17 7M8 7H17V16"/>`),
   down: line(`<path d="M12 4V19M6 13L12 19L18 13"/>`),
   next: line(`<path d="M4 12H19M13 6L19 12L13 18"/>`),
+  acts: [
+    line('<path d="M3 20Q7 3 18 5V14M14 16a2 2 0 0 0 4 0V13M2 22h20"/>'),
+    line('<circle cx="5" cy="12" r="3"/><circle cx="12" cy="5" r="3"/><circle cx="19" cy="12" r="3"/><path d="M3 19q9 6 18 0"/>'),
+    line('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/>'),
+    line('<rect x="8" y="2" width="8" height="8" rx="2"/><rect x="8" y="10" width="8" height="8" rx="2"/><path d="M4 20l16 2"/>'),
+  ],
   // What 问问 does, in copy.ask.skills order: a chart, a reply, code, an edit, a bulb, a clock.
   skills: [
     `<path d="M4 20V10M9 20V5M14 20V13M19 20V8"/>`,
@@ -369,6 +375,9 @@ function wardrobe(copy) {
       ${kind === "fur" ? `<i class="swatch ${key}"></i>` : ""}${esc(labels[i])}</button>`).join("")}
   </fieldset>`;
   return `<div class="dresser">
+    <div class="acts" role="group" aria-label="${esc(cat.perform)}">
+      ${acts.map((key, i) => `<button type="button" data-show="${key}">${icons.acts[i]}${esc(cat.acts[i])}</button>`).join("")}
+    </div>
     ${options("fur", coats, cat.coats, cat.coat)}
     ${options("wear", accessories, cat.accessories, cat.wear)}
     ${options("move", ["sniff", "jump", "read", "nap", "purr"], cat.moods, cat.play)}
@@ -379,7 +388,7 @@ function wardrobe(copy) {
 function home(language) {
   const copy = copies[language.code];
   const m = (name) => media(language, name);
-  const logoImg = (key, size) => `<img src="${asset(logo(key)).url}" width="${size}" height="${size}" alt="">`;
+  const logoImg = (key, size) => `<img data-logo="${key}" src="${asset(logo(key)).url}" width="${size}" height="${size}" alt="">`;
   const connections = Object.entries(copy.data.platforms).map(([key, caption]) =>
     `<li><i>${logoImg(key, 50)}</i><b>${esc(platforms[key].name)}</b><span>${esc(caption)}</span></li>`
   ).join("");
@@ -418,7 +427,7 @@ function home(language) {
       ${["posthog", "revenuecat", "stripe", "appstore"].map(key => `<span class="sticker ${key}">${logoImg(key, 56)}</span>`).join("")}
       ${phone(img(m("overview"), copy.alt.overview, { eager: true }) + img(m("after"), copy.alt.after, { className: "after" }),
         `<button class="refresh" aria-label="${esc(copy.hero.refresh)}" type="button"><span>${esc(copy.hero.hint)}</span></button>`)}
-      ${cat(esc(copy.cat.pet))}
+      ${cat(esc(copy.cat.pet), true)}
     </div>
   </div>
 </section>
@@ -427,6 +436,7 @@ ${gallery(language, "ask")}
 <section class="band paper integrations" id="data">
   <div class="wrap">
     <div class="pitch">${title("h2", copy.data.title, language, "t-section")}</div>
+    <div class="showcase" aria-hidden="true"></div>
     <ul class="platforms">${connections}</ul>
   </div>
 </section>
@@ -468,6 +478,7 @@ ${gallery(language, "ask")}
 </section>
 </main>
 ${footer(copy, language)}
+<script src="${asset("cat-acts.js").url}" defer></script>
 <script src="${asset("site.js").url}" defer></script>
 </body>
 </html>
