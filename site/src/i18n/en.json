@@ -2,14 +2,14 @@
   "name": "English",
   "meta": {
     "title": "Snuffle — Your numbers. One curious cat.",
-    "description": "Refresh users, revenue and store reviews across projects on iPhone. Explore interactive charts with Ask AI, connect seven services and give your cat a look of its own."
+    "description": "Refresh users, revenue and store reviews for every project on your iPhone in one tap. When a number moves, ask why. A curious cat keeps you company."
   },
   "hero": {
     "title": [
       "Your numbers.",
       "One [curious cat.]"
     ],
-    "sub": "Track users, revenue and reviews across your projects. See a spike? Ask Snuffle what changed.",
+    "sub": "Users, revenue and reviews from all your projects, in one place. When something spikes, ask Snuffle why.",
     "nav": [
       "Charts",
       "Ask AI",
@@ -21,7 +21,7 @@
   },
   "download": {
     "soon": "Coming soon",
-    "beta": "iPhone beta",
+    "beta": "iOS beta",
     "scan": "Scan with your iPhone camera to join",
     "how": "New to TestFlight? 3 steps"
   },
@@ -53,31 +53,31 @@
       "Zoom in on",
       "[what changed.]"
     ],
-    "sub": "Refresh every project in one tap. Follow the numbers to the people who came back, made a purchase or left a review.",
+    "sub": "Refresh every project in one tap. Follow any number down to who came back, who paid and who left a review.",
     "examples": {
       "focus": [
-        "One platform at a time",
-        "Select iOS to focus the curve. Web and browser extension totals stay in view for comparison."
+        "Where growth comes from",
+        "Is it the app or the website? One tap tells you."
       ],
       "revenue": [
-        "Revenue and orders",
-        "Compare daily revenue across projects, then open the individual orders behind the total."
+        "What you made today",
+        "See what each project earned at a glance. Want detail? Open any order."
       ],
       "project": [
-        "Your PostHog dashboards",
-        "Compare daily activity and the share of installs across platforms, then scroll down to see weekly retention."
+        "Your dashboards, on the go",
+        "The dashboards you built in PostHog work on your phone too: activity by platform, install share, weekly retention."
       ],
       "customer": [
-        "Meet a paying customer",
-        "Open an order to see where a customer came from. Their activity calendar shows when they returned and when they paid."
+        "Who’s paying",
+        "Open an order to see where a customer came from, which days they showed up and when they paid."
       ],
       "regions": [
         "Ratings by region",
-        "Compare App Store and Google Play ratings side by side for each country or region."
+        "How each country rates you on the App Store and Google Play, in one table."
       ],
       "reply": [
-        "Reply to a review",
-        "Write alongside the original review or ask for a draft. Check the wording before publishing to the store."
+        "Reply to reviews",
+        "Write next to the original, or let Ask draft it. When it reads right, send it to the store."
       ]
     }
   },
@@ -86,53 +86,53 @@
       "Ask a question.",
       "[Explore the answer.]"
     ],
-    "sub": "Ask checks the services you connect. See the figures behind an answer, open a source or follow up with a chart attached.",
+    "sub": "Ask digs through the services you connect and answers with charts. Tap any number to see where it came from, and keep asking when something looks off.",
     "examples": {
       "ask": [
         "Which day brought in the most signups last week?",
-        "Explore all 665 signups on the busiest day, first by platform and then by acquisition channel."
+        "It finds the best day and breaks its 665 signups down by platform and by source."
       ],
       "change": [
         "What drove yesterday’s revenue growth?",
-        "Revenue rose 9.8% from the same day last week. A platform breakdown reveals a drop on the web."
+        "Up 9.8% on the same day last week. Break it down, though, and the web is actually falling."
       ],
       "stages": [
         "Where did we lose potential trial users last month?",
-        "Follow the funnel from first open to trial. The biggest drop came after sign-in. Did those people see the offer?"
+        "Open, sign in, start a trial. Most people drop off right after sign-in. Next question: did they ever see the trial offer?"
       ],
       "retention": [
         "When do new users stop coming back?",
-        "Look at two signup cohorts, find the steepest drop and follow up by comparing what people did on day one."
+        "62% come back the next day. By day 3 it’s 44%. Then ask: do people who wrote a note on day one stick around?"
       ],
       "feedback": [
         "Which complaints have we already addressed?",
-        "Cross-check reviews against GitHub releases. Draft a reply that explains what shipped and what still needs work."
+        "It checks bad reviews against your GitHub releases, sorts what’s fixed from what isn’t, then drafts the reply."
       ]
     },
     "skills": [
       [
         "Check the evidence",
-        "Open the source behind a figure."
+        "Open the source behind any number."
       ],
       [
         "Draft a reply",
-        "Start with the original review."
+        "Read a review, get a draft."
       ],
       [
         "Check a release",
-        "Look up related PRs and issues."
+        "See the PRs and issues behind it."
       ],
       [
         "Edit a dashboard",
-        "Ask for a chart and undo the change."
+        "Ask for a chart. Undo if it’s wrong."
       ],
       [
         "Save a definition",
-        "Tell Ask what counts as a signup."
+        "Tell it what counts as a signup."
       ],
       [
         "Schedule a brief",
-        "Get a regular check on a metric."
+        "Have it check a number for you."
       ]
     ]
   },
@@ -141,7 +141,7 @@
       "Make the cat",
       "[your own.]"
     ],
-    "sub": "In the app, choose from 20 coats across 7 breeds, pick each eye color and earn accessories. Your first sale unlocks a crown.",
+    "sub": "20 coats across 7 breeds, and each eye can be its own color. Make your first sale and you get a crown.",
     "pet": "Pet Snuffle",
     "coat": "Coat",
     "wear": "Accessories",
@@ -165,7 +165,7 @@
       "Purr"
     ],
     "play": "Try a move",
-    "hint": "Pet the cat or hold and drag to play. Your look follows you on this page.",
+    "hint": "Pet it, or hold and drag to play. Whatever it’s wearing, it keeps on as you scroll.",
     "perform": "Cat performances",
     "acts": [
       "Fish",
@@ -193,19 +193,19 @@
       "Your keys stay",
       "on your phone."
     ],
-    "sub": "Snuffle never stores credentials on its servers.",
+    "sub": "Our servers never store your sign-ins.",
     "rows": [
       [
         "Direct",
-        "Data comes straight from each platform"
+        "Your phone asks each platform for data itself"
       ],
       [
         "On device",
-        "Accounts and keys stay on your phone"
+        "Accounts and keys never leave your phone"
       ],
       [
         "Ask",
-        "The built-in model receives your question and relevant data via snuffle.ai after you agree."
+        "Once you agree, your question and the data it needs go to the model via snuffle.ai"
       ],
       [
         "Open source",
@@ -218,32 +218,32 @@
     "title": "Questions",
     "items": [
       {
-        "q": "What is Ask?",
-        "a": "Ask is Snuffle’s AI assistant. It reads the sources you connect and can show interactive charts, compare periods or break down a funnel. Tap a number for its source. You can also ask it to draft a review reply or edit a PostHog dashboard."
+        "q": "What is Snuffle?",
+        "a": "A phone app that puts the new users, revenue and store reviews of every app, website and service you run in one place. One tap refreshes them all, and when a number moves, you can ask it why. It’s made for indie developers, product managers and founders with more than one product on their hands."
       },
       {
-        "q": "What is Snuffle?",
-        "a": "Snuffle is a phone app that puts the new users, revenue and store reviews of every project you run in one place. One tap refreshes them all, and when a number moves you can ask it why. It is made for indie developers, product managers and founders who run more than one app, website or service."
+        "q": "What is Ask?",
+        "a": "Snuffle’s AI assistant. It looks through the data you connect and answers with charts you can tap into: compare two periods, or see where people get stuck. Every number opens to its source. It can also draft review replies and edit your PostHog dashboards."
       },
       {
         "q": "What can the cat do?",
-        "a": "It sniffs while you refresh, jumps twice for a sale and sometimes fishes or juggles while Ask looks things up. Hold the refresh button for a little gift, or drag away to play chase. Some coats and accessories require Pro or a milestone."
+        "a": "It sniffs around while you refresh and jumps twice when a sale comes in. While Ask looks things up, it sometimes fishes or juggles. Hold the refresh button and it brings you a little gift; drag away and it chases a light. Some coats and accessories need Pro or a milestone."
       },
       {
         "q": "How do I join the beta?",
-        "a": "Snuffle is in public beta on TestFlight, free to join. Open the invite on this page on your iPhone (or scan the code from a computer), get Apple’s TestFlight app, then tap Accept and Install. Needs iOS 18 or later."
+        "a": "Snuffle is in public beta on TestFlight, and it’s free. Open the invite on this page on your iPhone (or scan the code with your iPhone camera from a computer), get Apple’s TestFlight app, then tap Accept and Install. Needs iOS 18 or later."
       },
       {
         "q": "Which services does it work with?",
-        "a": "PostHog for new users, active users, who is online, funnels, retention, sources and your dashboards; RevenueCat / Stripe, or the purchase events you track in PostHog, for revenue, subscriptions and orders; App Store Connect and Google Play for ratings and reviews; GitHub and Linear for releases, code changes and issues, which Ask reads when it answers. Snuffle comes to iPhone first, with Android to follow."
+        "a": "PostHog for users: new and active users, who’s online, funnels, retention, sources and your dashboards. RevenueCat, Stripe or the purchase events you track in PostHog for revenue. App Store Connect and Google Play for ratings and reviews. Ask also reads releases, code changes and issues from GitHub and Linear when it answers. iPhone comes first, with Android to follow."
       },
       {
         "q": "Is my data safe?",
-        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. When you use Ask, your question, any photos you add and the data it needs pass through snuffle.ai to OpenAI or Anthropic, and the server keeps only usage; unless you report an answer, we don't keep them. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. The code is open source on GitHub. For Stripe sign-in, Snuffle’s server relays tokens only during authorization and renewal, without storing or logging them."
+        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for data directly. When you use Ask, your question, any photos you add and the data it needs pass through snuffle.ai to OpenAI or Anthropic. The server keeps only usage, not the content, unless you report an answer. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. For Stripe sign-in, the server relays tokens only while authorizing and renewing, without storing or logging them. All the code is public on GitHub."
       },
       {
         "q": "Is it free?",
-        "a": "Downloading is free, and refreshing is free forever. The free version covers 2 projects, 7 days of trends, an Ask allowance every 30 days and 1 scheduled task. Pro unlocks unlimited projects, 30-day trends, ten times the Ask allowance, more scheduled tasks and Home and Lock Screen widgets, as a monthly or yearly subscription or a one-time purchase."
+        "a": "Downloading is free, and refreshing is free forever. The free version covers 2 projects, 7 days of trends, an Ask allowance every 30 days and 1 scheduled task. Pro gives you unlimited projects, 30 days of trends, ten times the Ask allowance, more scheduled tasks and Home and Lock Screen widgets. Pay monthly, yearly or once."
       },
       {
         "q": "Can I use my own model?",
@@ -251,7 +251,7 @@
       },
       {
         "q": "Do I need to dig up API keys?",
-        "a": "Mostly not. Sign in to PostHog, GitHub and Linear, sign in with Google for Google Play, and search your app’s name for the App Store. RevenueCat takes one read-only key."
+        "a": "Mostly not. Sign in to PostHog, GitHub and Linear, sign in with Google for Google Play, and search your app’s name for the App Store. Only RevenueCat needs a read-only key pasted in."
       }
     ]
   },
