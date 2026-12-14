@@ -56,15 +56,18 @@ It downloads the cut-down fonts again. `node build.mjs` fails and names any char
 The home page uses 1320 × 2868 PNGs captured on a simulator with the debug app, `-noAnalytics -demo -forcePro -storeShots` and the matching app language and locale. No live accounts or model calls are needed. Keep the uncompressed captures outside the repository, one folder per language (`en`, `zh-Hans`). The filenames match the keys of `alt` in each language's JSON.
 
 - For `overview` and `after`, start a demo day with `-resetState -scenario sale -refreshAfterLaunch`, relaunch at rest, then refresh again with a sale. Pick a frame with settled numbers and yellow highlights after the cat ducks away.
-- For `week`, select 7d and PV on the Overview card. For `focus`, switch the breakdown to List and select the separate website visitors row. For `wardrobe`, open Cat Style in Settings and choose the orange tabby.
-- Launch with `-openProject "Lumen Notes"` for `project`, `-tab money -revenuePeriod today` for `revenue`, and `-tab reviews -storeProject "Lumen Notes" -pickRegions` for `regions`.
-- For Ask use `-tab ask -askConsented -askPanelFixture <style> -askPanelAnswer <localized-answer>`. Use `days` for `ask` and `detail`, supplying the localized traffic-source question via `-askPanelQuestion` and expanding it for the second shot. Use `change` and `stages` for the other two. Check figures against `AskPanelFixture.swift` and the descriptions in the site's copy. These are renderings of synthetic data, not live model output.
+- For `focus`, switch to PV, choose List and tap iOS. The website sample keeps three surfaces (identified web, extension and iOS). This is a presentation choice for the demo data.
+- For `revenue`, open the revenue tab. For `customer`, select Lumen Notes and open a PostHog order with activity. For `project`, open Product health with daily activity bars, installs by platform and weekly retention at the top.
+- For `regions`, launch with `-tab reviews -storeProject "Lumen Notes" -pickRegions`. For `reply`, open a review and leave the draft in the editor. For `wardrobe`, choose the orange tabby in Cat Style.
+- Ask uses five scripted conversations displayed in the app. The examples show daily signups with sources expanded (`ask`), a revenue comparison (`change`), the trial funnel (`stages`), cohort retention (`retention`) and a release-informed draft (`feedback`). The captures used temporary synthetic fixtures based on `AskPanelFixture` and `AskStore`. Keep the question, chart, source counts, related review and gallery caption consistent when replacing them.
 
 Run `SCREENS=/absolute/path/to/screens ./scripts/media.sh [lang ...]` from `site/`. It converts the captures to WebP and renders each language's 1200 × 630 card using cwebp, Google Chrome and Python with Pillow. The poster capture directory has a different set of screens and gets cleared on each capture.
 
 ## Interaction checks
 
-Check the desktop and narrow layouts in both languages. Tap refresh, switch each chart, expand and collapse the Ask sources, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
+Check the desktop and narrow layouts in both languages. Tap refresh, check the six chart slides and five Ask slides, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
+
+The chart and Ask slides advance every 6 and 8.5 seconds respectively, timed by the current progress segment. Both stop when their phone leaves the viewport or the tab is hidden. A manual choice pauses rotation. Test the arrows, progress segments, keyboard and horizontal swipe. With reduced motion, autoplay starts off.
 
 The cat stays in one fixed layer. ResizeObserver caches the document positions of at most ten perches. Each animation frame compares their coordinates against the viewport and integrates position and size from the last frame. The loop stops at rest. Reduced motion keeps a stationary corner position and disables animations.
 

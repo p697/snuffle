@@ -116,7 +116,6 @@ const icons = {
   arrow: line(`<path d="M7 17L17 7M8 7H17V16"/>`),
   down: line(`<path d="M12 4V19M6 13L12 19L18 13"/>`),
   next: line(`<path d="M4 12H19M13 6L19 12L13 18"/>`),
-  dashboards: line(`<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>`),
   // What 问问 does, in copy.ask.skills order: a chart, a reply, code, an edit, a bulb, a clock.
   skills: [
     `<path d="M4 20V10M9 20V5M14 20V13M19 20V8"/>`,
@@ -316,36 +315,50 @@ function structuredData(language, copy) {
   };
 }
 
-// The phone and its selector share one ordered set of real simulator captures.
+// The current caption and phone share one index. The longest caption reserves
+// its space in the grid, so changing slides doesn't shift the controls or cat.
 function gallery(language, id) {
   const copy = copies[language.code];
   const section = copy[id];
   const ask = id === "ask";
-  const keys = Object.keys(section.examples);
-  const shots = [...keys, ...(ask ? ["detail"] : [])];
-  const frames = shots.map((key) => img(media(language, key), copy.alt[key], { className: key })).join("");
-  const choices = keys.map((key, i) => {
-    const [label, note] = section.examples[key];
-    return `<button type="button" data-show="${key}" aria-pressed="${!i}" aria-controls="${id}-screen">
-      <b>${esc(label)}</b>${icons.next}<span>${esc(note)}</span>
-    </button>`;
-  }).join("");
-  return `<section id="${id}" class="gallery band ${ask ? "ink" : "paper"}"><div class="wrap feature">
+  const slides = Object.entries(section.examples);
+  const frames = slides.map(([key], i) =>
+    img(media(language, key), copy.alt[key], { className: i ? "" : "active" })).join("");
+  const captions = slides.map(([, [label, note]], i) =>
+    `<div class="caption${i ? "" : " active"}"><h3>${esc(label)}</h3><p>${esc(note)}</p></div>`).join("");
+  const steps = slides.map(([, [label]], i) =>
+    `<button type="button" aria-label="${esc(label)}" aria-pressed="${!i}"><span></span></button>`).join("");
+  const { previous, next, play, pause } = copy.carousel;
+  const name = esc(copy.hero.nav[ask ? 1 : 0]);
+  return `<section id="${id}" class="gallery band ${ask ? "ink" : "paper"}" aria-label="${name}">
+  <div class="wrap feature">
     <div class="pitch">
-      <p class="kicker">${esc(copy.hero.nav[ask ? 1 : 0])}</p>
+      <p class="kicker">${name}</p>
       ${title("h2", section.title, language, "t-section")}
       <p class="lead">${esc(section.sub)}</p>
     </div>
     <div class="choices">
-      ${choices}
-      ${ask ? `<button type="button" class="breakdown" aria-expanded="false" aria-controls="ask-screen" data-more="${esc(section.expand)}" data-less="${esc(section.collapse)}">${esc(section.expand)}</button>` : ""}
+      <div class="captions">${captions}</div>
+      <div class="player">
+        <div class="track">${steps}</div>
+        <div class="controls">
+          <span class="count"><b>01</b> / ${String(slides.length).padStart(2, "0")}</span>
+          <button type="button" class="previous" aria-label="${esc(previous)}">${icons.next}</button>
+          <button type="button" class="playback" aria-label="${esc(pause)}" data-play="${esc(play)}" data-pause="${esc(pause)}">
+            ${line('<path class="pause" d="M8 5V19M16 5V19"/><path class="play" d="M6 4L19 12L6 20Z"/>')}
+          </button>
+          <button type="button" class="next" aria-label="${esc(next)}">${icons.next}</button>
+        </div>
+      </div>
     </div>
-    <div class="preview" id="${id}-screen">
+    <div class="preview">
       ${phone(frames)}
       <small>${esc(copy.demo)}</small>
     </div>
-  </div>${ask ? `<ul class="wrap skills">${section.skills.map(([name, note], i) =>
-    `<li>${icons.skills[i]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("")}</ul>` : ""}</section>`;
+  </div>
+  ${ask ? `<ul class="wrap skills">${section.skills.map(([name, note], i) =>
+    `<li>${icons.skills[i]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("")}</ul>` : ""}
+</section>`;
 }
 
 function wardrobe(copy) {
@@ -367,26 +380,14 @@ function home(language) {
   const copy = copies[language.code];
   const m = (name) => media(language, name);
   const logoImg = (key, size) => `<img src="${asset(logo(key)).url}" width="${size}" height="${size}" alt="">`;
-  const ways = copy.data.ways;
-  const stripeWay = process.env.STRIPE_SIGN_IN === "1" ? ways.signIn : ways.key;
-  const groups = [
-    ["users", [["posthog", ways.signIn], ["dashboards", ways.included]]],
-    ["revenue", [["revenuecat", ways.key], ["stripe", stripeWay]]],
-    ["stores", [["appstore", ways.search], ["googleplay", ways.google]]],
-    ["work", [["github", ways.signIn], ["linear", ways.signIn]]],
-  ].map(([key, sources]) => {
-    const group = copy.data.groups[key];
-    const items = sources.map(([source, how]) => {
-      const [mark, name] = source === "dashboards" ? [icons.dashboards, copy.data.dashboards] : [logoImg(source, 34), platforms[source].name];
-      return `<li>${mark}<span><b>${esc(name)}</b><small>${esc(how)}</small></span></li>`;
-    }).join("");
-    return `<article class="group"><h3>${esc(group.title)}</h3><ul>${items}</ul><p>${group.tags.map(esc).join(" · ")}</p></article>`;
-  }).join("");
+  const connections = Object.entries(copy.data.platforms).map(([key, caption]) =>
+    `<li><i>${logoImg(key, 50)}</i><b>${esc(platforms[key].name)}</b><span>${esc(caption)}</span></li>`
+  ).join("");
 
   const facts = copy.privacy.rows.map(([word, note], index, rows) => `<div class="fact">
       <dt>${esc(word)}</dt><dd>${esc(note)}${index === rows.length - 1 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
     </div>`).join("");
-  const links = ["charts", "ask", "cat", "data"].map((key, i) => `<a href="#${key}">${esc(copy.hero.nav[i])}</a>`).join("");
+  const links = ["charts", "ask", "data", "cat"].map((key, i) => `<a href="#${key}">${esc(copy.hero.nav[i])}</a>`).join("");
   const script = language === english ? redirect(`function(p){return p!=="en"&&"/"+p.toLowerCase()+"/"}`) : "";
   return `${head(language, copy, { title: copy.meta.title, description: copy.meta.description, script })}
 <script type="application/ld+json">${JSON.stringify(structuredData(language, copy)).replace(/</g, "\\u003c")}</script>
@@ -423,10 +424,16 @@ function home(language) {
 </section>
 ${gallery(language, "charts")}
 ${gallery(language, "ask")}
+<section class="band paper integrations" id="data">
+  <div class="wrap">
+    <div class="pitch">${title("h2", copy.data.title, language, "t-section")}</div>
+    <ul class="platforms">${connections}</ul>
+  </div>
+</section>
 <section class="band yellow tailor" id="cat">
   <div class="wrap atelier">
     <div class="pitch">
-      <p class="kicker">${esc(copy.hero.nav[2])}</p>
+      <p class="kicker">${esc(copy.hero.nav[3])}</p>
       ${title("h2", copy.cat.title, language, "t-section")}
       <p class="lead">${esc(copy.cat.sub)}</p>
       <div class="sample">${phone(img(m("wardrobe"), copy.alt.wardrobe))}</div>
@@ -434,12 +441,7 @@ ${gallery(language, "ask")}
     ${wardrobe(copy)}
   </div>
 </section>
-<section class="band paper" id="data">
-  <div class="wrap">
-    <div class="pitch">${title("h2", copy.data.title, language, "t-section")}</div>
-    <div class="groups">${groups}</div>
-  </div>
-</section>
+
 <section class="band ink privacy">
   <div class="wrap">
     <div class="pitch">

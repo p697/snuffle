@@ -19,7 +19,7 @@
     [$("#ask .phone"), .5, .3, "read"],
     [$(".skills"), .8, .055, "read"],
     [dresser, .5, .4, "look"],
-    [$(".group:last-child"), .63, .31, "look"],
+    [$(".platforms i"), .5, .86, "look"],
     [$(".facts"), .72, .16, "nap"],
     [$(".qa"), .81, .08, "read"],
     [$(".join"), .84, .07, "look"],
@@ -148,60 +148,98 @@
   all("header, main > section, .choices, .dresser, .qa").forEach(el => observer.observe(el));
   document.fonts.ready.then(measure);
 
-  // Controls use the same previews on mobile and desktop. The phone's own source row
-  // is clickable too, and both controls keep their state when toggling the breakdown.
+  // The active segment doubles as a clock. Pausing it preserves the remaining
+  // reading time, including when the tab or the phone preview goes out of view.
   for (const gallery of all(".gallery")) {
-    const controls = all("[data-show]", gallery);
+    const phone = $(".phone", gallery);
     const images = all(".screen img", gallery);
-    const context = document.createElement("div");
-    context.className = "context";
-    $(".choices", gallery).append(context);
-    const more = $(".breakdown", gallery);
-    const preview = $(".preview", gallery);
-    function reveal() {
-      if (preview.getBoundingClientRect().top > innerHeight * .48) {
-        $(".choices", gallery).scrollIntoView({ block: "start" });
+    const captions = all(".caption", gallery);
+    const steps = all(".track button", gallery);
+    const toggle = $(".playback", gallery);
+    const duration = gallery.id === "ask" ? 8500 : 6000;
+    let index = 0, visible = false, paused = reduced.matches, clock;
+
+    function sync() {
+      toggle.classList.toggle("paused", paused);
+      toggle.setAttribute("aria-label", paused ? toggle.dataset.play : toggle.dataset.pause);
+      $(".captions", gallery).setAttribute("aria-live", paused ? "polite" : "off");
+      if (paused || !visible || document.hidden) clock.pause();
+      else clock.play();
+    }
+
+    function show(next, manual = false) {
+      if (manual) paused = true;
+      index = (next + steps.length) % steps.length;
+      if (clock) {
+        clock.onfinish = null;
+        clock.cancel();
       }
-    }
-    preview.setAttribute("aria-live", "polite");
-    let detail;
-    if (more) {
-      detail = document.createElement("button");
-      detail.className = "source-toggle";
-      detail.tabIndex = -1;
-      $(".phone", gallery).append(detail);
-      for (const el of [more, detail]) el.onclick = () => {
-        show(more.getAttribute("aria-expanded") === "true" ? "ask" : "detail");
-        reveal();
-        act("read");
-      };
-    }
-    function show(key) {
-      const choice = key === "detail" ? "ask" : key;
-      for (const button of controls) {
-        const active = button.dataset.show === choice;
+      steps.forEach((button, i) => {
+        const active = i === index;
         button.setAttribute("aria-pressed", active);
-        if (active) context.textContent = $("span", button).textContent;
-      }
-      for (const image of images) {
-        const active = image.classList.contains(key);
-        image.classList.toggle("active", active);
-        image.setAttribute("aria-hidden", !active);
-      }
-      if (more) {
-        const expanded = key === "detail";
-        more.hidden = detail.hidden = choice !== "ask";
-        more.setAttribute("aria-expanded", expanded);
-        more.textContent = expanded ? more.dataset.less : more.dataset.more;
-        detail.setAttribute("aria-label", more.textContent);
-      }
+        captions[i].classList.toggle("active", active);
+        images[i].classList.toggle("active", active);
+        images[i].setAttribute("aria-hidden", !active);
+      });
+      $(".count b", gallery).textContent = String(index + 1).padStart(2, "0");
+      clock = $("span", steps[index]).animate(
+        [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+        { duration, fill: "both" }
+      );
+      clock.onfinish = () => show(index + 1);
+      sync();
+      if (manual) act(gallery.id === "ask" ? "juggle" : "sniff");
     }
-    controls.forEach(button => button.onclick = () => {
-      show(button.dataset.show);
-      reveal();
-      act(more ? "juggle" : "sniff", more ? 2300 : 1300);
+
+    toggle.onclick = () => {
+      paused = !paused;
+      sync();
+    };
+    $(".previous", gallery).onclick = () => show(index - 1, true);
+    $(".next", gallery).onclick = () => show(index + 1, true);
+    steps.forEach((button, i) => button.onclick = () => show(i, true));
+    gallery.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        show(index + (event.key === "ArrowLeft" ? -1 : 1), true);
+      }
     });
-    show(controls[0].dataset.show);
+    gallery.addEventListener("focusin", event => {
+      if (event.target.matches(":focus-visible") && event.target !== toggle) {
+        paused = true;
+        sync();
+      }
+    });
+
+    // Let vertical gestures go straight to the page. No wheel or scroll hijacking.
+    let start;
+    phone.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      start = event;
+      phone.setPointerCapture(event.pointerId);
+    };
+    phone.onpointercancel = () => { start = null; };
+    phone.onpointerup = event => {
+      if (event.pointerId !== start?.pointerId) return;
+      const dx = event.clientX - start.clientX;
+      const dy = event.clientY - start.clientY;
+      start = null;
+      if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.3)) {
+        show(index + (dx < 0 ? 1 : -1), true);
+      }
+    };
+    show(0);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= .38;
+      sync();
+    }, { threshold: .38 }).observe(phone);
+    document.addEventListener("visibilitychange", sync);
+    reduced.addEventListener("change", () => {
+      if (reduced.matches) {
+        paused = true;
+        sync();
+      }
+    });
   }
 
   function pressed(button, state) { button.setAttribute("aria-pressed", state); }
