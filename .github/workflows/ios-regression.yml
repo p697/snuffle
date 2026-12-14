@@ -1,10 +1,8 @@
 name: iOS full regression
 run-name: iOS full regression (${{ inputs.purchases && 'with purchases' || 'standard' }})
 
-# Run ahead of a release without queueing an Xcode runner for every merge.
+# Started by hand before an external release, so no Xcode runner is queued for every merge or night.
 on:
-  schedule:
-    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       purchases:

@@ -85,7 +85,7 @@ folder's README. Product and architecture follow the code; fix docs you find sta
     Its default smoke cases cover launch, refresh and Ask consent. For
     purchases, sign-in, permissions or shared navigation, exercise the affected flows and include `--purchases`
     when purchasing changes. Reuse successful checks when they cover identical inputs.
-  - external TestFlight and App Store review: require full iOS regression for the release commit. Reuse the
-    nightly or manual `iOS full regression` result for that exact SHA, or run it before distribution or submission.
+  - external TestFlight and App Store review: require full iOS regression for the release commit. Reuse a
+    manual `iOS full regression` result for that exact SHA, or run it before distribution or submission.
     Include `ProStoreTests` when purchases change. See "Release" in `ios/README.md` for the commands.
   - docs only: nothing to build.
