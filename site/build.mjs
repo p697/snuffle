@@ -321,8 +321,8 @@ function structuredData(language, copy) {
   };
 }
 
-// The current caption and phone share one index. The longest caption reserves
-// its space in the grid, so changing slides doesn't shift the controls or cat.
+// Scrolling through a gallery steps through its examples: the frame with the phone stays pinned while the list
+// (or, on a narrow screen, the caption under the phone) follows. Every step's text stays in the document.
 function gallery(language, id) {
   const copy = copies[language.code];
   const section = copy[id];
@@ -330,36 +330,25 @@ function gallery(language, id) {
   const slides = Object.entries(section.examples);
   const frames = slides.map(([key], i) =>
     img(media(language, key), copy.alt[key], { className: i ? "" : "active" })).join("");
-  const captions = slides.map(([, [label, note]], i) =>
-    `<div class="caption${i ? "" : " active"}"><h3>${esc(label)}</h3><p>${esc(note)}</p></div>`).join("");
-  const steps = slides.map(([, [label]], i) =>
-    `<button type="button" aria-label="${esc(label)}" aria-pressed="${!i}"><span></span></button>`).join("");
-  const { previous, next, play, pause } = copy.carousel;
+  const steps = slides.map(([, [label, note]], i) =>
+    `<li${i ? "" : ' class="active"'}><h3><button type="button"><b>${String(i + 1).padStart(2, "0")}</b>${esc(label)}</button></h3><p>${esc(note)}</p></li>`).join("");
   const name = esc(copy.hero.nav[ask ? 1 : 0]);
   return `<section id="${id}" class="gallery band ${ask ? "ink" : "paper"}" aria-label="${name}">
-  <div class="wrap feature">
+  <div class="wrap opening">
     <div class="pitch">
       <p class="kicker">${name}</p>
       ${title("h2", section.title, language, "t-section")}
-      <p class="lead">${esc(section.sub)}</p>
     </div>
-    <div class="choices">
-      <div class="captions">${captions}</div>
-      <div class="player">
-        <div class="track">${steps}</div>
-        <div class="controls">
-          <span class="count"><b>01</b> / ${String(slides.length).padStart(2, "0")}</span>
-          <button type="button" class="previous" aria-label="${esc(previous)}">${icons.next}</button>
-          <button type="button" class="playback" aria-label="${esc(pause)}" data-play="${esc(play)}" data-pause="${esc(pause)}">
-            ${line('<path class="pause" d="M8 5V19M16 5V19"/><path class="play" d="M6 4L19 12L6 20Z"/>')}
-          </button>
-          <button type="button" class="next" aria-label="${esc(next)}">${icons.next}</button>
-        </div>
+    <p class="lead">${esc(section.sub)}</p>
+  </div>
+  <div class="scrolly" style="--n:${slides.length}">
+    <div class="wrap frame">
+      <div class="story">
+        <div class="track" aria-hidden="true">${"<i></i>".repeat(slides.length)}</div>
+        <ol class="steps">${steps}</ol>
+        <small>${esc(copy.demo)}</small>
       </div>
-    </div>
-    <div class="preview">
-      ${phone(frames)}
-      <small>${esc(copy.demo)}</small>
+      <div class="preview">${phone(frames)}</div>
     </div>
   </div>
   ${ask ? `<ul class="wrap skills">${section.skills.map(([name, note], i) =>

@@ -37,7 +37,7 @@ Worker with it (see `../server/README.md`).
 | `public/site.css` | The whole design |
 | `src/cat.mjs` | SVG geometry and five sample coats based on the iOS cat |
 | `public/cat-acts.js` | Fishing, juggling, DJ and balancing routines adapted from the app's AskCatAct |
-| `public/site.js` | Gallery controls, refresh replay, wardrobe, gestures and movement |
+| `public/site.js` | Scroll-driven galleries, refresh replay, wardrobe, gestures and movement |
 | `public/fonts/`, `public/media/` | Headline fonts (OFL, see `OFL.txt`), app screens, logos, social cards |
 | `public/_headers` | Response headers; fonts, media and the stylesheet are cached for a year |
 
@@ -68,9 +68,9 @@ Run `SCREENS=/absolute/path/to/screens ./scripts/media.sh [lang ...]` from `site
 
 ## Interaction checks
 
-Check the desktop and narrow layouts in both languages. Tap refresh, check the six chart slides and five Ask slides, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
+Check the desktop and narrow layouts in both languages. Tap refresh, scroll through the six chart and five Ask examples, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
 
-The chart and Ask slides advance every 6 and 8.5 seconds respectively, timed by the current progress segment. Both stop when their phone leaves the viewport or the tab is hidden. A manual choice pauses rotation. Test the arrows, progress segments, keyboard and horizontal swipe. With reduced motion, autoplay starts off.
+The chart and Ask galleries step with the page's own scrolling; nothing plays by itself. When the viewport is at least 540 px tall, each gallery pins a one-screen frame for one `--step` of scrolling per example. Wide screens show the full list of steps beside the phone, and the active step's bar fills as it passes. Narrow screens show the active caption under the phone with a progress track. Clicking a step, tapping the track or swiping sideways on the phone scrolls to that step. On shorter viewports the frame does not pin, so those controls switch examples in place. The cat's perch on a pinned phone follows the frame.
 
 The cat stays in one fixed layer. ResizeObserver caches the document positions of at most ten perches. Each animation frame compares their coordinates against the viewport and integrates position and size from the last frame. The travel loop stops at rest. Reduced motion keeps a stationary corner position and disables animations.
 

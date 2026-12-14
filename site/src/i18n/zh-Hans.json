@@ -285,11 +285,5 @@
   "shots": {
     "change": "Lumen Notes 的卡片太乱了，只留用户和收入",
     "work": "Lumen Notes 最近发了什么？下一版在做什么？"
-  },
-  "carousel": {
-    "previous": "上一张",
-    "next": "下一张",
-    "pause": "暂停轮播",
-    "play": "自动轮播"
   }
 }

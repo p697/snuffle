@@ -285,11 +285,5 @@
   "shots": {
     "change": "Lumen Notes’ cards are too busy. Keep only users and revenue.",
     "work": "What did Lumen Notes ship lately, and what’s in the next version?"
-  },
-  "carousel": {
-    "previous": "Previous slide",
-    "next": "Next slide",
-    "pause": "Pause slideshow",
-    "play": "Play slideshow"
   }
 }
