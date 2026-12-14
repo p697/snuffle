@@ -26,17 +26,36 @@
     [$(".join"), .84, .07, "look"],
     [$(".foot"), .5, .19, "purr"],
   ].filter(([el]) => el);
+  // A gallery pins its frame for `span` pixels of scrolling from `top`; see the galleries below.
+  const galleries = all(".gallery").map(gallery => ({
+    gallery,
+    scrolly: $(".scrolly", gallery),
+    frame: $(".frame", gallery),
+    phone: $(".phone", gallery),
+    items: all(".steps li", gallery),
+    bars: all(".track i", gallery),
+    images: all(".screen img", gallery),
+    index: -1, fills: [], top: 0, span: 0,
+  }));
   let perches, current, goal, frame, lastTime;
   let resting, actionTimer, napTimer, holding, dragging;
   const viewport = window.visualViewport;
   function measure() {
+    for (const g of galleries) {
+      g.top = g.scrolly.getBoundingClientRect().top + scrollY;
+      g.span = Math.max(0, g.scrolly.offsetHeight - g.frame.offsetHeight);
+    }
     perches = seats.map(([el, fraction, relative, mood]) => {
       const r = el.getBoundingClientRect();
+      // A phone in a pinned frame keeps its offset in the frame, which follows scrollY between the pin's ends.
+      const g = galleries.find(g => g.phone === el && g.span);
       const cover = el.closest(".stage");
       const footer = el.matches(".foot");
       const max = el === dresser ? 180 : cover ? 160 : footer || el === showcase ? 130 : 90;
-      return { el, mood, priority: !!cover || footer || el === dresser || el === showcase, x: r.left + r.width * fraction, top: r.top + scrollY, size: clamp(r.width * relative, 56, max) };
+      return { el, mood, priority: !!cover || footer || el === dresser || el === showcase, x: r.left + r.width * fraction,
+        top: g ? r.top - g.frame.getBoundingClientRect().top : r.top + scrollY, pin: g && [g.top, g.top + g.span], size: clamp(r.width * relative, 56, max) };
     });
+    progress();
     if (current) schedule();
   }
 
@@ -48,7 +67,7 @@
     const top = scrollY;
     let best, score = Infinity;
     for (const seat of perches) {
-      const y = seat.top - top;
+      const y = seat.top + (seat.pin ? clamp(top, ...seat.pin) : 0) - top;
       // Skip partially visible seats, including during pinch zoom.
       if (seat.x - seat.size / 2 < 0 || seat.x + seat.size / 2 > width) continue;
       const same = goal?.el === seat.el;
@@ -248,106 +267,80 @@
   addEventListener("keydown", wake);
   addEventListener("pointerdown", wake);
   const observer = new ResizeObserver(measure);
-  all("header, main > section, .choices, .dresser, .qa").forEach(el => observer.observe(el));
+  all("header, main > section, .frame, .dresser, .qa").forEach(el => observer.observe(el));
   document.fonts.ready.then(measure);
 
-  // The active segment doubles as a clock. Pausing it preserves the remaining
-  // reading time, including when the tab or the phone preview goes out of view.
-  for (const gallery of all(".gallery")) {
-    const phone = $(".phone", gallery);
-    const images = all(".screen img", gallery);
-    const captions = all(".caption", gallery);
-    const steps = all(".track button", gallery);
-    const toggle = $(".playback", gallery);
-    const duration = gallery.id === "ask" ? 8500 : 6000;
-    let index = 0, visible = false, paused = reduced.matches, clock;
-
-    function sync() {
-      toggle.classList.toggle("paused", paused);
-      toggle.setAttribute("aria-label", paused ? toggle.dataset.play : toggle.dataset.pause);
-      $(".captions", gallery).setAttribute("aria-live", paused ? "polite" : "off");
-      if (paused || !visible || document.hidden) clock.pause();
-      else clock.play();
-    }
-
-    function show(next, manual = false) {
-      if (manual) paused = true;
-      index = (next + steps.length) % steps.length;
-      if (clock) {
-        clock.onfinish = null;
-        clock.cancel();
-      }
-      steps.forEach((button, i) => {
-        const active = i === index;
-        button.setAttribute("aria-pressed", active);
-        captions[i].classList.toggle("active", active);
-        images[i].classList.toggle("active", active);
-        images[i].setAttribute("aria-hidden", !active);
-      });
-      $(".count b", gallery).textContent = String(index + 1).padStart(2, "0");
-      clock = $("span", steps[index]).animate(
-        [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
-        { duration, fill: "both" }
-      );
-      clock.onfinish = () => show(index + 1);
-      sync();
-      if (manual && !playing) {
-        if (seat === phone) {
-          nextAct %= programs.get(seat)[1].length;
-          queue(80);
-        } else act(gallery.id === "ask" ? "read" : "sniff");
-      }
-    }
-
-    toggle.onclick = () => {
-      paused = !paused;
-      sync();
-    };
-    $(".previous", gallery).onclick = () => show(index - 1, true);
-    $(".next", gallery).onclick = () => show(index + 1, true);
-    steps.forEach((button, i) => button.onclick = () => show(i, true));
-    gallery.addEventListener("keydown", event => {
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        show(index + (event.key === "ArrowLeft" ? -1 : 1), true);
-      }
+  // Each example gets an equal share of the pinned scroll; its bar fills as it passes. Scrolling reads only
+  // scrollY against the cached geometry. Without room to pin (span 0), the list and track choose directly.
+  function choose(g, index) {
+    if (index === g.index) return;
+    g.index = index;
+    g.items.forEach((item, i) => {
+      item.classList.toggle("active", i === index);
+      $("button", item).setAttribute("aria-current", i === index ? "step" : "false");
     });
-    gallery.addEventListener("focusin", event => {
-      if (event.target.matches(":focus-visible") && event.target !== toggle) {
-        paused = true;
-        sync();
-      }
+    g.images.forEach((image, i) => {
+      image.classList.toggle("active", i === index);
+      image.classList.toggle("past", i < index);
+      image.setAttribute("aria-hidden", i !== index);
+    });
+  }
+  function fill(g, at) {
+    g.items.forEach((item, i) => {
+      const value = Math.round(clamp(at - i, 0, 1) * 1000) / 1000;
+      if (value === g.fills[i]) return;
+      g.fills[i] = value;
+      item.style.setProperty("--fill", value);
+      g.bars[i].style.setProperty("--fill", value);
+    });
+  }
+  let ticking;
+  function progress() {
+    ticking = 0;
+    for (const g of galleries) {
+      if (!g.span) continue;
+      const count = g.items.length;
+      const at = clamp((scrollY - g.top) / g.span, 0, 1) * count;
+      choose(g, Math.min(count - 1, Math.floor(at)));
+      fill(g, at);
+    }
+  }
+  function go(g, index) {
+    index = clamp(index, 0, g.items.length - 1);
+    if (!g.span) {
+      choose(g, index);
+      fill(g, index + 1);
+      return;
+    }
+    // Land just inside the step so its bar shows it started; html's scroll-behavior animates the trip.
+    scrollTo({ top: g.top + (index + .04) * g.span / g.items.length });
+  }
+  addEventListener("scroll", () => { if (!ticking) ticking = requestAnimationFrame(progress); }, { passive: true });
+
+  for (const g of galleries) {
+    choose(g, 0);
+    fill(g, 1);
+    g.gallery.addEventListener("click", event => {
+      const bar = event.target.closest(".track i");
+      const item = event.target.closest(".steps button")?.closest("li");
+      if (bar || item) go(g, bar ? g.bars.indexOf(bar) : g.items.indexOf(item));
     });
 
-    // Let vertical gestures go straight to the page. No wheel or scroll hijacking.
+    // A sideways swipe on the phone moves one step. Vertical gestures go straight to the page.
     let start;
-    phone.onpointerdown = event => {
+    g.phone.onpointerdown = event => {
       if (!event.isPrimary || event.button !== 0) return;
       start = event;
-      phone.setPointerCapture(event.pointerId);
+      g.phone.setPointerCapture(event.pointerId);
     };
-    phone.onpointercancel = () => { start = null; };
-    phone.onpointerup = event => {
+    g.phone.onpointercancel = () => { start = null; };
+    g.phone.onpointerup = event => {
       if (event.pointerId !== start?.pointerId) return;
       const dx = event.clientX - start.clientX;
       const dy = event.clientY - start.clientY;
       start = null;
-      if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.3)) {
-        show(index + (dx < 0 ? 1 : -1), true);
-      }
+      if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.3)) go(g, g.index + (dx < 0 ? 1 : -1));
     };
-    show(0);
-    new IntersectionObserver(([entry]) => {
-      visible = entry.intersectionRatio >= .38;
-      sync();
-    }, { threshold: .38 }).observe(phone);
-    document.addEventListener("visibilitychange", sync);
-    reduced.addEventListener("change", () => {
-      if (reduced.matches) {
-        paused = true;
-        sync();
-      }
-    });
   }
 
   function pressed(button, state) { button.setAttribute("aria-pressed", state); }
