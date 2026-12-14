@@ -18,7 +18,7 @@ export const loadCopy = (code) => JSON.parse(readFileSync(new URL(`./i18n/${code
 // Every line set in the headline font, without the [highlighter] brackets.
 export function displayLines(copy) {
   return [
-    copy.hero.title, copy.data.title, Object.values(copy.data.groups).map((group) => group.title), copy.ask.title,
-    copy.cat.title, copy.privacy.title, copy.privacy.rows.map(([word]) => word), copy.faq.title, copy.final.title,
+    copy.hero.title, copy.charts.title, copy.data.title, copy.ask.title,
+    copy.cat.title, copy.privacy.title, copy.faq.title, copy.final.title,
   ].flat().map((line) => line.replace(/[[\]]/g, ""));
 }
