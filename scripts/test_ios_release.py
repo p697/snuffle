@@ -35,6 +35,20 @@ class VerificationTests(unittest.TestCase):
             self.assertIn(verify.PHOTO, lanes[0]["executed"])
             self.assertIn(verify.UNIT, lanes[0]["executed"])
 
+    def test_bounded_stops_the_whole_process_group(self):
+        self.assertEqual(0, verify.bounded(["true"], 5).returncode)
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "survived"
+            started = time.monotonic()
+            with patch("builtins.print"):
+                result = verify.bounded(["sh", "-c", f"(sleep 2; touch {marker}) & wait"], 0.5)
+            self.assertEqual(124, result.returncode)
+            self.assertLess(time.monotonic() - started, 2)
+            time.sleep(2.5)
+            self.assertFalse(marker.exists(), "a grandchild outlived the limit")
+        with self.assertRaises(sp.CalledProcessError):
+            verify.run("false")
+
     def test_busy_host_moves_pending_cases_and_keeps_reused_evidence(self):
         for pressure, pgrep, devices, parallel in [("1", 1, 3, True), ("1", 1, 4, False), ("1", 0, 0, False),
                                                    ("2", 1, 0, False), ("4", 1, 0, False), ("", 1, 0, False)]:
@@ -97,12 +111,12 @@ class ReleaseTests(unittest.TestCase):
             directory = Path(tmp)
             receipt = directory / "receipt.json"
             record = dict(version="1.2.3", build="42", commit="a" * 40, binaries={})
-            def transfer(command, **kwargs):
+            def transfer(command, seconds, **kwargs):
                 kwargs["stdout"].write("Uploading to App Store Connect… TLS failure")
                 return sp.CompletedProcess(command, 1)
             with patch.object(testflight, "IOS", directory), patch.object(testflight, "check_source"), \
                     patch.object(testflight, "check_archive", return_value={}), \
-                    patch.object(testflight.sp, "run", side_effect=transfer) as send:
+                    patch.object(testflight, "bounded", side_effect=transfer) as send:
                 with patch("builtins.print"), self.assertRaises(SystemExit):
                     testflight.upload(directory / "archive", receipt, record)
                 send.assert_called_once()
@@ -111,7 +125,7 @@ class ReleaseTests(unittest.TestCase):
     def test_only_matching_archive_can_be_sent(self):
         record = dict(version="1.2.3", build="42", commit="a" * 40, binaries={"app": "old"})
         with patch.object(testflight, "check_source"), patch.object(testflight, "check_archive", return_value={}), \
-                patch.object(testflight.sp, "run") as send, self.assertRaises(SystemExit):
+                patch.object(testflight, "bounded") as send, self.assertRaises(SystemExit):
             testflight.upload(Path("archive"), Path("receipt"), record)
         send.assert_not_called()
 
