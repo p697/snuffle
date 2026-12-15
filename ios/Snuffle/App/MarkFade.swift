@@ -36,6 +36,8 @@ final class MarkFade {
     private var waits: [MarkSpot: Task<Void, Never>] = [:]
     /// Off from a refresh's start until its cards have all landed.
     private var running = false
+    /// Bumped on every reset so a fade task whose sleep resolved just before `reset()` cannot fade the next refresh.
+    private var generation: UInt64 = 0
 
     init(glance: Duration = .seconds(1), stay: Duration) {
         self.glance = glance
@@ -62,6 +64,7 @@ final class MarkFade {
 
     /// A refresh started: its marks replace the last ones, and wait for `run`.
     func reset() {
+        generation &+= 1
         waits.values.forEach { $0.cancel() }
         waits = [:]
         seen = []
@@ -79,12 +82,14 @@ final class MarkFade {
 
     private func watch(_ spot: MarkSpot) {
         guard running, waits[spot] == nil, cells[spot]?.faded != true else { return }
-        let (glance, stay) = (self.glance, self.stay)
+        let (glance, stay, generation) = (self.glance, self.stay, self.generation)
         waits[spot] = Task { [weak self] in
             guard (try? await Task.sleep(for: glance)) != nil else { return }
-            self?.seen.insert(spot)
+            guard let self, !Task.isCancelled, self.generation == generation, self.running else { return }
+            self.seen.insert(spot)
             guard (try? await Task.sleep(for: stay)) != nil else { return }
-            self?.fade(spot)
+            guard !Task.isCancelled, self.generation == generation, self.running else { return }
+            self.fade(spot, generation: generation)
         }
     }
 
@@ -94,7 +99,8 @@ final class MarkFade {
         wait.cancel()
     }
 
-    private func fade(_ spot: MarkSpot) {
+    private func fade(_ spot: MarkSpot, generation: UInt64) {
+        guard self.generation == generation, running else { return }
         waits[spot] = nil
         let target = cell(for: spot)
         guard !target.faded else { return }

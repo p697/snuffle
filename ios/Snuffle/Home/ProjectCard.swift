@@ -44,7 +44,7 @@ struct ProjectCard: View {
 
 /// Observe shared dictionaries above this boundary. Only a change to this card's visible values should rebuild
 /// its numbers, charts and suggestions. Waiting for a turn looks exactly like resting.
-private struct CardContent: View, Equatable {
+struct CardContent: View, Equatable {
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
     /// Optional: the card also shows in sheets and previews that RootView does not present.
@@ -210,8 +210,10 @@ private struct CardContent: View, Equatable {
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityActivationPoint(editing == nil ? UnitPoint(x: 0.5, y: 0.14) : UnitPoint(x: 0.5, y: 0.5))
         .accessibilityIdentifier("card-\(project.name)")
-        .modifier(SourcesAction(available: !isPreview && !locked && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
+            if !isPreview, !locked, !(snapshot?.failures.isEmpty ?? true) {
+                Button("看数据来源") { sheets?.openSources(project.id, opening: failedSource(of: nil)) }
+            }
             if !isPreview, !locked, let ask {
                 Button("问问") { ask.openHome(scope: project.id) }
             }
@@ -377,6 +379,7 @@ private struct CardContent: View, Equatable {
 
     /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
     /// sits after its name, as on the small numbers.
+    @ViewBuilder
     private func hero(_ metric: Metric, base: CGFloat, paired: Bool, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
@@ -393,25 +396,32 @@ private struct CardContent: View, Equatable {
             if !paired { chip }
         }
         .frame(height: base, alignment: .leading)
-        return ViewThatFits(in: .horizontal) {
-            if !paired, metric == .totalUsers {
-                HStack(spacing: 14) {
-                    digits
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(verbatim: metric.title(in: project)).foregroundStyle(Palette.ink2)
-                            whyChip(metric, in: whys)
-                        }
-                        if let stale {
-                            stale
-                        } else if let reference = referenceText(metric) {
-                            Text(reference.text).fontWeight(.semibold).foregroundStyle(reference.tone.color)
-                        }
-                    }
+        if !paired, metric == .totalUsers {
+            TotalUsersHeroLayout {
+                digits
+                Text(verbatim: metric.title(in: project))
                     .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                if let stale {
+                    stale
+                } else if let reference = referenceText(metric) {
+                    Text(reference.text)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(reference.tone.color)
+                        .lineLimit(1)
+                } else {
+                    Color.clear.frame(width: 0, height: 0)
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                if let why = whys[metric] {
+                    WhyChip { askWhy(why) }
+                        .accessibilityIdentifier("why-\(metric.id)")
+                } else {
+                    Color.clear.frame(width: 0, height: 0)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     caption(metric, whys: whys)
@@ -421,8 +431,8 @@ private struct CardContent: View, Equatable {
                 .frame(height: 16, alignment: .leading)
                 digits
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "累计用户 · 今天 +6": the name, then what the number is set against, or when it stopped. Long languages drop
@@ -1012,14 +1022,12 @@ private struct SurfaceRow: View {
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
-                    ViewThatFits(in: .horizontal) {
-                        if let rise, !fading {
-                            HStack(spacing: 3) {
-                                tileValue(text).fixedSize()
-                                DeltaChip(text: metric.delta(rise), visible: true, size: 10, collapses: true)
-                            }
-                        }
+                    HStack(spacing: 3) {
                         tileValue(text)
+                        ViewThatFits(in: .horizontal) {
+                            DeltaChip(text: rise.map(metric.delta), visible: rise != nil && !fading, size: 10, collapses: true)
+                            Color.clear.frame(width: 0, height: 1)
+                        }
                     }
                     .opacity(dimmed ? 0.42 : 1)
                 }
@@ -1161,6 +1169,10 @@ struct SplitBar: View {
 
 /// The highlighter under a number that went up: sweeps in left to right, retracts right to left.
 struct Highlighter: View {
+    #if DEBUG
+    static var onSweep: (@MainActor (Bool) -> Void)?
+    #endif
+
     var on: Bool
     var fading: Bool
     var height: CGFloat = 20
@@ -1178,12 +1190,19 @@ struct Highlighter: View {
             .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: on ? 0.28 : 0.4), value: on)
             .padding(.bottom, height * 0.15)
             .onChange(of: on, initial: true) { _, now in if now { drawnFlat = flat } }
+            #if DEBUG
+            .onChange(of: on) { _, now in Self.onSweep?(now) }
+            #endif
     }
 }
 
 /// "+48" on one line at its full size. It keeps its place while hidden, so showing it never moves anything, unless it
 /// `collapses`.
 struct DeltaChip: View {
+    #if DEBUG
+    static var onVisibilityChange: (@MainActor (String?, Bool) -> Void)?
+    #endif
+
     var text: String?
     var visible: Bool
     var size: CGFloat
@@ -1208,25 +1227,150 @@ struct DeltaChip: View {
             .scaleEffect(shown ? 1 : 0.6)
             .opacity(shown ? 1 : 0)
             .frame(width: collapses && !shown ? 0 : nil, alignment: .leading)
-            .animation(visible ? .spring(response: 0.22, dampingFraction: 0.5) : .easeIn(duration: 0.4), value: visible)
-            .onChange(of: text) { _, new in if let new { lastText = new } }
+            .animation(shown ? .spring(response: 0.22, dampingFraction: 0.5) : .easeIn(duration: 0.4), value: shown)
+            .onChange(of: text, initial: true) { _, new in if let new { lastText = new } }
             .onChange(of: shown, initial: true) { _, now in if now { shownFlat = flat } }
+            #if DEBUG
+            .onChange(of: shown) { _, now in Self.onVisibilityChange?(text, now) }
+            #endif
             .accessibilityLabel(ink ? Text("没变化") : Text(verbatim: text ?? lastText))
             .accessibilityHidden(!shown)
     }
 }
 
-/// VoiceOver reads a card as one element, so its marked numbers' sources are an action on the card.
-private struct SourcesAction: ViewModifier {
-    var available: Bool
-    var open: () -> Void
-
-    func body(content: Content) -> some View {
-        if available {
-            content.accessibilityAction(named: Text("看数据来源"), open)
-        } else {
-            content
+/// Places the total-users hero number (`digits`, subview 0) beside its title, detail and optional "为什么？" chip
+/// when they fit horizontally, or beneath them when a delta chip or long label needs the full width. Keeping `digits`
+/// as one subview preserves `Odometer`, `Highlighter` and `DeltaChip` identity across reflows.
+private struct TotalUsersHeroLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 4 else { return .zero }
+        let m = measure(subviews)
+        let available = proposal.width ?? m.besideWidth
+        if m.besideWidth <= available {
+            return CGSize(width: available, height: max(m.digits.height, m.besideMetaHeight))
         }
+        let captionHeight = stackedCaptionHeight(m, available: available)
+        return CGSize(width: available, height: captionHeight + 4 + m.digits.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 4 else { return }
+        let m = measure(subviews)
+        if m.besideWidth <= bounds.width {
+            let digitsY = bounds.midY - m.digits.height / 2
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: digitsY), proposal: ProposedViewSize(m.digits))
+            let metaX = bounds.minX + m.digits.width + 14
+            let metaTop = bounds.midY - m.besideMetaHeight / 2
+            subviews[1].place(
+                at: CGPoint(x: metaX, y: metaTop + (m.titleRowHeight - m.title.height) / 2),
+                proposal: ProposedViewSize(m.title)
+            )
+            if m.hasWhy {
+                subviews[3].place(
+                    at: CGPoint(x: metaX + m.title.width + 6, y: metaTop + (m.titleRowHeight - m.why.height) / 2),
+                    proposal: ProposedViewSize(m.why)
+                )
+            } else {
+                subviews[3].place(at: bounds.origin, proposal: .zero)
+            }
+            if m.hasDetail {
+                subviews[2].place(
+                    at: CGPoint(x: metaX, y: metaTop + m.titleRowHeight + 3),
+                    proposal: ProposedViewSize(m.detail)
+                )
+            } else {
+                subviews[2].place(at: bounds.origin, proposal: .zero)
+            }
+            return
+        }
+
+        let singleLineWidth = m.title.width + (m.hasDetail ? 8 + m.detail.width : 0) + (m.hasWhy ? 6 + m.why.width : 0)
+        var y = bounds.minY
+        if singleLineWidth <= bounds.width {
+            let rowHeight = max(16, m.title.height, m.hasDetail ? m.detail.height : 0, m.hasWhy ? m.why.height : 0)
+            var x = bounds.minX
+            subviews[1].place(at: CGPoint(x: x, y: y + (rowHeight - m.title.height) / 2), proposal: ProposedViewSize(m.title))
+            x += m.title.width
+            if m.hasDetail {
+                x += 8
+                subviews[2].place(at: CGPoint(x: x, y: y + (rowHeight - m.detail.height) / 2), proposal: ProposedViewSize(m.detail))
+                x += m.detail.width
+            } else {
+                subviews[2].place(at: bounds.origin, proposal: .zero)
+            }
+            if m.hasWhy {
+                x += 6
+                subviews[3].place(at: CGPoint(x: x, y: y + (rowHeight - m.why.height) / 2), proposal: ProposedViewSize(m.why))
+            } else {
+                subviews[3].place(at: bounds.origin, proposal: .zero)
+            }
+            y += rowHeight
+        } else {
+            let row1Height = max(16, m.title.height, m.hasWhy ? m.why.height : 0)
+            let whySpace = m.hasWhy ? m.why.width + 6 : 0
+            let titleWidth = min(m.title.width, max(0, bounds.width - whySpace))
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX, y: y + (row1Height - m.title.height) / 2),
+                proposal: ProposedViewSize(width: titleWidth, height: m.title.height)
+            )
+            if m.hasWhy {
+                subviews[3].place(
+                    at: CGPoint(x: bounds.minX + titleWidth + 6, y: y + (row1Height - m.why.height) / 2),
+                    proposal: ProposedViewSize(m.why)
+                )
+            } else {
+                subviews[3].place(at: bounds.origin, proposal: .zero)
+            }
+            y += row1Height
+            if m.hasDetail {
+                y += 2
+                let detailWidth = min(m.detail.width, bounds.width)
+                subviews[2].place(
+                    at: CGPoint(x: bounds.minX, y: y),
+                    proposal: ProposedViewSize(width: detailWidth, height: m.detail.height)
+                )
+                y += m.detail.height
+            } else {
+                subviews[2].place(at: bounds.origin, proposal: .zero)
+            }
+        }
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: y + 4),
+            proposal: ProposedViewSize(width: min(m.digits.width, bounds.width), height: m.digits.height)
+        )
+    }
+
+    private struct Metrics {
+        let digits: CGSize
+        let title: CGSize
+        let detail: CGSize
+        let why: CGSize
+        var hasDetail: Bool { detail.width > 0 && detail.height > 0 }
+        var hasWhy: Bool { why.width > 0 && why.height > 0 }
+        var titleRowHeight: CGFloat { max(title.height, hasWhy ? why.height : 0) }
+        var besideMetaHeight: CGFloat { hasDetail ? titleRowHeight + 3 + detail.height : titleRowHeight }
+        var besideWidth: CGFloat {
+            let top = title.width + (hasWhy ? 6 + why.width : 0)
+            return digits.width + 14 + max(top, hasDetail ? detail.width : 0)
+        }
+    }
+
+    private func measure(_ subviews: Subviews) -> Metrics {
+        Metrics(
+            digits: subviews[0].sizeThatFits(.unspecified),
+            title: subviews[1].sizeThatFits(.unspecified),
+            detail: subviews[2].sizeThatFits(.unspecified),
+            why: subviews[3].sizeThatFits(.unspecified)
+        )
+    }
+
+    private func stackedCaptionHeight(_ m: Metrics, available: CGFloat) -> CGFloat {
+        let singleLineWidth = m.title.width + (m.hasDetail ? 8 + m.detail.width : 0) + (m.hasWhy ? 6 + m.why.width : 0)
+        if singleLineWidth <= available {
+            return max(16, m.title.height, m.hasDetail ? m.detail.height : 0, m.hasWhy ? m.why.height : 0)
+        }
+        let row1 = max(16, m.title.height, m.hasWhy ? m.why.height : 0)
+        return m.hasDetail ? row1 + 2 + m.detail.height : row1
     }
 }
 

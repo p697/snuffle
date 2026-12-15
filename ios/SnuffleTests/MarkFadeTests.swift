@@ -81,4 +81,17 @@ final class MarkFadeTests: XCTestCase {
         await wait(400)
         XCTAssertTrue(fade.isFaded(card), "still on screen, so it counts again")
     }
+
+    func testResetNearFadeDeadlineNeverFadesNextRefresh() async {
+        let fast = MarkFade(glance: .milliseconds(20), stay: .milliseconds(30))
+        for _ in 0..<8 {
+            fast.spot(card, onScreen: true)
+            fast.run()
+            await wait(48)
+            fast.reset()
+            await wait(80)
+            XCTAssertFalse(fast.isFaded(card), "stale fade task from previous refresh must not fade the next refresh")
+            fast.spot(card, onScreen: false)
+        }
+    }
 }
