@@ -5,6 +5,10 @@ import SwiftUI
 /// changes, only the columns whose digit changed roll forward to the new one, the rightmost a little faster, so a rise
 /// reads as the count going up rather than a new number appearing.
 struct Odometer: View {
+    #if DEBUG
+    static var onRoll: (@MainActor (String, String) -> Void)?
+    #endif
+
     var text: String
     var size: CGFloat
     var color: Color = Palette.ink
@@ -46,8 +50,13 @@ struct Odometer: View {
                     .transition(.identity)
             }
         }
-        .onChange(of: text) { old, _ in
-            if animated, !reduceMotion { motion = Motion(from: old) }
+        .onChange(of: text) { old, new in
+            if animated, !reduceMotion {
+                motion = Motion(from: old)
+                #if DEBUG
+                Self.onRoll?(old, new)
+                #endif
+            }
         }
         .onChange(of: animated) { _, on in
             if !on { motion = nil }
@@ -116,6 +125,10 @@ private struct DigitColumn: View {
         self.size = size
         self.nudge = nudge
         _position = State(initialValue: Double(initial))
+        if initial != digit {
+            let target = digit < initial ? digit + 10 : digit
+            _rollingRange = State(initialValue: max(0, initial)..<min(20, max(target + 1, initial + 2)))
+        }
     }
 
     var body: some View {
