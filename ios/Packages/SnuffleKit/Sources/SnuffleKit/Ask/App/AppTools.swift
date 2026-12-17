@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// 问问's three tools for the app itself: read how it is arranged (`app_read`), change that at once with an undo
+/// 问问's three tools for the app itself: read how it is arranged (`app_read`), change that at once, kept in 改动记录
 /// (`app_change`), and put a button in the conversation for what only the person can do, waiting for them
 /// (`app_offer`). The app runs them (`AskStore`); reading and changing go through the table (`AppActions`), so the
 /// same call does the same thing on any phone and in tests.
@@ -38,7 +38,7 @@ public enum AppTools {
         ToolSpec(
             name: change,
             summary: """
-            Changes how the app is arranged, on the phone, at once; the person gets an undo, so never ask first. Only what they asked, or for a vague wish ("cleaner", "the numbers I care about") your best concrete pick. set holds only the fields to change.
+            Changes how the app is arranged, on the phone, at once and with no card to confirm, so never ask first; to put it back, change it again. Only what they asked, or for a vague wish ("cleaner", "the numbers I care about") your best concrete pick. set holds only the fields to change.
             Only in an all-project conversation: appearance and home. Never replace a list missing from app_read.
             appearance: \(fieldList(.appearance)).
             home: \(fieldList(.home)).
@@ -56,7 +56,7 @@ public enum AppTools {
             shapes: [],
             doc: ToolDoc(
                 arguments: "`part` (`appearance`, `home`, `card`, `project`), `project`, `set` (JSON text), `change`",
-                result: "Changes the fields given at once, all or none, and returns the part as it now is; the app shows the change with an undo and keeps it in 改动记录." // l10n-ignore
+                result: "Changes the fields given at once, all or none, and returns the part as it now is; the change shows at once and is kept in 改动记录, where it can be taken back." // l10n-ignore
             ),
             runner: .phone(title: title)
         ),
@@ -153,7 +153,7 @@ extension AppActions {
                 fields.append(("offCard", .array(gone.map { .string($0.id) })))
                 fields.append(("note", "Done, and these numbers are no longer on the card. Unless they asked for that, put them back in a row; then say in a line what changed."))
             } else {
-                fields.append(("note", "Done; the person sees it with an undo. Say in a line what changed."))
+                fields.append(("note", "Done; it already shows. Say in a line what changed."))
             }
             return done(
                 .object(fields.map { AskJSON.Field(key: $0.0, value: $0.1) }),

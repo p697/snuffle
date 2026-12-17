@@ -408,6 +408,10 @@ final class AskStore {
     @ObservationIgnored private var cancelledApprovals: Set<String> = []
     /// Changes being taken back now.
     private(set) var undoing: Set<String> = []
+    /// The lamp 问问's cat is pulling, from turning the lights off or on, until its scene ends.
+    private(set) var lamp: AskLampCue?
+    /// Where the lamp's bulb is on screen, as the stage drawing it last laid out.
+    @ObservationIgnored var lampBulb: CGPoint?
     @ObservationIgnored private var accountRead: Date?
     /// Pictures being fetched, by their file, so a picture on screen and the fetch after its answer share one.
     @ObservationIgnored private var imageLoads: [URL: Task<Data?, Never>] = [:]
@@ -586,6 +590,9 @@ final class AskStore {
             }
             update(turn.id) { $0.offers = [AppOffer(id: "fixture-open", kind: .open, screen: .settings, why: "Every change is in Settings", status: .shown)] }
         }
+        // `-askLampFixture`: a question that turns the lights off (or on, when the app is dark), played as it runs, to
+        // watch the cat pull the lamp's cord.
+        if arguments.contains("-askLampFixture") { lampFixture() }
         // Every kind of block an answer can hold, in one conversation, to look over its design.
         if arguments.contains("-askGalleryFixture"), let project = model.projects.first(where: { $0.posthog != nil }) ?? model.projects.first {
             let conversation = Self.galleryFixture(demo: model.settings.demoMode, project: project, numbers: AskAttachment.cardNumbers(project, model: model))
@@ -1697,11 +1704,9 @@ final class AskStore {
                 case .counting(let before, let after):
                     guard let projectId = change.projectId, keepCounting(from: after, to: before, of: projectId, by: nil) else { return }
                     model.undid(AppActions.keys(of: .counting), of: change.id)
-                case .app(let edit):
-                    guard !model.undo(edit, entry: change.id).isEmpty else {
-                        setChange(change.id, in: turnId) { $0.error = String(localized: "之后又改过了，没法撤销。到设置的改动记录里看看。") }
-                        return
-                    }
+                case .app:
+                    // The app's own changes have no card; they are taken back in 改动记录.
+                    return
                 case .posthog:
                     try await model.provider.undo(undo)
                 }
@@ -1750,14 +1755,16 @@ final class AskStore {
 
     // MARK: The app
 
-    /// `app_read` and `app_change` against the app as it is now; a change is made, shown under the answer with its
-    /// undo and kept in 改动记录.
+    /// `app_read` and `app_change` against the app as it is now; a change is made at once, with no card under the
+    /// answer: it shows (the lights through the cat's lamp) and is kept in 改动记录, where it can be taken back.
     private func arrange(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
         var state = model.askArrangement(projects: projects, scope: scope)
         let run = AppActions.run(call, state: &state, fromTask: fromTask)
         guard let edit = run.edit else { return run.result }
         let summary = call.changeSummary
+        let shown = model.settings.theme
         model.apply(state, edit: edit, by: ChangeAuthor(source: .ask, id: call.id, summary: summary, conversationId: conversationId))
+        if edit.part == .appearance { lights(from: shown, turnId: turnId, conversationId: conversationId, fromTask: fromTask) }
         var change = AskChange(
             id: call.id, projectId: edit.projectId, verb: .update, object: AskChange.Object(rawValue: edit.part.rawValue) ?? .appearance,
             name: AppEditText.title(edit, in: state), summary: summary, lines: AppEditText.lines(edit, in: state), confirm: false
@@ -1768,6 +1775,34 @@ final class AskStore {
         save()
         Analytics.askChange(change, outcome: .applied)
         return run.result
+    }
+
+    /// The theme changed from `shown`. Changing between light and dark while the answer is on screen sends the cat
+    /// to a lamp, and the colours change on its click; otherwise, or with Reduce Motion, they cross-fade at once.
+    private func lights(from shown: AppSettings.Theme, turnId: UUID, conversationId: UUID, fromTask: Bool) {
+        let now = model.settings.theme
+        guard now != shown else { return }
+        func dark(_ theme: AppSettings.Theme) -> Bool { theme == .dark || (theme == .system && ThemeReveal.systemDark) }
+        guard dark(now) != dark(shown) else { return }
+        let off = dark(now)
+        let watching = isVisible && openId == conversationId && !fromTask && lamp == nil
+        guard watching, !UIAccessibility.isReduceMotionEnabled else {
+            model.themeHeld = shown
+            ThemeReveal.run(around: nil, dark: off) { self.model.themeHeld = nil }
+            return
+        }
+        let cue = AskLampCue(turnId: turnId, off: off, started: .now)
+        model.themeHeld = shown
+        lamp = cue
+        lampBulb = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(AskLampCue.click))
+            guard let self, self.lamp?.id == cue.id else { return }
+            let visible = self.isVisible && self.openId == conversationId
+            ThemeReveal.run(around: visible ? self.lampBulb : nil, dark: off) { self.model.themeHeld = nil }
+            try? await Task.sleep(for: .seconds(AskLampCue.end - AskLampCue.click))
+            if self.lamp?.id == cue.id { self.lamp = nil }
+        }
     }
 
     /// Provider call ids may repeat across conversations. Track only offers the current
@@ -2308,15 +2343,12 @@ final class AskStore {
         done.status = .done
         done.seconds = 6
         done.answer = AskAnswer(answer: "外观改好了；图表还没建。") // l10n-ignore
-        var looks = AskChange(id: "gallery-looks", projectId: nil, verb: .update, object: .appearance, name: "外观", summary: "深色主题，薄荷绿高亮", confirm: false) // l10n-ignore
-        looks.status = .applied
-        looks.undo = .app(AppEdit(part: .appearance, fields: [.init(key: "theme", before: "light", after: "dark"), .init(key: "accent", before: "lemon", after: "mint")]))
         var chart = AskChange(id: "gallery-chart", projectId: id, verb: .create, object: .chart, name: "注册转化", summary: "注册转化按渠道", confirm: true) // l10n-ignore
         chart.status = .declined
         var board = AskChange(id: "gallery-board", projectId: id, verb: .delete, object: .dashboard, name: "旧版增长看板", summary: "删掉旧版增长看板", confirm: true) // l10n-ignore
         board.status = .failed
         board.needsSignIn = true
-        done.changes = [looks, chart, board]
+        done.changes = [chart, board]
         done.offers = [
             AppOffer(id: "gallery-linear", kind: .connect, projectId: id, connector: .linear, why: "连上后我就能看到你的 issue 和进度", status: .waiting), // l10n-ignore
             AppOffer(id: "gallery-play", kind: .connect, projectId: id, connector: .googlePlay, why: "评论一起看", status: .shown), // l10n-ignore
@@ -2340,6 +2372,10 @@ final class AskStore {
         var catSeed: UInt8?
         var question: String
         var steps: [AskStep]
+        /// When each step starts and comes back, in seconds from the first, to play the thinking between lookups
+        /// and lookups running side by side; then the words start at `wordsAt`.
+        var times: [[Double]]?
+        var wordsAt: Double?
         var draft: String
         var answer: AskAnswer
     }
@@ -2372,7 +2408,28 @@ final class AskStore {
             // From when 问问 is on screen, so it can be watched from the start.
             while self?.isVisible == false && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .seconds(2.5))
-            for step in first.steps {
+            if let times = first.times, times.count == first.steps.count, times.allSatisfy({ $0.count == 2 }) {
+                // Each step starts and comes back on its own time.
+                let events = times.enumerated().flatMap { i, time in [(time[0], i, false), (time[1], i, true)] }.sorted { $0.0 < $1.0 }
+                var clock = 0.0
+                for (at, i, back) in events {
+                    try? await Task.sleep(for: .seconds(max(0, at - clock)))
+                    clock = at
+                    guard !Task.isCancelled else { return }
+                    self?.update(turn.id) { turn in
+                        if back, let index = turn.steps.firstIndex(where: { $0.id == first.steps[i].id }) {
+                            turn.steps[index].done = true
+                            turn.steps[index].readAt = .now
+                        } else if !back {
+                            var step = first.steps[i]
+                            step.done = false
+                            turn.steps.append(step)
+                        }
+                    }
+                }
+                try? await Task.sleep(for: .seconds(max(0.5, (first.wordsAt ?? clock + 2) - clock - 2)))
+            }
+            for step in first.times == nil ? first.steps : [] {
                 guard !Task.isCancelled else { return }
                 self?.update(turn.id) { turn in
                     // The one before comes back once this has started.
@@ -2411,6 +2468,38 @@ final class AskStore {
                 turn.answer = first.answer
                 turn.status = .done
             }
+        }
+    }
+
+    private func lampFixture() {
+        var turn = AskTurn(question: "关灯 / 开灯") // l10n-ignore
+        turn.status = .running
+        let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+        all.append(conversation)
+        indexTurns(conversation)
+        openId = conversation.id
+        Task { @MainActor [weak self] in
+            while self?.isVisible == false && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(2))
+            guard let self else { return }
+            // Read once the window is up: whichever the screen is not.
+            let theme = self.model.settings.theme
+            let off = !(theme == .dark || (theme == .system && ThemeReveal.systemDark))
+            let call = AskToolCall(id: "fixture-lamp", name: AppTools.change, arguments: .object([
+                "part": "appearance", "set": .string(off ? #"{"theme":"dark"}"# : #"{"theme":"light"}"#), "change": "Lights"
+            ]))
+            let title = call.title(in: self.projects(for: nil))
+            self.update(turn.id) { $0.steps = [AskStep(id: "fixture-lamp", title: title, kind: .app, own: true)] }
+            try? await Task.sleep(for: .seconds(0.4))
+            _ = self.arrange(call, turnId: turn.id, conversationId: conversation.id, scope: nil, fromTask: false, projects: self.projects(for: nil))
+            self.update(turn.id) { $0.steps[0].done = true }
+            try? await Task.sleep(for: .seconds(1.6))
+            self.update(turn.id) { turn in
+                turn.answer = AskAnswer(answer: off ? "关好啦，眼睛歇一歇。想开灯叫我一声。" : "开好啦，亮堂堂的。") // l10n-ignore
+                turn.status = .done
+                turn.seconds = 4
+            }
+            self.save()
         }
     }
 

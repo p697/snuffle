@@ -40,7 +40,7 @@ struct SnuffleApp: App {
                 .environment(tasks)
                 .environment(translator)
                 .environment(\.accent, model.settings.accent.color)
-                .preferredColorScheme(model.settings.theme.colorScheme)
+                .preferredColorScheme(model.colorScheme)
                 .tint(Palette.ink)
                 .task {
                     // Defer PostHog SDK setup past the first frame so cold launch stays fast.

@@ -609,6 +609,10 @@ struct AskStatusLine: View {
     /// How long it has been thinking since it last had something to do: 0 just now, 1 a moment on, 2 long.
     @State private var mulled = 0
     @State private var published: AskProgress?
+    /// The turn's one act, from its first lookup until the words start.
+    @State private var show: AskCatShow?
+    /// Bumped when the next tile lands among the stamps.
+    @State private var landings = 0
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(AskStore.self) private var ask
 
@@ -621,7 +625,7 @@ struct AskStatusLine: View {
 
     var body: some View {
         let seat = CatSeat.answer(turn.id)
-        let peeking = peekingInBox
+        let peeking = staged
         let slotOpen = !peeking && director.holdsRoom(at: seat)
         let launchingAway = !peeking && director.launching(from: seat)
         let summaryText = summary
@@ -655,6 +659,13 @@ struct AskStatusLine: View {
             }
         }
         .padding(.top, -4)
+        .onChange(of: turn.steps, initial: true) { record() }
+        .task(id: [turn.steps.count, turn.steps.count(where: \.done), landings]) {
+            // Wake when the next caught tile is due among the stamps.
+            guard staged, let show, let next = show.nextLanding(after: show.time(.now)) else { return }
+            do { try await Task.sleep(for: .seconds(max(0.02, next - show.time(.now) + 0.02))) } catch { return }
+            landings &+= 1
+        }
         .task(id: received) {
             guard received != nil, published?.started != turn.askedAt else { return }
             let remaining = 5.5 + turn.askedAt.timeIntervalSinceNow
@@ -699,8 +710,31 @@ struct AskStatusLine: View {
     /// The newest step still under way.
     private var running: AskStep? { turn.steps.last(where: { !$0.done }) }
 
-    /// A prompt or the first words take priority over performing, even if a tool is still in flight.
-    private var peekingInBox: Bool { live && waiting == nil && turn.status == .running && running != nil }
+    /// From the first lookup until the words start, the cat performs on the stage, between lookups too, so the act
+    /// and the line's height hold. A prompt or the first words end it, even with a tool still in flight; a lamp it
+    /// was sent to keeps it until the light has changed.
+    private var staged: Bool {
+        if lamp != nil { return true }
+        return live && waiting == nil && turn.status == .running && !turn.steps.isEmpty
+    }
+
+    /// A lamp this turn sent the cat to.
+    private var lamp: AskLampCue? { ask.lamp?.turnId == turn.id ? ask.lamp : nil }
+
+    /// Notes what started and came back, for the show's beats.
+    private func record() {
+        guard turn.status == .running else { return }
+        let tiles = AskStampPlan.tiles(of: turn.steps)
+        guard !tiles.isEmpty else { return }
+        show = Self.recorded(show, turn: turn.id, tiles: tiles)
+    }
+
+    private static func recorded(_ show: AskCatShow?, turn: UUID, tiles: [AskStampPlan.Tile]) -> AskCatShow {
+        let now = Date.now
+        var next = show ?? AskCatShow(seed: turn.uuid.0, start: now)
+        next.record(tiles.map { ($0.id, $0.done) }, at: next.time(now))
+        return next
+    }
 
     private var waiting: String? {
         if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
@@ -710,6 +744,11 @@ struct AskStatusLine: View {
 
     private var status: String {
         if let waiting { return waiting }
+        if let lamp {
+            return lamp.off
+                ? String(localized: "去关灯", comment: "The cat, off to pull a lamp's cord to make the app dark.")
+                : String(localized: "去开灯", comment: "The cat, off to pull a lamp's cord to make the app light.")
+        }
         if let step = running {
             guard step.searching else { return step.title }
             guard let query = step.detail, !query.isEmpty else { return String(localized: "正在上网搜…") }
@@ -743,12 +782,19 @@ struct AskStatusLine: View {
     }
 
     private func statusButton(summary: String?, phase: ContentPhase, headline: String?) -> some View {
-        let peeking = peekingInBox
+        let peeking = staged
         let stacked = !live
         let looking = live && waiting == nil
         let hasStamps = peeking || turn.steps.contains { $0.own != true }
         let canOpen = !live && !turn.steps.isEmpty && (summary != nil || hasStamps)
-        let plan = AskStampPlan.make(steps: turn.steps, stacked: stacked, looking: looking)
+        var plan = AskStampPlan.make(steps: turn.steps, stacked: stacked, looking: looking)
+        let all = AskStampPlan.tiles(of: turn.steps)
+        let show = self.show ?? Self.recorded(nil, turn: turn.id, tiles: all)
+        if peeking, looking, !reduceMotion {
+            // A tile still in the act joins the stamps once it is landed.
+            let landed = show.scene(at: show.time(.now)).landed
+            plan.settled = plan.settled.filter { landed.contains($0.id) }
+        }
         return Button {
             guard canOpen else { return }
             withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.84)) {
@@ -756,8 +802,10 @@ struct AskStatusLine: View {
             }
         } label: {
             HStack(spacing: live ? 10 : 6) {
-                if !plan.active.isEmpty {
-                    AskToolStage(turn: turn.id, tiles: plan.active, paused: paused)
+                if peeking {
+                    AskToolStage(turn: turn.id, show: show, marks: Dictionary(all.map { ($0.id, $0.mark) }) { a, _ in a },
+                                 peek: plan.active.isEmpty ? Array(all.suffix(1)) : plan.active,
+                                 searching: plan.active.contains(where: \.searching), lamp: lamp, paused: paused)
                         .transition(.opacity)
                 } else if hasStamps {
                     AskStamps(plan: plan, stacked: stacked, looking: looking, showDoneBadges: live)
@@ -767,10 +815,12 @@ struct AskStatusLine: View {
                 if live {
                     VStack(alignment: .leading, spacing: 7) {
                         AskShimmer(text: headline ?? status, subtitle: runningSubtitle, paused: paused, besideStage: peeking)
-                        if !plan.active.isEmpty, !plan.settled.isEmpty || plan.hidden > 0 {
+                        if peeking, !plan.settled.isEmpty || plan.hidden > 0 {
                             AskStamps(plan: plan, stacked: false, looking: true, showDoneBadges: true)
                         }
                     }
+                    // Beside the stage the words take the rest of the line, so they never wrap into a sliver.
+                    .frame(maxWidth: peeking ? .infinity : nil, alignment: .leading)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .opacity.combined(with: .offset(y: 4)),
                         removal: .opacity.combined(with: .offset(y: -3))
@@ -957,6 +1007,9 @@ struct AskStampPlan: Equatable {
         let hidden = expandedPool.count - settled.count + running.count - activeTiles.count
         return AskStampPlan(settled: settled, active: activeTiles, hidden: hidden)
     }
+
+    /// Every tile of `steps`, in order, by the ids the plan uses.
+    static func tiles(of steps: [AskStep]) -> [Tile] { expand(steps) }
 
     private static func expand(_ steps: [AskStep]) -> [Tile] {
         steps.flatMap { step in
@@ -1834,7 +1887,9 @@ struct AskTurnActions: View {
     var arriving = false
 
     var body: some View {
-        ForEach(turn.changes ?? []) { change in
+        // The app's own changes show as made, with no card: the person sees them, says to put them back, or takes them
+        // back in 改动记录.
+        ForEach((turn.changes ?? []).filter { !$0.madeOnPhone }) { change in
             AskChangeCard(change: change, turnId: turn.id).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
         }
         ForEach(turn.offers ?? []) { offer in

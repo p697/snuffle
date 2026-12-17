@@ -78,6 +78,11 @@ final class AppModel {
     // MARK: Stored state
 
     private(set) var settings: AppSettings
+    /// The theme still on screen while 问问's cat goes to pull the lamp's cord: the setting has changed, the colours
+    /// change on the click (`AskLampCue`).
+    var themeHeld: AppSettings.Theme?
+    /// What the screens are drawn in: the theme set, or the one still held.
+    var colorScheme: ColorScheme? { (themeHeld ?? settings.theme).colorScheme }
     private(set) var workspace: Workspace {
         didSet { workspaceRevision &+= 1 }
     }

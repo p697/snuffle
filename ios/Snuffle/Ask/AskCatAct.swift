@@ -3,22 +3,41 @@ import Foundation
 
 /// Choreography on a 196 × 136 stage. All performers sample one clock, including the moment a paw meets a tile.
 /// A turn's random UUID keeps its choice stable across redraws and lets us replay the same choreography in tests.
+/// Which beat plays when is `AskCatShow`'s call; this only draws a moment of an act.
 nonisolated enum AskCatAct: CaseIterable {
     case juggle, fish, balance, mix
 
-    static let intermission = 7.2
-    static let rest = intermission + 3.6
-
-    static func pick(seed: UInt8, count: Int, elapsed: Double) -> Self {
-        let opening: Self = switch seed {
-        case 0..<150: count == 1 ? .fish : .juggle
+    /// The act a turn plays from its first lookup until the words start, whatever runs alongside.
+    static func opening(seed: UInt8) -> Self {
+        switch seed {
+        case 0..<150: .fish
         case 150..<200: .balance
-        case 200..<230: count == 1 ? .juggle : .fish
+        case 200..<230: .juggle
         default: .mix
         }
-        if elapsed < intermission { return opening }
-        let encore: Self = seed.isMultiple(of: 2) ? .mix : .balance
-        return opening == encore ? (count == 1 ? .fish : .juggle) : encore
+    }
+
+    /// The one other act a long show turns to.
+    var encore: Self { self == .fish ? .juggle : .fish }
+
+    /// One bar of the act: a long show changes act only where one ends.
+    var bar: Double {
+        switch self {
+        case .fish: 2.4
+        case .juggle: 1.2
+        case .balance: 3.6
+        case .mix: 0.9
+        }
+    }
+
+    /// How long a tile that came back may wait in the act before it lands among the stamps: the next beat.
+    var beat: Double {
+        switch self {
+        case .fish: 2.4
+        case .juggle: 0.6
+        case .balance: 0.9
+        case .mix: 0.45
+        }
     }
 
     struct Prop {
@@ -39,6 +58,8 @@ nonisolated enum AskCatAct: CaseIterable {
         var paws: [Prop]
         var tiles: [Prop]
         var rodTip: CGPoint?
+        /// Where the float hangs: over the fish on the line, or over the empty hook.
+        var hook: CGPoint?
         var catchIndex = 0
         var splash = 0.0
         var sparkle = 0.0
@@ -135,8 +156,49 @@ nonisolated enum AskCatAct: CaseIterable {
                                 happy: pull > 0.9 && r > 1.35)
         return Frame(head: CGPoint(x: x, y: y), face: face,
                      paws: [Prop(x - 18, 104, -0.18), Prop(x + 31, y + 12 - 7 * pull, 0.4 - 0.52 * pull)],
-                     tiles: tiles, rodTip: tip, catchIndex: hook, splash: min(1, max(0, (r - 0.95) / 0.61)), sparkle: pull)
+                     tiles: tiles, rodTip: tip, hook: tiles[hook].center, catchIndex: hook,
+                     splash: min(1, max(0, (r - 0.95) / 0.61)), sparkle: pull)
     }
+
+    /// Fishing by beats rather than on a loop. `reel` runs one cast, from the bite at 0.3 to 2.4, its catch leaving
+    /// the water at `landing`; nil waits, the float bobbing on `idle`'s clock. `hooked` come up together on one line;
+    /// `swimming` (at most two) wait in the water.
+    static func fishing(reel: Double?, idle tau: Double, hooked: Int, swimming: Int) -> Frame {
+        let wave = sin(2 * .pi * tau / 2.4)
+        var frame: Frame
+        let dip: Double
+        if let r = reel {
+            frame = AskCatAct.fish.fish(at: r, count: 1)
+            dip = 18 * (1 - CatLife.ease(r / 0.23) + CatLife.ease((r - 2.2) / 0.2))
+        } else {
+            frame = AskCatAct.fish.fish(at: 0.3, count: 1)
+            let y = 83 + wave
+            let tip = CGPoint(x: 148, y: 56 + 1.5 * wave)
+            frame.head = CGPoint(x: 54, y: y)
+            frame.rodTip = tip
+            // Bobbing half out of the water, so what it is waiting on shows.
+            frame.tiles = [Prop(tip.x + 2 * sin(2 * .pi * tau / 3.2), 106 + 2 * sin(2 * .pi * tau / 0.8), size: 33)]
+            frame.face = CatLife.Move(look: CGPoint(x: 0.9, y: 0.6), tilt: 7 + 3 * sin(2 * .pi * tau / 3))
+            frame.paws = [Prop(36, 104, -0.18), Prop(85, y + 12, 0.4)]
+            frame.splash = 0
+            frame.sparkle = 0
+            dip = 0
+        }
+        let line = frame.tiles[0]
+        frame.hook = line.center
+        let caught = (0..<min(3, hooked)).map { i in
+            Prop(line.center.x + 12 * CGFloat(i), line.center.y + 4 * CGFloat(i), line.angle, size: 33 - 4 * CGFloat(i))
+        }
+        let waiting = (0..<min(2, swimming)).map { i in
+            Prop(i == 0 ? 114 : 181, 109 + 3 * sin(4 * (reel ?? tau)) + dip, size: 23)
+        }
+        frame.tiles = caught + waiting
+        frame.catchIndex = 0
+        return frame
+    }
+
+    /// A cast's catch leaves the water this far in.
+    static let landing = 1.85
 
     private func balance(at t: Double, count: Int) -> Frame {
         let r = t.truncatingRemainder(dividingBy: 3.6)

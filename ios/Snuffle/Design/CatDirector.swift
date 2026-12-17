@@ -936,7 +936,8 @@ struct CatCues: View {
             typingInAsk: tab == .ask && typing,
             dictatingInAsk: tab == .ask && ask.dictation.phase != .idle,
             refreshing: model.isRefreshing || model.cat.out,
-            answering: newest.flatMap { $0.isRunning ? $0.id : nil },
+            // A lamp the answer sent it to holds it there until the light has changed, even once the words are done.
+            answering: newest.flatMap { $0.isRunning || ask.lamp?.turnId == $0.id ? $0.id : nil },
             thinking: ask.isAnswering,
             landedShown: landedShown,
             atDesk: tab == .today && sheets.deskVisible
