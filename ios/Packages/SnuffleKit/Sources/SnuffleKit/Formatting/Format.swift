@@ -118,6 +118,15 @@ public enum Format {
         return date.formatted(style)
     }
 
+    /// "Nov 2026" or "2026年11月": a month with its year, as the person writes it.
+    public static func month(_ date: Date, in zone: TimeZone = .current) -> String { month(date, in: zone, locale: .current) }
+
+    static func month(_ date: Date, in zone: TimeZone, locale: Locale) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .omitted).year().month(.abbreviated).locale(latin(locale))
+        style.timeZone = zone
+        return date.formatted(style)
+    }
+
     /// "December 7, 2026" or "2026年12月7日": a whole date, as on a certificate.
     public static func date(_ date: Date) -> String { self.date(date, locale: .current) }
 

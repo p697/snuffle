@@ -86,6 +86,31 @@ public struct StripeClient: Sendable {
         guard (1...AskSpan.maxDays).contains(count) else { throw SourceError.invalidResponse(.stripe, "date range") }
         let last = AskDay(end, in: .gmt).start(in: .gmt)
         let first = last.addingTimeInterval(-Double(count - 1) * 86400)
+        let start = Int(first.timeIntervalSince1970)
+        return try await buckets(project: project, from: first, to: end, count: count, pageLimit: Self.pageLimit, orders: orders, byCountry: byCountry) { created in
+            count - 1 - (created - start) / 86400
+        }
+    }
+
+    /// Every UTC month from `RevenueMonths.earliest` through `now`'s, split by country; at most `monthPageLimit` pages
+    /// per endpoint, past which the read fails rather than undercount.
+    func months(project: Project, now: Date) async throws -> RevenueMonths {
+        let starts = RevenueMonths.monthStarts(now: now, in: .gmt)
+        guard let first = starts.last else { throw SourceError.invalidResponse(.stripe, "date range") }
+        let bounds = starts.map { Int($0.timeIntervalSince1970) }
+        let days = try await buckets(project: project, from: first, to: now, count: starts.count, pageLimit: Self.monthPageLimit, orders: false, byCountry: true) { created in
+            bounds.firstIndex { $0 <= created }
+        }
+        let byMonth = Dictionary(uniqueKeysWithValues: zip(starts, days).map { (RevenueMonths.key($0.0, in: .gmt), $0.1) })
+        return RevenueMonths.from(byMonth, projectId: project.id, now: now, in: .gmt)
+    }
+
+    /// Pages a month's read may take per endpoint: 5,000 payments and 5,000 refunds.
+    static let monthPageLimit = 50
+
+    /// Payments and refunds created from `first` through `end`, added into `count` buckets by `bucket` (from the
+    /// creation time).
+    private func buckets(project: Project, from first: Date, to end: Date, count: Int, pageLimit: Int, orders: Bool, byCountry: Bool, bucket: @escaping @Sendable (Int) -> Int?) async throws -> [RevenueDetail.Day] {
         let query = [URLQueryItem(name: "created[gte]", value: String(Int(first.timeIntervalSince1970))),
                      URLQueryItem(name: "created[lte]", value: String(Int(end.timeIntervalSince1970))),
                      URLQueryItem(name: "limit", value: "100")]
@@ -94,14 +119,13 @@ public struct StripeClient: Sendable {
             empty.refundSummary = .init(revenue: 0, orders: 0)
             var days = Array(repeating: empty, count: count)
             var cursor: String?
-            for _ in 0..<Self.pageLimit {
+            for _ in 0..<pageLimit {
                 try Task.checkCancellation()
                 let next = cursor.map { [URLQueryItem(name: "starting_after", value: $0)] } ?? []
                 let result = try await page(path, query + next)
                 for payment in result.data where payment.status == "succeeded" && (refunds || payment.captured == true) {
                     guard payment.created >= Int(first.timeIntervalSince1970), payment.created <= Int(end.timeIntervalSince1970) else { continue }
-                    let index = count - 1 - (payment.created - Int(first.timeIntervalSince1970)) / 86400
-                    guard days.indices.contains(index) else { continue }
+                    guard let index = bucket(payment.created), days.indices.contains(index) else { continue }
                     let currency = project.revenueCurrency
                     let divisor = Self.divisor(currency)
                     let amount: Double

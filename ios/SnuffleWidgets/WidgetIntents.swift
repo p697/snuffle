@@ -10,6 +10,7 @@ enum WidgetMetric: String, AppEnum {
     /// Added after the others: saved widget configurations keep their raw values.
     case newWeek
     case revenueWeek, revenueMonth
+    case revenueYear, revenueTotal
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "数字"
 
@@ -25,6 +26,8 @@ enum WidgetMetric: String, AppEnum {
         .revenue: "收入",
         .revenueWeek: "近 7 天收入",
         .revenueMonth: "近 30 天收入",
+        .revenueYear: "近 12 个月收入",
+        .revenueTotal: "累计收入",
         .orders: "订单",
         .mrr: "MRR",
         .activeSubscriptions: "活跃订阅",
@@ -45,6 +48,8 @@ enum WidgetMetric: String, AppEnum {
         case .revenue: .revenue
         case .revenueWeek: .revenueWeek
         case .revenueMonth: .revenueMonth
+        case .revenueYear: .revenueYear
+        case .revenueTotal: .revenueTotal
         case .orders: .orders
         case .mrr: .mrr
         case .activeSubscriptions: .activeSubscriptions

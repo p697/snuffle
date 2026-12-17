@@ -223,6 +223,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
   The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
+  Its 12 个月 and 全部 count by the month (`RevenueMonths`): every month back to the first sale (no further than
+  2015), read only while one of them is shown and again after an hour, one project at a time. RevenueCat reads four
+  monthly charts split like the days (country, plan, kind, store), PostHog one query by country and product, Stripe
+  every payment and refund (50 pages per endpoint at most, past which the read fails rather than undercount). Months
+  list no orders and set 12 months against the 12 before only when there was money before them. Cards and widgets can
+  show 近 12 个月收入 and 累计收入 (`Metric.revenueYear`, `revenueTotal`): hourly numbers from one unsplit monthly read.
   The 收入 tab requests details (`RevenueDetail`) for its eligible projects. The Snuffle chart picker in 问问
   requests only the selected project. Both share one serial queue and reuse fresh data. Reads follow changes
   to totals, day boundaries and the connected source, with an hourly refresh for subscriptions. The details
@@ -577,7 +583,8 @@ projects when currencies differ. A project with several revenue sources counts o
 counts use Stripe Search, which can lag, and display 10,000+ at its count limit. MRR and historical subscription
 movements on the revenue tab come from RevenueCat. The Stripe subscription section links to Billing for the account’s own MRR definition. Each Stripe order links to its payment in the matching Dashboard environment.
 
-The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint. Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
+The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint (50 for the
+months behind 12 个月, 全部 and the 12-month and all-time card numbers). Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
 page sequence or a failed endpoint fails the entire revenue read. Ask tools return daily totals, country totals or
 subscription counts. Stripe order details stay on the phone.
 

@@ -12,6 +12,15 @@ extension MoneyPage {
         return project.zone
     }
 
+    /// "2026-11": the month `index` months back, as the months shown count them.
+    private func monthKey(_ index: Int, now: Date) -> String {
+        let zone = shown.lazy.compactMap { months[$0.id]?.timeZone }.first ?? .gmt
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let start = calendar.dateInterval(of: .month, for: now)?.start ?? now
+        return RevenueMonths.key(calendar.date(byAdding: .month, value: -index, to: start) ?? start, in: zone)
+    }
+
     /// The currency every project shown counts in, when they agree.
     var currency: String? {
         let currencies = Set(shown.map(Self.currency(of:)))
@@ -26,14 +35,21 @@ extension MoneyPage {
     /// add up to.
     func attachment(period: RevenuePeriod, picked day: Int?) -> AskAttachment? {
         guard complete else { return nil }
-        let span = (0..<RevenueDetail.span).reversed()
+        let span = (0..<columns).reversed()
         let now = Date.now
-        let days = span.map { index in AskAttachment.day(Calendar.current.date(byAdding: .day, value: -index, to: now) ?? now, in: zone) }
+        let days = span.map { index in byMonth ? monthKey(index, now: now) : AskAttachment.day(Calendar.current.date(byAdding: .day, value: -index, to: now) ?? now, in: zone) }
         let parts = shown.map { project in
-            (project.name, span.map { index in details[project.id]?.days.indices.contains(index) == true ? details[project.id]!.days[index].revenue : 0 })
+            (project.name, span.map { index in columns(of: project).flatMap { $0.indices.contains(index) ? $0[index].revenue : nil } ?? 0 })
+        }
+        let chosen = switch period {
+        case _ where day != nil: "the \(byMonth ? "month" : "day") \(days[days.count - 1 - day!])"
+        case .today: "today"
+        case .year: "the last 12 months, this month included"
+        case .all: "every month since the first sale"
+        default: "the last \(period.columns) days, today included"
         }
         var extra: [String: JSONValue] = [
-            "chosen": .string(day.map { "the day \(days[days.count - 1 - $0])" } ?? (period == .today ? "today" : "the last \(period.days) days, today included")),
+            "chosen": .string(chosen),
             "chosenTotal": total.map { .number(($0 * 100).rounded() / 100) } ?? .null,
             "chosenOrders": orders.map { .number(Double($0)) } ?? .null
         ]
@@ -42,7 +58,7 @@ extension MoneyPage {
         let scope = shown.count == 1 ? shown[0].id : nil
         var item = AskAttachment.pageDays(
             id: "revenue-\(scope.map { $0.uuidString.prefix(8).lowercased() } ?? "all")", title: String(localized: "收入"),
-            about: "Revenue each day on the Revenue tab\(shown.count > 1 ? ", by project" : ""), as each project's counting takes revenue (Stripe and RevenueCat by UTC day, PostHog in the project's zone); `chosen` is the period the page added up.",
+            about: "Revenue each \(byMonth ? "month (yyyy-MM)" : "day") on the Revenue tab\(shown.count > 1 ? ", by project" : ""), as each project's counting takes revenue (Stripe and RevenueCat by UTC \(byMonth ? "month" : "day"), PostHog in the project's zone); `chosen` is the period the page added up.",
             days: days, parts: parts, money: true, extra: extra, project: scope, readAt: now
         )
         // A combined chart has no single project id. Bind exactly the projects whose data it shows.
@@ -55,7 +71,8 @@ extension MoneyPage {
         let rows: [JSONValue] = parts.map { part in
             .object(["name": .string(part.label), "revenue": .number((part.revenue * 100).rounded() / 100), "orders": .number(Double(part.orders))])
         }
-        var values: [String: JSONValue] = ["by": .string(way.rawValue), "parts": .array(rows), "days": .string(day == nil ? "\(period.days)" : "1")]
+        var values: [String: JSONValue] = ["by": .string(way.rawValue), "parts": .array(rows)]
+        values[byMonth ? "months" : "days"] = .string(day == nil ? "\(range.count)" : "1")
         if let currency { values["currency"] = .string(currency) }
         let bars = AskVisual(kind: .bars, points: parts.map { AskVisual.Point(label: $0.label, value: $0.revenue) }, money: true, currency: currency, split: way.rawValue)
         let scope = shown.count == 1 ? shown[0].id : nil

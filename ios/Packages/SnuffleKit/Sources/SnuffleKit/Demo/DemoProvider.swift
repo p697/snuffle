@@ -112,6 +112,11 @@ public actor DemoProvider: DataProvider {
         return world.revenueDetail(for: project)
     }
 
+    public func revenueMonths(for project: Project, splits: Bool) async throws -> RevenueMonths? {
+        try? await Task.sleep(for: latency)
+        return world.revenueMonths(for: project)
+    }
+
     public func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {
         if case .posthogEvent = project.metrics.revenue {
             try? await Task.sleep(for: latency * 2)

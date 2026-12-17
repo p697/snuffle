@@ -9,7 +9,7 @@ extension Metric {
     }
 
     func delta(_ rise: Double, currency: String) -> String {
-        guard Metric.revenues.contains(self) else { return delta(rise) }
+        guard isRevenue else { return delta(rise) }
         return Format.delta(money: rise, currency: currency)
     }
 
@@ -144,6 +144,20 @@ extension Metric {
                 return week ? String(localized: "最近 7 天，含今天 · Stripe 按 UTC 日期") : String(localized: "最近 30 天，含今天 · Stripe 按 UTC 日期")
             case .revenueCat:
                 return week ? String(localized: "最近 7 天，含今天 · RevenueCat 按 UTC 日期") : String(localized: "最近 30 天，含今天 · RevenueCat 按 UTC 日期")
+            case .none: return String(localized: "还没选怎么算收入")
+            }
+        case .revenueYear:
+            switch settings.revenue {
+            case .posthogEvent(let event, _): return String(localized: "最近 12 个月，含本月 · PostHog 事件 \(event) 的金额合计 · 每小时更新")
+            case .stripe: return String(localized: "最近 12 个月，含本月 · Stripe 按 UTC 月份 · 每小时更新")
+            case .revenueCat: return String(localized: "最近 12 个月，含本月 · RevenueCat 按 UTC 月份 · 每小时更新")
+            case .none: return String(localized: "还没选怎么算收入")
+            }
+        case .revenueTotal:
+            switch settings.revenue {
+            case .posthogEvent(let event, _): return String(localized: "有收入以来 · PostHog 事件 \(event) 的金额合计 · 每小时更新")
+            case .stripe: return String(localized: "有收入以来 · Stripe 全部交易 · 每小时更新")
+            case .revenueCat: return String(localized: "有收入以来 · RevenueCat 全部交易 · 每小时更新")
             case .none: return String(localized: "还没选怎么算收入")
             }
         case .orders: return String(localized: "今天的付费笔数")

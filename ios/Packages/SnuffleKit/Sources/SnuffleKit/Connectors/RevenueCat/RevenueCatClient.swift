@@ -132,11 +132,11 @@ public struct RevenueCatClient: Sendable {
 
     static func chartPath(_ name: ChartName, projectId: String) -> String { "projects/\(projectId)/charts/\(name.rawValue)" }
 
-    static func chartQuery(from: String, to: String) -> [URLQueryItem] {
+    static func chartQuery(from: String, to: String, monthly: Bool = false) -> [URLQueryItem] {
         [
             URLQueryItem(name: "start_date", value: from),
             URLQueryItem(name: "end_date", value: to),
-            URLQueryItem(name: "resolution", value: "0"),
+            URLQueryItem(name: "resolution", value: monthly ? monthResolution : "0"),
             URLQueryItem(name: "currency", value: "USD")
         ]
     }
@@ -203,13 +203,13 @@ public struct RevenueCatClient: Sendable {
 
     /// Revenue (or `proceeds`, what is left after the store's fee and taxes) and transactions per UTC date and part of
     /// `segment`, keyed "yyyy-MM-dd" and then by the part's name. The total is left out.
-    public func revenue(projectId: String, by segment: String, from: String, to: String, proceeds: Bool = false) async throws -> [String: [String: DaySales]] {
+    public func revenue(projectId: String, by segment: String, from: String, to: String, proceeds: Bool = false, monthly: Bool = false) async throws -> [String: [String: DaySales]] {
         var query = [URLQueryItem(name: "segment", value: segment)]
         if proceeds { query.append(URLQueryItem(name: "selectors", value: #"{"revenue_type":"proceeds"}"#)) }
         let chart: Chart = try await http.decode(Chart.self, request("projects/\(projectId)/charts/revenue", query: query + [
             URLQueryItem(name: "start_date", value: from),
             URLQueryItem(name: "end_date", value: to),
-            URLQueryItem(name: "resolution", value: "0"),
+            URLQueryItem(name: "resolution", value: monthly ? Self.monthResolution : "0"),
             URLQueryItem(name: "currency", value: "USD")
         ]), connector: .revenueCat)
         return Self.segmentedSales(from: chart)
@@ -298,6 +298,75 @@ public struct RevenueCatClient: Sendable {
             }
             return day
         }
+    }
+
+    // MARK: Months
+
+    /// The Charts API's resolution for calendar months (0 is days).
+    static let monthResolution = "2"
+
+    /// Revenue and transactions in each UTC month from `RevenueMonths.earliest` through `today`'s, one chart; with
+    /// `splits`, four charts read together, each month split by country, plan length, kind and store.
+    public func months(projectId: String, for project: UUID, today: Date, splits: Bool) async throws -> RevenueMonths {
+        let utc = TimeZone(identifier: "UTC")!
+        let from = Self.utcDate(RevenueMonths.monthStarts(now: today, in: utc).last ?? today), to = Self.utcDate(today)
+        guard splits else {
+            let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(.revenue, projectId: projectId), query: Self.chartQuery(from: from, to: to, monthly: true)), connector: .revenueCat)
+            let byMonth = Self.dailySales(from: chart).reduce(into: [String: RevenueDetail.Day]()) { months, entry in
+                var month = months[String(entry.key.prefix(7)), default: RevenueDetail.Day()]
+                month.revenue += entry.value.revenue
+                month.orders += Int((entry.value.transactions ?? 0).rounded())
+                month.ordersKnown = month.ordersKnown && entry.value.transactions != nil
+                months[String(entry.key.prefix(7))] = month
+            }
+            return RevenueMonths.from(byMonth, projectId: project, now: today, in: utc)
+        }
+        async let names = Self.options.names(for: projectId) { try await revenueOptions(projectId: projectId) }
+        async let country = revenue(projectId: projectId, by: "country", from: from, to: to, monthly: true)
+        async let plan = revenue(projectId: projectId, by: "product_duration", from: from, to: to, monthly: true)
+        async let kind = revenue(projectId: projectId, by: "transaction_type", from: from, to: to, monthly: true)
+        async let store = revenue(projectId: projectId, by: "store", from: from, to: to, monthly: true)
+        let byKey = Self.splitDays(
+            splits: [.country: try await country, .plan: try await plan, .kind: try await kind, .store: try await store], names: try await names
+        )
+        let byMonth = byKey.reduce(into: [String: RevenueDetail.Day]()) { months, entry in months[String(entry.key.prefix(7)), default: RevenueDetail.Day()].add(entry.value) }
+        return RevenueMonths.from(byMonth, projectId: project, now: today, in: utc)
+    }
+
+    /// Each date's money from the revenue `splits` (keyed by date, then by the name RevenueCat shows, which `names`
+    /// turns into option ids): totals from the countries, no orders listed.
+    static func splitDays(splits: [RevenueDetail.Split: [String: [String: DaySales]]], names: [String: [String: String]]) -> [String: RevenueDetail.Day] {
+        let ways: [RevenueDetail.Split] = [.country, .plan, .kind, .store]
+        let keys = Set(splits.values.flatMap(\.keys))
+        return Dictionary(uniqueKeysWithValues: keys.map { key in
+            var split: [RevenueDetail.Split: [String: RevenueDetail.Slice]] = [:]
+            for way in ways {
+                for (name, sales) in splits[way]?[key] ?? [:] {
+                    let id = partId(name, in: way, names: names)
+                    var slice = split[way]?[id] ?? RevenueDetail.Slice(revenue: 0, orders: 0)
+                    slice.revenue += sales.revenue
+                    slice.orders += Int((sales.transactions ?? 0).rounded())
+                    split[way, default: [:]][id] = slice
+                }
+            }
+            split = split.mapValues { $0.filter { abs($0.value.revenue) > 0.004 || $0.value.orders != 0 } }
+            let countries = split[.country] ?? [:]
+            var day = RevenueDetail.Day(
+                revenue: OrderMatching.rounded(countries.values.reduce(0) { $0 + $1.revenue }),
+                orders: countries.values.reduce(0) { $0 + $1.orders },
+                split: split
+            )
+            day.ordersKnown = !ways.contains { way in splits[way]?[key]?.values.contains(where: { $0.transactions == nil }) == true }
+            return (key, day)
+        })
+    }
+
+    /// The option id of a part RevenueCat names `name` in `split`'s filter; kinds as `Order.Kind`.
+    static func partId(_ name: String, in split: RevenueDetail.Split, names: [String: [String: String]]) -> String {
+        let filters: [RevenueDetail.Split: String] = [.country: "country", .plan: "product_duration", .kind: "transaction_type", .store: "store"]
+        let id = names[filters[split]!]?[name] ?? name
+        if id.lowercased() == "unknown" { return "unknown" }
+        return split == .kind ? Order.Kind(revenueCat: id).rawValue : id
     }
 
     /// Subscriptions now, and over the `RevenueDetail.span` UTC dates through `today` (the MRR from a day earlier, so

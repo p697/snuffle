@@ -4873,6 +4873,41 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// 12 个月 and 全部 count by the month: the bars become months, the order list goes, a month can be picked and let
+    /// go, and the five periods fit on the bar in long and right-to-left languages.
+    func testRevenueYearAndAllTime() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+            let options = app.buttons.matching(identifier: "revenuePeriod")
+            XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 8), "Periods should appear in \(language)")
+            XCTAssertEqual(options.count, 5, "Five periods in \(language)")
+            for index in 0..<options.count {
+                XCTAssertTrue(app.frame.contains(options.element(boundBy: index).frame), "Period \(index) stays on screen in \(language)")
+            }
+            XCTAssertTrue(app.buttons.matching(identifier: "order").firstMatch.waitForExistence(timeout: 8), "Days list orders in \(language)")
+
+            options.element(boundBy: 3).tap()
+            let bars = app.descendants(matching: .any)["revenueBars"].firstMatch
+            XCTAssertTrue(bars.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons.matching(identifier: "order").firstMatch.waitForNonExistence(timeout: 5), "Months list no orders in \(language)")
+            attach(app, name: "money-year-\(language)")
+
+            let chip = app.buttons["moneyDayChip"]
+            bars.coordinate(withNormalizedOffset: CGVector(dx: language == "ar" ? 0.1 : 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(chip.waitForExistence(timeout: 5), "Tapping a bar picks a month in \(language)")
+            XCTAssertTrue(app.frame.contains(chip.frame))
+            chip.tap()
+            XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
+
+            options.element(boundBy: 4).tap()
+            XCTAssertTrue(options.element(boundBy: 4).isSelected, "全部 is chosen in \(language)")
+            attach(app, name: "money-all-\(language)")
+            app.terminate()
+        }
+    }
+
     /// Whether `condition` came true within `seconds`, for what no element's existence shows.
     private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
         let deadline = Date.now.addingTimeInterval(seconds)

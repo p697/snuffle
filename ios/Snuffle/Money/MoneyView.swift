@@ -84,7 +84,7 @@ struct MoneyView: View {
 
                         ScrollView {
                             VStack(spacing: 12) {
-                                orders(page)
+                                if !page.byMonth { orders(page) }
                                 subscriptions(page)
                             }
                             .padding(.horizontal, 16)
@@ -121,7 +121,7 @@ struct MoneyView: View {
                                 .readableWidth(560, active: adaptive.isRegularWidth)
                             } else {
                                 hero(page)
-                                orders(page)
+                                if !page.byMonth { orders(page) }
                                 breakdown(page)
                                 subscriptions(page)
                             }
@@ -145,6 +145,11 @@ struct MoneyView: View {
             .task(id: shown ? revenueLoadKey : nil) {
                 guard shown else { return }
                 await model.readRevenueDetails()
+            }
+            // Months cost four chart reads per project: only once 12 个月 or 全部 is shown.
+            .task(id: shown && period.byMonth ? revenueLoadKey : nil) {
+                guard shown, period.byMonth else { return }
+                await model.readRevenueMonths()
             }
             .onChange(of: shown) { _, visible in
                 if !visible { scrubDay = nil }
@@ -199,7 +204,7 @@ struct MoneyView: View {
             })
             .accessibilityIdentifier("revenuePeriod")
             if let day {
-                dayChip(scrubDay ?? day)
+                dayChip(page.label(scrubDay ?? day))
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -212,13 +217,13 @@ struct MoneyView: View {
                     .opacity(scrubbing ? 0 : 1)
                     .overlay(alignment: .topLeading) {
                         if let scrubDay, let preview {
-                            scrubSummary(day: scrubDay, sum: preview, currency: currency, showsDate: day == nil)
+                            scrubSummary(label: page.label(scrubDay), sum: preview, currency: currency, showsDate: day == nil)
                         }
                     }
             }
             .marksSeen(.money(page.scope), marked: page.marked != nil)
             RevenueBars(
-                days: page.bars, currency: currency,
+                days: page.bars, currency: currency, label: page.label,
                 range: scrubDay.map { $0..<($0 + 1) } ?? page.range,
                 picked: scrubDay ?? day,
                 scrubbing: scrubbing,
@@ -270,7 +275,7 @@ struct MoneyView: View {
         }
     }
 
-    private func dayChip(_ day: Int) -> some View {
+    private func dayChip(_ label: String) -> some View {
         Button {
             model.feedback.select()
             withAnimation(.snappy(duration: 0.22)) {
@@ -279,7 +284,7 @@ struct MoneyView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(verbatim: MoneyText.day(day))
+                Text(verbatim: label)
                 Image(systemName: "xmark").font(.metaIcon)
             }
             .font(.system(size: 13, weight: .heavy))
@@ -306,10 +311,10 @@ struct MoneyView: View {
     }
 
     /// Live single-line readout shown in place of the period summary while scrubbing, keeping the chart fixed under the finger.
-    private func scrubSummary(day: Int, sum: RevenueDetail.Day, currency: String, showsDate: Bool) -> some View {
+    private func scrubSummary(label: String, sum: RevenueDetail.Day, currency: String, showsDate: Bool) -> some View {
         HStack(spacing: 6) {
             if showsDate {
-                Text(verbatim: MoneyText.day(day))
+                Text(verbatim: label)
                     .font(.system(size: 12, weight: .heavy))
                     .foregroundStyle(Palette.onAccent)
                     .padding(.horizontal, 7)
@@ -368,7 +373,7 @@ struct MoneyView: View {
         let peak = max(0.01, values.map { $0.1 ?? 0 }.max() ?? 0)
         return VStack(spacing: 4) {
             ForEach(values, id: \.0.id) { project, revenue in
-                let rise = day == nil && !model.markFade.isFaded(.money(project.id)) ? model.marks[project.id]?[period.revenue] : nil
+                let rise = day == nil && !page.byMonth && !model.markFade.isFaded(.money(project.id)) ? model.marks[project.id]?[period.revenue] : nil
                 Button {
                     model.feedback.select()
                     withAnimation(.snappy(duration: 0.25)) {
@@ -596,15 +601,17 @@ struct MoneyView: View {
                     Text(verbatim: "RevenueCat")
                 }
                 ForEach(subscribed, id: \.0.id) { project, subscriptions in
-                    let label = day.map { MoneyText.day($0) } ?? period.rangeLabel
+                    // Subscriptions move by the day: months show the last 30.
+                    let range = page.byMonth ? 0..<RevenueDetail.span : page.range
+                    let label = page.byMonth ? RevenuePeriod.month.rangeLabel : day.map { MoneyText.day($0) } ?? period.rangeLabel
                     SubscriptionCard(
                         project: named ? project : nil,
                         subscriptions: subscriptions,
-                        range: page.range,
+                        range: range,
                         rangeLabel: label
                     )
                     .contextMenu {
-                        AskThisButton(title: "问问这张图", item: { subscriptions.attachment(of: project, range: page.range, label: label) }, suggestions: {
+                        AskThisButton(title: "问问这张图", item: { subscriptions.attachment(of: project, range: range, label: label) }, suggestions: {
                             [String(localized: "为什么有人退订？"), String(localized: "MRR 最近怎么变的？"), String(localized: "试用转化怎么样？")]
                         })
                     }
@@ -623,36 +630,71 @@ struct MoneyPage {
     let capable: [Project]
     let scope: UUID?
     let shown: [Project]
-    /// Days on the chart (0 is today) the page adds up.
     let canCombine: Bool
+    /// The chart's columns (0 is today, or this month for `byMonth`) the page adds up.
     let range: Range<Int>
     let period: RevenuePeriod
+    /// A column picked on the chart: a day, or a month for `byMonth`.
     let day: Int?
+    /// Columns are months (`RevenueMonths`), not days.
+    let byMonth: Bool
     let details: [UUID: RevenueDetail]
-    /// Every project shown has its detail.
+    let months: [UUID: RevenueMonths]
+    /// Every project shown has its detail (its months for `byMonth`).
     let complete: Bool
-    /// The detail's days in `range`, every project shown added up.
+    /// The columns in `range`, every project shown added up.
     let sum: RevenueDetail.Day
+    /// Columns the chart draws: 30 days, or the months back to the first sale (at least a year, at most five).
+    let columns: Int
     private let model: AppModel
+
+    /// Months the chart draws at most: thinner bars stop reading as bars.
+    static let monthColumns = 60
 
     init(model: AppModel, period: RevenuePeriod, day: Int?, picked: UUID?) {
         self.model = model
         self.period = period
         self.day = day
+        byMonth = period.byMonth
         earning = model.moneyProjects.filter { $0.metrics.revenue != .none }
         capable = model.revenueCapable
         canCombine = Set(earning.map(\.revenueCurrency)).count <= 1
         let scope = earning.contains { $0.id == picked } ? picked : canCombine ? nil : earning.first?.id
         self.scope = scope
         shown = earning.filter { scope == nil || $0.id == scope }
-        range = day.map { $0..<($0 + 1) } ?? 0..<period.days
         details = model.revenueDetails
-        complete = shown.allSatisfy { model.revenueDetails[$0.id] != nil }
+        months = model.revenueMonths
+        let byMonth = byMonth, months = months
+        let reach = shown.compactMap { months[$0.id]?.months.count }.max() ?? 0
+        columns = byMonth ? min(Self.monthColumns, max(RevenueMonths.year, reach)) : RevenueDetail.span
+        range = day.map { $0..<($0 + 1) } ?? (period == .all ? 0..<max(reach, 1) : 0..<period.columns)
+        complete = shown.allSatisfy { byMonth ? months[$0.id] != nil : model.revenueDetails[$0.id] != nil }
         var sum = RevenueDetail.Day(proceeds: 0)
         for project in shown {
-            if let detail = model.revenueDetails[project.id] { sum.add(detail.total(range)) }
+            if byMonth {
+                if let months = months[project.id] { sum.add(months.total(range)) }
+            } else if let detail = model.revenueDetails[project.id] {
+                sum.add(detail.total(range))
+            }
         }
         self.sum = sum
+    }
+
+    /// A project's columns, newest first: its days, or its months for `byMonth`.
+    func columns(of project: Project) -> [RevenueDetail.Day]? {
+        byMonth ? months[project.id]?.months : details[project.id]?.days
+    }
+
+    /// A project's columns in `range` added up.
+    func total(of project: Project, in range: Range<Int>) -> RevenueDetail.Day? {
+        byMonth ? months[project.id]?.total(range) : details[project.id]?.total(range)
+    }
+
+    /// "今天", "11/26"; "本月", "2026年11月" for months.
+    func label(_ index: Int) -> String {
+        guard byMonth else { return MoneyText.day(index) }
+        let found = shown.lazy.compactMap { months[$0.id] }.first
+        return MoneyText.month(index, zone: found?.timeZone ?? .gmt)
     }
 
     /// The project 收入从哪来 opens on: the one shown alone, or the only one that can count revenue; nil lists them.
@@ -666,20 +708,20 @@ struct MoneyPage {
         let single = index..<(index + 1)
         var total = RevenueDetail.Day(proceeds: 0)
         for project in shown {
-            if let detail = details[project.id] { total.add(detail.total(single)) }
+            if let part = self.total(of: project, in: single) { total.add(part) }
         }
         return total
     }
 
-    /// The days' money: the refresh's own total for a period, the detail's for a picked day.
+    /// The days' money: the refresh's own total for a period of days, the columns' for months or a picked day.
     var total: Double? {
-        if day != nil { return complete ? sum.revenue : nil }
+        if day != nil || byMonth { return complete ? sum.revenue : nil }
         let values = shown.compactMap { model.snapshot($0.id)?[period.revenue] }
         return values.isEmpty ? nil : values.reduce(0, +)
     }
 
     func revenue(of project: Project) -> Double? {
-        day == nil ? model.snapshot(project.id)?[period.revenue] : details[project.id]?.total(range).revenue
+        day == nil && !byMonth ? model.snapshot(project.id)?[period.revenue] : total(of: project, in: range)?.revenue
     }
 
     /// What this refresh added to the period's money, until its mark fades.
@@ -688,26 +730,29 @@ struct MoneyPage {
         return marked
     }
 
-    /// What this refresh added to the period's money, faded or not.
+    /// What this refresh added to the period's money, faded or not. Months are read apart from refreshes: none.
     var marked: Double? {
+        guard !byMonth else { return nil }
         if let scope { return model.marks[scope]?[period.revenue] }
         return model.refreshMark?[period.revenue]
     }
 
-    /// Orders in the days: the refresh's count for a period, the detail's for a picked day.
+    /// Orders in the days: the refresh's count for a period of days, the columns' for months or a picked day.
     var orders: Int? {
-        if day == nil {
-            let counts = shown.compactMap { model.snapshot($0.id)?[period.orders] }
+        if day == nil, let metric = period.orders {
+            let counts = shown.compactMap { model.snapshot($0.id)?[metric] }
             if !counts.isEmpty, counts.count == shown.count { return Int(counts.reduce(0, +)) }
         }
         return complete ? sum.orders : nil
     }
 
     func orders(of project: Project) -> Int? {
-        day == nil ? model.snapshot(project.id)?[period.orders].map { Int($0) } : details[project.id]?.total(range).orders
+        if day == nil, let metric = period.orders { return model.snapshot(project.id)?[metric].map { Int($0) } }
+        return total(of: project, in: range)?.orders
     }
 
-    /// The days before, and whether these went up from them (nil: no change, or today set against yesterday).
+    /// The days before, and whether these went up from them (nil: no change, or today set against yesterday). The
+    /// 12 months before only when there was money before them; nothing comes before everything.
     var before: (amount: Double, up: Bool?)? {
         guard day == nil, let total else { return nil }
         switch period {
@@ -719,25 +764,36 @@ struct MoneyPage {
             guard !values.isEmpty, values.count == shown.count else { return nil }
             let amount = values.reduce(0, +)
             return (amount, abs(total - amount) < 0.005 ? nil : total > amount)
+        case .year:
+            guard complete, shown.contains(where: { months[$0.id]?.yearBefore != nil }) else { return nil }
+            let amount = shown.reduce(0) { $0 + (months[$1.id]?.yearBefore ?? 0) }
+            return (amount, abs(total - amount) < 0.005 ? nil : total > amount)
+        case .all:
+            return nil
         }
     }
 
-    /// Why a project's detail could not be read.
-    var failure: String? { shown.lazy.compactMap { model.revenueDetailFailures[$0.id] }.first }
+    /// Why a project's detail (or months) could not be read.
+    var failure: String? {
+        shown.lazy.compactMap { byMonth ? model.revenueMonthsFailures[$0.id] : model.revenueDetailFailures[$0.id] }.first
+    }
 
-    /// The chart's days, today first: each project's money with its colour (ink when only one is shown).
+    /// The chart's columns, today (or this month) first: each project's money with its colour (ink when only one is
+    /// shown).
     var bars: [[RevenueBars.Part]] {
-        (0..<RevenueDetail.span).map { index in
+        (0..<columns).map { index in
             shown.compactMap { project in
-                guard let days = details[project.id]?.days, days.indices.contains(index) else { return nil }
-                return RevenueBars.Part(color: shown.count > 1 ? project.tint.color : Palette.ink, value: days[index].revenue)
+                guard let columns = columns(of: project), columns.indices.contains(index) else { return nil }
+                return RevenueBars.Part(color: shown.count > 1 ? project.tint.color : Palette.ink, value: columns[index].revenue)
             }
         }
     }
 
     /// The days' orders, newest day first: timed ones newest first, then those known only by their day, largest first.
+    /// Orders are told apart by day only: none for months.
     var orderGroups: [OrderGroup] {
-        range.compactMap { index -> OrderGroup? in
+        guard !byMonth else { return [] }
+        return range.compactMap { index -> OrderGroup? in
             var rows: [OrderGroup.Row] = []
             var total = 0.0
             for project in shown {
@@ -786,7 +842,7 @@ struct MoneyPage {
     /// The ways the days' money can be split: those every project with money in the days knows, so a split never
     /// covers part of the total (PostHog knows no store or kind of sale).
     var splits: [RevenueDetail.Split] {
-        let totals = shown.compactMap { details[$0.id]?.total(range) }.filter { $0.orders > 0 || abs($0.revenue) > 0.004 }
+        let totals = shown.compactMap { total(of: $0, in: range) }.filter { $0.orders > 0 || abs($0.revenue) > 0.004 }
         return RevenueDetail.Split.allCases.filter { way in
             !totals.isEmpty && totals.allSatisfy { !($0.split[way] ?? [:]).isEmpty }
         }
@@ -824,29 +880,53 @@ struct MoneyPage {
     }
 }
 
-/// The days the 收入 tab adds up, counting today.
+/// The days the 收入 tab adds up, counting today: a few days, or 12 months and everything, counted by the month.
 enum RevenuePeriod: String, CaseIterable {
-    case today, week, month
+    case today, week, month, year, all
 
     /// The choice is kept on the phone, in the standard defaults.
     static let storageKey = "revenuePeriod"
 
-    var days: Int {
+    /// Counted by the month (`RevenueMonths`) rather than by the day.
+    var byMonth: Bool { self == .year || self == .all }
+
+    /// The chart's columns it adds up: days, or months for `byMonth` (everything has as many as there are).
+    var columns: Int {
         switch self {
         case .today: 1
         case .week: 7
         case .month: 30
+        case .year, .all: RevenueMonths.year
         }
     }
 
-    var revenue: Metric { Metric.revenues[Self.allCases.firstIndex(of: self)!] }
-    var orders: Metric { Metric.ordersByWindow[Self.allCases.firstIndex(of: self)!] }
+    var revenue: Metric {
+        switch self {
+        case .today: .revenue
+        case .week: .revenueWeek
+        case .month: .revenueMonth
+        case .year: .revenueYear
+        case .all: .revenueTotal
+        }
+    }
+
+    /// The refresh's count of orders; months add theirs up instead.
+    var orders: Metric? {
+        switch self {
+        case .today: .orders
+        case .week: .ordersWeek
+        case .month: .ordersMonth
+        case .year, .all: nil
+        }
+    }
 
     var label: LocalizedStringKey {
         switch self {
         case .today: "今天"
         case .week: "7 天"
         case .month: "30 天"
+        case .year: "12 个月"
+        case .all: "全部"
         }
     }
 
@@ -856,6 +936,8 @@ enum RevenuePeriod: String, CaseIterable {
         case .today: String(localized: "今天")
         case .week: String(localized: "近 7 天")
         case .month: String(localized: "近 30 天")
+        case .year: String(localized: "近 12 个月")
+        case .all: String(localized: "有收入以来")
         }
     }
 
@@ -864,7 +946,8 @@ enum RevenuePeriod: String, CaseIterable {
         switch self {
         case .today: Text("昨天 \(money)")
         case .week: Text("前 7 天 \(money)")
-        case .month: Text("前 30 天 \(money)")
+        case .month, .all: Text("前 30 天 \(money)")
+        case .year: Text("前 12 个月 \(money)")
         }
     }
 }

@@ -550,9 +550,27 @@ public enum PostHogQueries {
                          range: "(\(bounds(comparing.0)) OR \(bounds(comparing.1)))")
     }
 
-    private static func salesDays(event: String, clock: ProjectClock, total: String, range: String) -> String {
-        "SELECT \(day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), \(total) "
+    private static func salesDays(event: String, clock: ProjectClock, total: String, range: String, bucket: String? = nil) -> String {
+        "SELECT \(bucket ?? day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), \(total) "
             + "FROM events WHERE event = \(literal(event)) AND \(range) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9\(manyRows)"
+    }
+
+    /// The month an event falls in, in the project's zone, as "yyyy-MM-dd" of its first day.
+    static func month(_ column: String, clock: ProjectClock) -> String {
+        "toString(toStartOfMonth(toTimeZone(\(column), \(literal(clock.timeZone.identifier)))))"
+    }
+
+    /// Each month's orders and money since `RevenueMonths.earliest`: with `splits`, by country and product, as
+    /// `salesDays` lays them out (`PostHogParsing.salesMonths` reads both); without, one row a month.
+    public static func salesMonths(event: String, valueProperty: String, clock: ProjectClock, splits: Bool) -> String {
+        let total = "sum(toFloat(\(property(valueProperty))))"
+        let earliest = RevenueMonths.monthStarts(now: clock.now, in: clock.timeZone).last ?? clock.todayStart
+        let range = "timestamp >= \(at(earliest)) AND timestamp <= \(at(clock.now))"
+        guard splits else {
+            return "SELECT \(month("timestamp", clock: clock)) AS month, count(), \(total) FROM events WHERE event = \(literal(event)) AND \(range) "
+                + "GROUP BY month\(manyRows)"
+        }
+        return salesDays(event: event, clock: clock, total: total, range: range, bucket: month("timestamp", clock: clock))
     }
 
     /// "Pro 月付" / "Pro 年付" in the person's language.
@@ -879,6 +897,27 @@ public enum PostHogParsing {
         case .string(let text): Double(text)?.isFinite == true
         default: false
         }
+    }
+
+    /// The months of `PostHogQueries.salesMonths` rows: by country and product when split (11 columns), else month,
+    /// orders and money. Fails rather than undercount when the rows hit the limit.
+    public static func salesMonths(_ rows: [[JSONValue]], projectId: UUID, clock: ProjectClock) throws -> RevenueMonths {
+        guard rows.count < PostHogQueries.rowLimit else { throw SourceError.invalidResponse(.posthog, "Too many revenue rows") }
+        var byMonth: [String: RevenueDetail.Day] = [:]
+        for row in rows {
+            guard let key = row.first?.string.map({ String($0.prefix(7)) }) else { continue }
+            if row.count >= 11 {
+                let count = row[9].int ?? 0, amount = row[10].double ?? 0
+                let slice = RevenueDetail.Slice(revenue: amount, orders: count)
+                byMonth[key, default: RevenueDetail.Day()].add(RevenueDetail.Day(revenue: amount, orders: count, split: [
+                    .country: [country(row[1]) ?? "unknown": slice],
+                    .plan: [product(row[2..<9]) ?? "unknown": slice]
+                ]))
+            } else if row.count >= 3 {
+                byMonth[key, default: RevenueDetail.Day()].add(RevenueDetail.Day(revenue: row[2].double ?? 0, orders: row[1].int ?? 0))
+            }
+        }
+        return RevenueMonths.from(byMonth, projectId: projectId, now: clock.now, in: clock.timeZone)
     }
 
     /// The 收入 tab's days, today first, from `PostHogQueries.salesDays` rows, with the `orders` listed for each; a day
