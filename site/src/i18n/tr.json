@@ -1,0 +1,297 @@
+{
+  "name": "Türkçe",
+  "meta": {
+    "title": "Snuffle — Kullanıcılar, gelir ve yorumlar tek uygulamada",
+    "description": "PostHog’dan yeni kullanıcılar, RevenueCat / Stripe’ten gelir, App Store ve Google Play’den puanlar ve yorumlar. Tüm projelerin tek uygulamada. Açık kaynak; hesaplar ve anahtarlar telefonunda kalır."
+  },
+  "hero": {
+    "title": [
+      "Verilerin ve",
+      "[meraklı bir kedi.]"
+    ],
+    "sub": "Tüm projelerinin kullanıcıları, gelirleri ve yorumları tek yerde. Rakamlar değişince nedenini Snuffle’a sor.",
+    "nav": [
+      "Grafikler",
+      "Yapay zekâya sor",
+      "Bağlantılar",
+      "Kedi"
+    ],
+    "refresh": "Yenile",
+    "hint": "Yenilemek için dokun"
+  },
+  "download": {
+    "soon": "Çok yakında",
+    "beta": "iOS beta",
+    "scan": "Katılmak için iPhone ile tara",
+    "how": "3 adımda katıl"
+  },
+  "join": {
+    "title": "3 adımda betaya katıl",
+    "get": [
+      "TestFlight’ı indir",
+      "Apple’ın ücretsiz beta test uygulaması",
+      "App Store’u aç",
+      "Apple’ın ücretsiz beta test uygulaması · iPhone kamerasıyla tara"
+    ],
+    "open": [
+      "Daveti aç",
+      "iPhone kamerasıyla tara",
+      "Bu iPhone’da",
+      "Daveti aç"
+    ],
+    "install": [
+      "Kabul et → Yükle",
+      "Snuffle ana ekranına gelir.",
+      "Kabul et",
+      "Yükle"
+    ],
+    "note": "iOS 18 veya üstü gerekir. Android yakında."
+  },
+  "demo": "Ön izleme · Örnek veriler",
+  "charts": {
+    "title": [
+      "Tek dokunuş.",
+      "[Neyin arttığını] gör."
+    ],
+    "sub": "Tüm projeleri tek dokunuşla yenile. Kim geri geldi, ödeme yaptı veya yorum yazdı gör.",
+    "examples": {
+      "focus": [
+        "Büyüme nereden geliyor?",
+        "Uygulama mı, web sitesi mi? Karşılaştırmak için tıklayın."
+      ],
+      "revenue": [
+        "Bugün elde edilen gelirler",
+        "Gelirleri proje bazında görüntüleyin ve her bir siparişi detaylı olarak inceleyin."
+      ],
+      "project": [
+        "PostHog panoları",
+        "Platforma göre etkinliği, yüklemeleri ve haftalık kullanıcı bağlılığını incele."
+      ],
+      "customer": [
+        "Müşterilere ödeme yapmak",
+        "Her bir müşterinin kaynağını, yaptığı işleri ve yaptığı ödemeleri kontrol edin."
+      ],
+      "regions": [
+        "Bölgelere göre derecelendirmeler",
+        "App Store ve Google Play’deki oyunların değerlendirme puanlarını ülkeler bazında karşılaştırın."
+      ],
+      "reply": [
+        "Yorumlara yanıtlar…",
+        "Yapay zekâ taslağını yorumun yanında düzenle ve mağazaya gönder."
+      ]
+    }
+  },
+  "ask": {
+    "title": [
+      "Rakamlar değişti mi?",
+      "Nedenini [sor]."
+    ],
+    "sub": "Verilerini, yorumlarını ve kodunu inceler. Her rakamın kaynağını gösterir.",
+    "examples": {
+      "ask": [
+        "Geçen hafta en çok kimin kayıt yaptığı gün hangisi oldu?",
+        "En yoğun gündeki 665 kaydı platforma ve kaynağa göre incele."
+      ],
+      "change": [
+        "Dün gelirler neden arttı?",
+        "Geçen haftanın aynı gününe göre %9,8 artış var ama web geliri düştü."
+      ],
+      "stages": [
+        "Denemeden önce kullanıcıları nerede kaybediyoruz?",
+        "Çoğu girişten hemen sonra ayrılıyor. Deneme teklifini gördüler mi?"
+      ],
+      "retention": [
+        "Kullanıcılar ne zaman geri dönmeyi bırakıyorlar?",
+        "Ertesi gün %62, üçüncü gün %44 geri dönüyor. İlk gün not almak etkili mi?"
+      ],
+      "feedback": [
+        "Hangi şikayetleri çözdük?",
+        "Yapay zekâ GitHub sürümlerini inceleyip yanıt hazırlıyor."
+      ]
+    },
+    "skills": [
+      [
+        "Kaynakları doğrula",
+        "Kaynağı görmek için sayıya dokun."
+      ],
+      [
+        "Yanıt hazırla",
+        "Bir inceleme için yanıt oluşturun."
+      ],
+      [
+        "Sürümü kontrol et",
+        "İlgili PR ve sorunları gör."
+      ],
+      [
+        "Panoyu düzenle",
+        "Grafik iste. Değişikliği geri alabilirsin."
+      ],
+      [
+        "Tanımı kaydet",
+        "Bir kayıt olarak kabul edilecek şeyin ne olduğunu belirleyin."
+      ],
+      [
+        "Rapor planla",
+        "Bir numarayı otomatik olarak kontrol edin."
+      ]
+    ]
+  },
+  "cat": {
+    "title": [
+      "Kedini",
+      "[özelleştir.]"
+    ],
+    "sub": "7 ırk ve 20 kürk arasından seçim yap. Her göze farklı bir renk ver. İlk satışında bir taç kazan.",
+    "pet": "Kediyi sev",
+    "coat": "Kürk",
+    "wear": "Aksesuarlar",
+    "coats": [
+      "Siyah",
+      "Sarman",
+      "Mavi beyaz",
+      "Üç renkli",
+      "Ragdoll"
+    ],
+    "accessories": [
+      "Gözlük",
+      "Filiz",
+      "Taç"
+    ],
+    "moods": [
+      "Kokla",
+      "Kutla",
+      "Oku",
+      "Kestir",
+      "Mırla"
+    ],
+    "play": "Hareket dene",
+    "hint": "Kediyi sev veya oynamak için sürükle. Sayfayı kaydırırken aksesuarları üzerinde kalır.",
+    "perform": "Kedi gösterileri",
+    "acts": [
+      "Balık tut",
+      "Jonglörlük",
+      "DJ",
+      "Denge"
+    ]
+  },
+  "data": {
+    "title": [
+      "[Giriş yap],",
+      "verilerin gelsin."
+    ],
+    "platforms": {
+      "posthog": "Etkinlik ve elde tutma",
+      "revenuecat": "Denemeler ve abonelikler",
+      "stripe": "Ödemeler ve iade işlemleri",
+      "appstore": "Değerlendirmeler ve yorumlar",
+      "googleplay": "İncelemeler ve istikrar",
+      "github": "Yayınlanan içerikler ve kodlardaki değişiklikler",
+      "linear": "Sorunlar ve ilerlemeler"
+    }
+  },
+  "privacy": {
+    "title": [
+      "Anahtarların",
+      "telefonunda kalır."
+    ],
+    "sub": "Snuffle giriş bilgilerini sunucularında saklamaz.",
+    "rows": [
+      [
+        "Doğrudan",
+        "Veriler doğrudan her platformdan gelir"
+      ],
+      [
+        "Cihazda",
+        "Hesaplar ve anahtarlar telefonunda kalır"
+      ],
+      [
+        "AI",
+        "İzninle sorun ve gereken veriler snuffle.ai üzerinden modele gönderilir"
+      ],
+      [
+        "Açık kaynak",
+        "Kodun tamamı herkese açık"
+      ]
+    ],
+    "code": "Kodu incele"
+  },
+  "faq": {
+    "title": "Sık sorulan sorular",
+    "items": [
+      {
+        "q": "Snuffle nedir?",
+        "a": "Snuffle, yürüttüğün tüm projelerin yeni kullanıcılarını, gelirini ve mağaza yorumlarını tek yerde toplayan bir telefon uygulaması. Verileri PostHog, RevenueCat, Stripe, App Store Connect ve Google Play’den okur; tek dokunuş hepsini yeniler. Birden fazla uygulama, web sitesi ya da hizmet yöneten bağımsız geliştiriciler, ürün yöneticileri ve kurucular için yapıldı."
+      },
+      {
+        "q": "Yapay zeka asistanı nasıl çalışır?",
+        "a": "Zaman dilimlerini karşılaştırır ve kullanıcıların nerede durduklarını gösterir. Bir numarayı tıklayarak o numaranın kaynağını görebilirsiniz. Ayrıca, yorumlara yanıtlar yazabilmek ve PostHog panellerini düzenleyebilmek de mümkündür."
+      },
+      {
+        "q": "Kedi ne yapabilir ki?",
+        "a": "Kedi, her bir satış için iki kez zıplar; bazen de cevap beklerken balık tutar veya hareketler yapar. Bir hediye alabilmek için “Temizle” butonunu kullanın. Bazı renkler ve aksesuarlar için Pro veya belirli bir seviyeye ulaşmanız gerekiyor."
+      },
+      {
+        "q": "Betaya nasıl katılırım?",
+        "a": "TestFlight’taki açık beta ücretsizdir. Daveti iPhone’da aç veya bilgisayardaki kodu tara. TestFlight’ı indir → Daveti aç → Kabul et → Yükle. iOS 18 veya üstü gerekir. Android yakında."
+      },
+      {
+        "q": "Hangi hizmetlerle birlikte çalışır?",
+        "a": "Kullanıcılar ve paneller için PostHog. Gelir elde etmek için ise RevenueCat, Stripe ve PostHog kullanılır. Değerlendirmeler ve yorumlar için App Store Connect ve Google Play kullanılır. AI asistanı ayrıca GitHub’daki güncellemeleri ve Linear’daki sorunları da okuyabilir."
+      },
+      {
+        "q": "Verilerim güvende mi?",
+        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken veriler sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak. Stripe ile giriş yaptığınızda Snuffle sunucusu belirteçleri yalnızca yetkilendirme ve yenileme sırasında iletir, saklamaz veya günlüğe kaydetmez. Telefonunuz hesabın tüm gelir ve abonelik verilerini doğrudan okur."
+      },
+      {
+        "q": "Ücretsiz mi?",
+        "a": "Yenileme hep ücretsiz. Ücretsiz planda 2 proje, 7 günlük geçmiş, 30 günde bir yenilenen yapay zekâ kotası ve 1 zamanlanmış görev var. Pro sınırsız proje, 30 günlük geçmiş, 10 kat kota, daha fazla görev ve araç takımları sunar. Aylık, yıllık veya tek seferlik ödeme yapabilirsin."
+      },
+      {
+        "q": "Kendi modelimi kullanabilir miyim?",
+        "a": "Pro ile çalışırken, OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter veya özel bir uç noktayı kullanabilirsiniz. Anahtarınız ise telefonunuzda kalır. Sorular ve veriler doğrudan sağlayıcılara gönderilir; snuffle.ai aracılığıyla herhangi bir işlem yapılmaz."
+      },
+      {
+        "q": "API anahtarları gerekli mi?",
+        "a": "PostHog, GitHub, Linear veya Stripe hesabına giriş yap. Google Play için Google kullan, App Store’da ada göre ara. RevenueCat için salt okunur anahtarı yapıştır."
+      }
+    ]
+  },
+  "final": {
+    "title": [
+      "Kedi hazır.",
+      "Dokunma sırası sende."
+    ]
+  },
+  "footer": {
+    "privacy": "Gizlilik",
+    "terms": "Koşullar",
+    "contact": "İletişim"
+  },
+  "alt": {
+    "overview": "Snuffle’ın Genel Bakış ekranı: her projenin toplam kullanıcıları, aktif kullanıcıları ve geliri",
+    "after": "Yeniden yüklenen aynı kart; yeni kullanıcılar ve gelirler göz önünde bulundurularak belirtilmiştir.",
+    "focus": "iOS sürümünde, web ve genişletme özellikleri arasındaki karşılaştırmaların görünüm eğrisi.",
+    "revenue": "Tüm projelerin bugünkü geliri, sipariş sipariş",
+    "project": "Günlük aktivite bilgilerine, kurulum oranlarına ve haftalık verilere ilişkin bilgilerin yer aldığı PostHog panosu.",
+    "customer": "Bir siparişin müşteri detayları, aktivite takvimi ve ödeme geçmişi",
+    "regions": "Her mağazanın bulunduğu bölgeler; her bir mağazanın değerlendirme puanları da…",
+    "reply": "Bir App Store yorumunun altındaki paylaşımı düzenlemek.",
+    "ask": "Yapay zeka asistanı, iOS ve web üzerinden günlük olarak kayıtların gösterilmesini sağlıyor. Ayrıca, yoğun günler için satın alma kanalları da genişletilmiştir.",
+    "change": "Dünkü gelir, bir hafta öncesine göre iOS, web ve uzantılar için ne kadardı?",
+    "stages": "İlk açıldığından itibaren, deneme başlatılana kadar olan süreç.",
+    "retention": "AI asistan, iki farklı kayıt grubu üzerinden gerçekleşen ilk üç günün tutulmasıyla ilgili bilgileri açıklıyor.",
+    "feedback": "AI asistan, GitHub’daki yayınları kontrol ettikten sonra bir yorum yanıtı hazırlar.",
+    "wardrobe": "Snuffle’ın kıyafet koleksiyonuna bir turuncu renkli elbise ekleyin."
+  },
+  "language": "Dil",
+  "auto": "Tarayıcı dili",
+  "missing": "Sayfa bulunamadı",
+  "back": "Snuffle’a dön",
+  "reconnect": "iPhone’unda Snuffle’a dön ve tekrar bağlanmayı dene.",
+  "legal": {
+    "notice": "Makine çevirisi kullanılmıştır",
+    "original": "İngilizce aslı",
+    "privacy": "Snuffle hesaplarınızı, anahtarlarınızı ve verilerinizi nasıl işler?",
+    "terms": "Snuffle ve Snuffle Pro kullanım koşulları."
+  }
+}

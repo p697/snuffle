@@ -282,8 +282,15 @@
     "feedback": "Ask drafts a review reply after checking GitHub releases",
     "wardrobe": "Trying an orange tabby in Snuffle’s wardrobe"
   },
-  "shots": {
-    "change": "Lumen Notes’ cards are too busy. Keep only users and revenue.",
-    "work": "What did Lumen Notes ship lately, and what’s in the next version?"
+  "language": "Language",
+  "auto": "Browser language",
+  "missing": "Page not found",
+  "back": "Back to Snuffle",
+  "reconnect": "Return to Snuffle on your iPhone and try connecting again.",
+  "legal": {
+    "notice": "",
+    "original": "",
+    "privacy": "How Snuffle handles your accounts, keys and data.",
+    "terms": "The terms for using Snuffle and Snuffle Pro."
   }
 }

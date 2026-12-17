@@ -282,8 +282,15 @@
     "feedback": "问问核对商店评价和 GitHub 发版记录后起草回复",
     "wardrobe": "在 App 中试穿大橘的毛色"
   },
-  "shots": {
-    "change": "Lumen Notes 的卡片太乱了，只留用户和收入",
-    "work": "Lumen Notes 最近发了什么？下一版在做什么？"
+  "language": "语言",
+  "auto": "跟随浏览器",
+  "missing": "找不到这个页面",
+  "back": "返回 Snuffle",
+  "reconnect": "请在 iPhone 上回到 Snuffle，重新连接。",
+  "legal": {
+    "notice": "",
+    "original": "",
+    "privacy": "Snuffle 怎样处理你的账号、密钥和数据。",
+    "terms": "使用 Snuffle 和 Snuffle Pro 的条款。"
   }
 }

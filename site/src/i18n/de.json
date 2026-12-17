@@ -1,0 +1,297 @@
+{
+  "name": "Deutsch",
+  "meta": {
+    "title": "Snuffle — Nutzer, Umsatz & Bewertungen all deiner Projekte",
+    "description": "Neue Nutzer aus PostHog, Umsatz aus RevenueCat / Stripe, Sterne und Bewertungen aus App Store und Google Play. Alle Projekte in einer App. Open Source; Konten und Schlüssel bleiben auf deinem Handy."
+  },
+  "hero": {
+    "title": [
+      "Deine Zahlen.",
+      "[Eine neugierige Katze.]"
+    ],
+    "sub": "Nutzer, Umsatz und Bewertungen aller Projekte auf einen Blick. Frag Snuffle, warum sich eine Zahl verändert hat.",
+    "nav": [
+      "Diagramme",
+      "KI fragen",
+      "Dienste",
+      "Katze"
+    ],
+    "refresh": "Aktualisieren",
+    "hint": "Zum Aktualisieren tippen"
+  },
+  "download": {
+    "soon": "Bald verfügbar",
+    "beta": "iOS-Beta",
+    "scan": "Mit dem iPhone scannen und mitmachen",
+    "how": "So geht’s in 3 Schritten"
+  },
+  "join": {
+    "title": "In 3 Schritten zur Beta",
+    "get": [
+      "TestFlight laden",
+      "Apples kostenlose App für Betatests",
+      "App Store öffnen",
+      "Apples kostenlose App für Betatests · Mit der iPhone-Kamera scannen"
+    ],
+    "open": [
+      "Einladung öffnen",
+      "Mit der iPhone-Kamera scannen",
+      "Auf diesem iPhone",
+      "Einladung öffnen"
+    ],
+    "install": [
+      "Annehmen → Installieren",
+      "Schon sitzt die Katze auf deinem Home-Bildschirm.",
+      "Annehmen",
+      "Installieren"
+    ],
+    "note": "Ab iOS 18. Android folgt."
+  },
+  "demo": "App-Vorschau · Beispieldaten",
+  "charts": {
+    "title": [
+      "Einmal tippen.",
+      "Sehen, [was zulegt]."
+    ],
+    "sub": "Aktualisiere alle Projekte mit einem Tipp. Sieh nach, wer wiederkam, bezahlt oder eine Bewertung geschrieben hat.",
+    "examples": {
+      "focus": [
+        "Woher kommt das Wachstum?",
+        "App oder Website? Ein Tipp zeigt den Unterschied."
+      ],
+      "revenue": [
+        "Dein Umsatz heute",
+        "Vom Gesamtumsatz je Projekt bis zur einzelnen Bestellung."
+      ],
+      "project": [
+        "PostHog-Dashboards",
+        "Aktivität nach Plattform, Anteil der Installationen und wöchentliche Nutzerbindung direkt auf dem Handy."
+      ],
+      "customer": [
+        "Wer zahlt?",
+        "Öffne eine Bestellung und sieh Herkunft, aktive Tage und Zahlungen."
+      ],
+      "regions": [
+        "Bewertungen nach Region",
+        "Vergleiche App Store und Google Play Land für Land."
+      ],
+      "reply": [
+        "Bewertungen beantworten",
+        "Überarbeite den KI-Entwurf neben dem Original und schick ihn an den Store."
+      ]
+    }
+  },
+  "ask": {
+    "title": [
+      "Zahlen in Bewegung?",
+      "[Fragen] bringen Klarheit."
+    ],
+    "sub": "Snuffle schaut in Daten, Bewertungen und Code. Jede Zahl mit Quelle.",
+    "examples": {
+      "ask": [
+        "Wann gab es letzte Woche die meisten Registrierungen?",
+        "Alle 665 Registrierungen des Spitzentags nach Plattform und Quelle."
+      ],
+      "change": [
+        "Warum stieg gestern der Umsatz?",
+        "9,8 % mehr als am gleichen Tag der Vorwoche. Im Web ging der Umsatz aber zurück."
+      ],
+      "stages": [
+        "Wo verlieren wir Interessenten vor dem Test?",
+        "Die meisten gehen direkt nach dem Login. Haben sie das Testangebot gesehen?"
+      ],
+      "retention": [
+        "Ab wann bleiben Nutzer weg?",
+        "Am zweiten Tag kommen 62 % zurück, am dritten 44 %. Hilft eine Notiz am ersten Tag?"
+      ],
+      "feedback": [
+        "Welche Probleme sind schon behoben?",
+        "Die KI gleicht Bewertungen mit GitHub-Releases ab und entwirft eine Antwort."
+      ]
+    },
+    "skills": [
+      [
+        "Quellen prüfen",
+        "Tippe auf eine Zahl für die Quelle."
+      ],
+      [
+        "Antwort entwerfen",
+        "Lass dir einen Text vorschlagen."
+      ],
+      [
+        "Release prüfen",
+        "Sieh dir passende PRs und Issues an."
+      ],
+      [
+        "Dashboard ändern",
+        "Bestelle ein Diagramm. Änderungen lassen sich rückgängig machen."
+      ],
+      [
+        "Definition merken",
+        "Lege fest, was als Registrierung zählt."
+      ],
+      [
+        "Berichte planen",
+        "Lass eine Zahl regelmäßig prüfen."
+      ]
+    ]
+  },
+  "cat": {
+    "title": [
+      "Deine Katze,",
+      "[dein Stil.]"
+    ],
+    "sub": "7 Rassen, 20 Fellfarben und für jedes Auge eine eigene Farbe. Für den ersten Verkauf gibt’s eine Krone.",
+    "pet": "Katze streicheln",
+    "coat": "Fell",
+    "wear": "Zubehör",
+    "coats": [
+      "Schwarz",
+      "Rot getigert",
+      "Blau-Weiß",
+      "Dreifarbig",
+      "Ragdoll"
+    ],
+    "accessories": [
+      "Brille",
+      "Keimling",
+      "Krone"
+    ],
+    "moods": [
+      "Schnuppern",
+      "Feiern",
+      "Lesen",
+      "Dösen",
+      "Schnurren"
+    ],
+    "play": "Trick ausprobieren",
+    "hint": "Streichle die Katze oder halte sie gedrückt und ziehe sie. Beim Scrollen behält sie ihr Zubehör.",
+    "perform": "Katzentricks",
+    "acts": [
+      "Angeln",
+      "Jonglieren",
+      "DJ",
+      "Balancieren"
+    ]
+  },
+  "data": {
+    "title": [
+      "[Anmelden.]",
+      "Die Daten sind da."
+    ],
+    "platforms": {
+      "posthog": "Aktivität und Bindung",
+      "revenuecat": "Testphasen und Abos",
+      "stripe": "Zahlungen und Rückerstattungen",
+      "appstore": "Bewertungen und Antworten",
+      "googleplay": "Bewertungen und Stabilität",
+      "github": "Veröffentlichungen und Änderungen des Codes",
+      "linear": "Probleme und Fortschritte"
+    }
+  },
+  "privacy": {
+    "title": [
+      "Deine Schlüssel bleiben",
+      "auf deinem Handy."
+    ],
+    "sub": "Snuffle speichert keine Zugangsdaten auf seinen Servern.",
+    "rows": [
+      [
+        "Direkt",
+        "Die Daten kommen direkt von jeder Plattform"
+      ],
+      [
+        "Lokal",
+        "Konten und Schlüssel bleiben auf deinem Handy"
+      ],
+      [
+        "AI",
+        "Nach deiner Zustimmung gehen Frage und benötigte Daten über snuffle.ai an das Modell"
+      ],
+      [
+        "Open Source",
+        "Der gesamte Code ist öffentlich"
+      ]
+    ],
+    "code": "Code ansehen"
+  },
+  "faq": {
+    "title": "Fragen",
+    "items": [
+      {
+        "q": "Was ist Snuffle?",
+        "a": "Snuffle ist eine Handy-App, die neue Nutzer, Umsatz und Store-Bewertungen all deiner Projekte an einem Ort zeigt. Die Daten kommen aus PostHog, RevenueCat, Stripe, App Store Connect und Google Play, und ein Tipp aktualisiert alles. Gemacht für Indie-Entwickler, Produktmanager und Gründer, die mehrere Apps, Websites oder Dienste betreiben."
+      },
+      {
+        "q": "Was kann die KI?",
+        "a": "Sie vergleicht Zeiträume und zeigt, wo Nutzer abspringen. Jede Zahl führt zur Quelle. Sie entwirft Antworten und bearbeitet PostHog-Dashboards."
+      },
+      {
+        "q": "Was macht die Katze?",
+        "a": "Bei einem Verkauf hüpft sie zweimal. Während du wartest, angelt oder jongliert sie. Halte die Aktualisierungstaste für ein Geschenk gedrückt. Manches Zubehör und einige Fellfarben brauchen Pro oder einen Meilenstein."
+      },
+      {
+        "q": "Wie teste ich die Beta?",
+        "a": "Die Beta auf TestFlight ist kostenlos. Öffne die Einladung auf dem iPhone oder scanne den Code am Computer. TestFlight laden → Einladung öffnen → Annehmen → Installieren. Ab iOS 18. Android folgt."
+      },
+      {
+        "q": "Welche Dienste sind dabei?",
+        "a": "PostHog für Nutzer und Dashboards, RevenueCat, Stripe und PostHog für Umsatz, App Store Connect und Google Play für Bewertungen. Die KI liest auch GitHub-Releases und Linear-Issues."
+      },
+      {
+        "q": "Sind meine Daten sicher?",
+        "a": "Die Konten und Schlüssel, die du verbindest, bleiben auf deinem Handy, und die App fragt deine Daten direkt bei jeder Plattform ab. Wenn du der KI eine Frage stellst, gehen die Frage und die Daten, die sie dafür braucht, über unseren Server an OpenAI oder Anthropic; solange du keine Antwort meldest, speichern wir sie nicht. Unsere anonymen Nutzungsstatistiken enthalten nie deine Konten, Schlüssel, Zahlen oder Bewertungen. Der Code ist Open Source auf GitHub. Bei der Anmeldung mit Stripe leitet der Snuffle-Server Tokens nur zur Autorisierung und Erneuerung weiter, ohne sie zu speichern oder zu protokollieren. Dein iPhone liest Umsätze und Abos des gesamten Kontos direkt aus."
+      },
+      {
+        "q": "Ist Snuffle kostenlos?",
+        "a": "Aktualisieren bleibt kostenlos. Gratis sind 2 Projekte, 7 Tage Verlauf, ein KI-Kontingent alle 30 Tage und 1 geplante Aufgabe. Pro bietet unbegrenzt viele Projekte, 30 Tage Verlauf, das 10-fache KI-Kontingent, mehr Aufgaben und Widgets. Zahle monatlich, jährlich oder einmalig."
+      },
+      {
+        "q": "Kann ich ein eigenes Modell verwenden?",
+        "a": "Mit Pro kannst du OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter oder eine eigene Adresse nutzen. Der Schlüssel bleibt auf dem Gerät. Fragen und Daten gehen direkt zum Anbieter, ohne Umweg über snuffle.ai."
+      },
+      {
+        "q": "Brauche ich API-Schlüssel?",
+        "a": "Melde dich bei PostHog, GitHub, Linear oder Stripe an. Für Google Play nutzt du Google, im App Store suchst du nach dem Namen. Für RevenueCat brauchst du einen Schlüssel mit Leserechten."
+      }
+    ]
+  },
+  "final": {
+    "title": [
+      "Die Katze ist bereit.",
+      "Jetzt tippst du."
+    ]
+  },
+  "footer": {
+    "privacy": "Datenschutz",
+    "terms": "Nutzungsbedingungen",
+    "contact": "Kontakt"
+  },
+  "alt": {
+    "overview": "Snuffles Übersicht: Nutzer gesamt, aktive Nutzer und Umsatz für jedes Projekt",
+    "after": "Dasselbe Kartenbild – nach dem Neuladen mit neuen Nutzern und erhöhten Einnahmen.",
+    "focus": "Die Kurve der Seitenansicht auf iOS – mit Vergleichen zwischen Web und Erweiterungen",
+    "revenue": "Der heutige Umsatz aller Projekte, mit jeder einzelnen Bestellung",
+    "project": "Das PostHog-Konsolebild zeigt die täglichen Aktivitäten, die Anteile der Installation sowie die wöchentlichen Verbleibungen.",
+    "customer": "Kundendaten, Aktivitätskalender sowie Zahlungshistorie eines Auftrags",
+    "regions": "Die Regionen der Geschäfte – mit der Bewertung beider Geschäfte in jeder Region",
+    "reply": "Die Bearbeitung einer öffentlichen Antwort unter einer Bewertung im App Store",
+    "ask": "Die künstliche Intelligenz zeigt die Termine für die Anmeldungen am Tag auf iOS und im Web an. Die Kanäle zur Erreichung der Spitze des Verkehrsaufkommens wurden ebenfalls erweitert.",
+    "change": "Der Ertrag von gestern im Vergleich zu der Woche zuvor – für iOS, die Website und die Erweiterung.",
+    "stages": "Ablauf vom ersten Schritt bis zum Start des Tests",
+    "retention": "Die künstliche Intelligenz erklärt die ersten drei Tage der Aufbewahrung für die beiden Anmeldegruppen.",
+    "feedback": "Die künstliche Intelligenz erstellt eine Antwort auf die Bewertung, nachdem sie die Veröffentlichungen auf GitHub überprüft hat.",
+    "wardrobe": "Ich versuche, einen orangefarbenen Tabby-Farbeffekt in Snuffs Garderobe zu verwenden."
+  },
+  "language": "Sprache",
+  "auto": "Browsersprache",
+  "missing": "Seite nicht gefunden",
+  "back": "Zurück zu Snuffle",
+  "reconnect": "Öffne Snuffle auf deinem iPhone und verbinde den Dienst erneut.",
+  "legal": {
+    "notice": "Mit maschineller Übersetzung erstellt",
+    "original": "Englisches Original",
+    "privacy": "So verarbeitet Snuffle deine Konten, Schlüssel und Daten.",
+    "terms": "Nutzungsbedingungen für Snuffle und Snuffle Pro."
+  }
+}
