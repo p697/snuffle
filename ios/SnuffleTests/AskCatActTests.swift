@@ -2,18 +2,34 @@ import XCTest
 @testable import Snuffle
 
 final class AskCatActTests: XCTestCase {
-    func testSeedIsStableAndTheEncoreIsDifferent() {
-        for count in 1...3 {
-            let opening = UInt8.min...UInt8.max
-            let acts = opening.map { AskCatAct.pick(seed: $0, count: count, elapsed: 0) }
-            XCTAssertEqual(Set(acts), Set(AskCatAct.allCases))
-            XCTAssertGreaterThan(acts.filter { $0 == (count == 1 ? .fish : .juggle) }.count, 128)
-            for seed in opening {
-                let act = acts[Int(seed)]
-                XCTAssertEqual(act, AskCatAct.pick(seed: seed, count: count, elapsed: 7.19))
-                XCTAssertNotEqual(act, AskCatAct.pick(seed: seed, count: count, elapsed: AskCatAct.intermission))
+    func testSeedPicksOneActAndTheEncoreIsAnother() {
+        let acts = (UInt8.min...UInt8.max).map(AskCatAct.opening(seed:))
+        XCTAssertEqual(Set(acts), Set(AskCatAct.allCases))
+        XCTAssertGreaterThan(acts.filter { $0 == .fish }.count, 128)
+        for act in AskCatAct.allCases { XCTAssertNotEqual(act.encore, act) }
+    }
+
+    func testFishingByBeatsStaysOnStage() {
+        for hooked in 0...3 {
+            for swimming in 0...2 {
+                for reel in [nil] + stride(from: 0.3, through: 2.4, by: 0.05).map(Optional.some) {
+                    // The line is empty once its catch has left the water.
+                    let line = (reel ?? 0) < AskCatAct.landing ? hooked : 0
+                    let frame = AskCatAct.fishing(reel: reel, idle: (reel ?? 0) * 3, hooked: line, swimming: swimming)
+                    XCTAssertEqual(frame.tiles.count, line + swimming)
+                    XCTAssertNotNil(frame.hook)
+                    XCTAssertNotNil(frame.rodTip)
+                    for tile in frame.tiles {
+                        XCTAssertGreaterThanOrEqual(tile.center.x - tile.size / 2, 0)
+                        XCTAssertLessThanOrEqual(tile.center.x + tile.size / 2, 196)
+                        XCTAssertTrue((0...136).contains(tile.center.y))
+                    }
+                }
             }
         }
+        // Up and out of the water by the landing, back in it while waiting.
+        XCTAssertLessThan(AskCatAct.fishing(reel: AskCatAct.landing - 0.05, idle: 0, hooked: 1, swimming: 0).tiles[0].center.y, 65)
+        XCTAssertGreaterThan(AskCatAct.fishing(reel: nil, idle: 1, hooked: 1, swimming: 0).tiles[0].center.y, 100)
     }
 
     func testStageBoundsAndTileIdentityAcrossEveryBeat() {

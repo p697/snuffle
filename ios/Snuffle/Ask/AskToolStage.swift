@@ -1,20 +1,35 @@
 import SnuffleKit
 import SwiftUI
 
-/// The only cat on the running answer. Keep the seat and line height fixed as tools arrive and leave.
-/// The clock sees at most three active tiles, never the transcript or the full step history.
+/// The only cat on the running answer, from its first lookup until the words start: one act all through
+/// (`AskCatShow`), so what the agent does becomes beats instead of the cat changing what it does. The seat and the
+/// line's height stay put as tools arrive and leave. A lamp cue (`AskLampCue`) takes the stage for its scene.
 struct AskToolStage: View {
     let turn: UUID
-    let tiles: [AskStampPlan.Tile]
+    let show: AskCatShow
+    /// Each tile the turn looked up, by id.
+    let marks: [String: AskStepMark]
+    /// What the still cat peeks over, with Reduce Motion or off screen.
+    let peek: [AskStampPlan.Tile]
+    var searching = false
+    var lamp: AskLampCue?
     let paused: Bool
     @Environment(CatDirector.self) private var director
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.adaptive) private var adaptive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
-    @State private var start = Date.now
-    @State private var resting = false
-    @State private var openingCount: Int?
+
+    private struct Placed: Identifiable {
+        let id: String
+        let prop: AskCatAct.Prop
+    }
+
+    /// How far above the stage the lamp's cord is drawn, in the stage's units.
+    private static let above: CGFloat = 900
+    /// How far past the stage's sides the lamp's glow is drawn.
+    private static let side: CGFloat = 220
 
     var body: some View {
         let seat = CatSeat.answer(turn)
@@ -24,16 +39,19 @@ struct AskToolStage: View {
         let still = hidden || reduceMotion
         let look = model.catLook
         Group {
-            if still || resting {
-                AskPeekBox(turn: turn, tiles: tiles, paused: hidden)
+            if still {
+                AskPeekBox(turn: turn, tiles: peek, paused: hidden)
                     .padding(.top, 36)
             } else {
                 CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                        let elapsed = max(0, context.date.timeIntervalSince(start))
-                        let act = AskCatAct.pick(seed: turn.uuid.0, count: openingCount ?? tiles.count, elapsed: elapsed)
-                        let t = elapsed < AskCatAct.intermission ? elapsed : elapsed - AskCatAct.intermission
-                        performance(act, at: t, scale: scale, motion: motion, look: look)
+                        if let lamp {
+                            let t = max(0, context.date.timeIntervalSince(lamp.started))
+                            lampScene(AskLampScene.frame(at: t, off: lamp.off), scale: scale, motion: motion, look: look)
+                        } else {
+                            let t = show.time(context.date)
+                            performance(show.scene(at: t), time: t, scale: scale, motion: motion, look: look)
+                        }
                     }
                 }
                 .background {
@@ -45,34 +63,54 @@ struct AskToolStage: View {
         }
         .frame(width: 196 * scale, height: 136 * scale)
         .environment(\.layoutDirection, .leftToRight)
-        .task {
-            // Keep the act when another tool joins or finishes mid-throw.
-            openingCount = tiles.count
-            do { try await Task.sleep(for: .seconds(AskCatAct.rest)) } catch { return }
-            resting = true
+        // Where the bulb is on screen, for the light to leave or arrive there.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            guard lamp != nil else { return }
+            ask.lampBulb = CGPoint(x: frame.minX + AskLampScene.x * scale, y: frame.minY + (AskLampScene.rest + 4) * scale)
         }
     }
 
-    private func performance(_ act: AskCatAct, at t: Double, scale: CGFloat, motion: CatMotion, look: CatLook) -> some View {
-        let frame = act.frame(at: t, count: tiles.count)
+    private func cat(_ frame: AskCatAct.Frame, costume: CatLook, scale: CGFloat, motion: CatMotion) -> some View {
         let seat = CatSeat.answer(turn)
-        let cat = CatState(out: true, listening: tiles.contains(where: \.searching), gaze: frame.face.look)
+        let state = CatState(out: true, listening: searching, gaze: frame.face.look)
+        return CatHead(state: director.face(state, at: seat), performance: frame.face, width: 64 * scale,
+                       motion: motion, touchable: true, look: costume)
+            .position(x: frame.head.x * scale, y: (frame.head.y - 6) * scale)
+    }
+
+    private func paws(_ frame: AskCatAct.Frame, look: CatLook, scale: CGFloat) -> some View {
+        let coat = CatCoatStyle.style(for: look.coat, classicFur: Palette.cat)
+        return ForEach(frame.paws.indices, id: \.self) { i in
+            let paw = frame.paws[i]
+            CatPaws.Paw(size: 14 * scale, fill: i == 0 ? coat.leftPaw : coat.rightPaw,
+                        border: coat.hasInkOutline ? CatCoatStyle.ink : Palette.paper,
+                        toe: coat.hasInkOutline ? CatCoatStyle.ink.opacity(0.45) : Palette.paper.opacity(0.5))
+                .rotationEffect(.radians(paw.angle))
+                .position(x: paw.center.x * scale, y: paw.center.y * scale)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func performance(_ scene: AskCatShow.Scene, time: Double, scale: CGFloat, motion: CatMotion, look: CatLook) -> some View {
+        let act = scene.act
+        let frame = act == .fish
+            ? AskCatAct.fishing(reel: scene.reel, idle: time, hooked: scene.hooked, swimming: scene.props.count - scene.hooked)
+            : act.frame(at: scene.clock, count: max(1, scene.props.count))
+        let tiles = zip(scene.props, frame.tiles).map { Placed(id: $0, prop: $1) }
         var costume = look
         if act == .mix, look.effectiveHeadwear(seasonalHat: model.catWear.hat) == .none {
             costume.headwear = .headphones
         }
-        let coat = CatCoatStyle.style(for: look.coat, classicFur: Palette.cat)
         return ZStack {
-            AskCatProps(act: act, frame: frame, time: t, scale: scale)
-            CatHead(state: director.face(cat, at: seat), performance: frame.face, width: 64 * scale,
-                    motion: motion, touchable: true, look: costume)
-                .position(x: frame.head.x * scale, y: (frame.head.y - 6) * scale)
+            AskCatProps(act: act, frame: frame, time: act == .fish ? time : scene.clock, thinking: scene.thinking,
+                        hooked: scene.hooked, scale: scale)
+            cat(frame, costume: costume, scale: scale, motion: motion)
             ZStack {
-                ForEach(Array(tiles.enumerated()), id: \.element.id) { i, tile in
-                    let prop = frame.tiles[i]
-                    AskMarkTile(mark: tile.mark, size: prop.size * scale)
-                        .rotationEffect(.radians(prop.angle))
-                        .position(x: prop.center.x * scale, y: prop.center.y * scale)
+                ForEach(tiles) { tile in
+                    AskMarkTile(mark: marks[tile.id] ?? .fallback, size: tile.prop.size * scale)
+                        .rotationEffect(.radians(tile.prop.angle))
+                        .position(x: tile.prop.center.x * scale, y: tile.prop.center.y * scale)
                 }
             }
             .mask(alignment: .top) {
@@ -80,20 +118,90 @@ struct AskToolStage: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            ForEach(frame.paws.indices, id: \.self) { i in
-                let paw = frame.paws[i]
-                CatPaws.Paw(size: 14 * scale, fill: i == 0 ? coat.leftPaw : coat.rightPaw,
-                            border: coat.hasInkOutline ? CatCoatStyle.ink : Palette.paper,
-                            toe: coat.hasInkOutline ? CatCoatStyle.ink.opacity(0.45) : Palette.paper.opacity(0.5))
-                    .rotationEffect(.radians(paw.angle))
-                    .position(x: paw.center.x * scale, y: paw.center.y * scale)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            paws(frame, look: look, scale: scale)
         }
         .frame(width: 196 * scale, height: 136 * scale)
         .clipped()
         .transaction { $0.animation = nil }
+    }
+
+    /// The cat reaching for the cord on the stage; the lamp hangs from above it, outside the stage's clip.
+    private func lampScene(_ frame: AskLampScene.Frame, scale: CGFloat, motion: CatMotion, look: CatLook) -> some View {
+        ZStack {
+            cat(frame.cat, costume: look, scale: scale, motion: motion)
+            paws(frame.cat, look: look, scale: scale)
+        }
+        .frame(width: 196 * scale, height: 136 * scale)
+        .clipped()
+        // Behind the cat, its glow spreading past the stage on either side.
+        .background(alignment: .bottom) {
+            AskLampDrawing(frame: frame, scale: scale, above: Self.above, side: Self.side)
+                .frame(width: (196 + 2 * Self.side) * scale, height: (136 + Self.above) * scale)
+        }
+        .transaction { $0.animation = nil }
+    }
+}
+
+/// The lamp, its cord running up out of sight, drawn in the stage's units from `above` over the stage's top.
+private struct AskLampDrawing: View {
+    let frame: AskLampScene.Frame
+    let scale: CGFloat
+    let above: CGFloat
+    let side: CGFloat
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        Canvas { context, _ in
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: side, y: above)
+            let bulb = frame.bulb
+            func stroke(_ path: Path, _ color: Color, _ width: CGFloat, dash: [CGFloat] = []) {
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dash))
+            }
+            if frame.glow > 0 {
+                let radius: CGFloat = 200
+                context.fill(Path(ellipseIn: CGRect(x: bulb.x - radius, y: bulb.y - radius, width: 2 * radius, height: 2 * radius)),
+                             with: .radialGradient(Gradient(colors: [Color(hex: 0xFFDD33).opacity(0.55 * frame.glow), .clear]),
+                                                   center: bulb, startRadius: 0, endRadius: radius))
+            }
+            let rim = bulb.y - 4
+            var cord = Path()
+            cord.move(to: CGPoint(x: bulb.x, y: rim - 30))
+            cord.addLine(to: CGPoint(x: AskLampScene.x, y: -above))
+            stroke(cord, Palette.ink2, 2)
+            var chain = Path()
+            chain.move(to: CGPoint(x: bulb.x - 14, y: rim))
+            chain.addLine(to: frame.bead)
+            stroke(chain, Palette.ink2, 1.6, dash: [2.2, 2.2])
+            let bead = CGRect(x: frame.bead.x - 4.6, y: frame.bead.y - 4.6, width: 9.2, height: 9.2)
+            context.fill(Path(ellipseIn: bead), with: .color(Color(hex: 0xFFDD33)))
+            context.stroke(Path(ellipseIn: bead), with: .color(Palette.onAccent), lineWidth: 1.6)
+            let glass = CGRect(x: bulb.x - 9, y: bulb.y - 9 + 4, width: 18, height: 18)
+            context.fill(Path(ellipseIn: glass), with: .color(frame.lit ? Color(hex: 0xFFE58A) : Palette.mute))
+            context.stroke(Path(ellipseIn: glass), with: .color(Palette.onAccent), lineWidth: 1.4)
+            var shade = Path()
+            shade.move(to: CGPoint(x: bulb.x - 32, y: rim))
+            shade.addCurve(to: CGPoint(x: bulb.x + 32, y: rim), control1: CGPoint(x: bulb.x - 32, y: rim - 38),
+                           control2: CGPoint(x: bulb.x + 32, y: rim - 38))
+            shade.closeSubpath()
+            context.fill(shade, with: .color(Palette.ink))
+            var edge = Path()
+            edge.move(to: CGPoint(x: bulb.x - 32, y: rim))
+            edge.addLine(to: CGPoint(x: bulb.x + 32, y: rim))
+            stroke(edge, accent, 3)
+            if frame.spark > 0.5 {
+                let r = frame.spark, c = frame.bead
+                var star = Path()
+                star.move(to: CGPoint(x: c.x, y: c.y - r))
+                for (dx, dy) in [(0.8, 0.0), (0, 1), (-0.8, 0), (0, -1)] {
+                    star.addQuadCurve(to: CGPoint(x: c.x + dx * r, y: c.y + dy * r), control: c)
+                }
+                context.fill(star, with: .color(Color(hex: 0xFFDD33)))
+                context.stroke(star, with: .color(Palette.onAccent), lineWidth: 1.2)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -102,14 +210,17 @@ private struct AskCatProps: View {
     let act: AskCatAct
     let frame: AskCatAct.Frame
     let time: Double
+    var thinking = false
+    var hooked = 1
     let scale: CGFloat
     @Environment(\.accent) private var accent
 
     var body: some View {
         Canvas { context, _ in
             context.scaleBy(x: scale, y: scale)
-            let drawing = Drawing(context: context, accent: accent)
+            let drawing = Drawing(context: context, accent: accent, hooked: hooked)
             drawing.render(act, frame, time)
+            if thinking { drawing.thoughts(over: frame.head, left: act == .fish, time) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -118,6 +229,7 @@ private struct AskCatProps: View {
     private struct Drawing {
         var context: GraphicsContext
         let accent: Color
+        var hooked = 1
 
         func oval(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double, _ color: Color) {
             let rect = CGRect(x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry)
@@ -170,11 +282,20 @@ private struct AskCatProps: View {
             }
         }
 
+        /// Thoughts rising over its head while it keeps its act going: three dots, one after another.
+        func thoughts(over head: CGPoint, left: Bool, _ time: Double) {
+            let phase = time.truncatingRemainder(dividingBy: 1.8) / 1.8
+            for i in 0..<3 where phase > Double(i) * 0.22 {
+                let x = head.x + (left ? -1 : 1) * (24 + 9 * Double(i))
+                let y = max(30, head.y - 44) - 10 * Double(i)
+                oval(x, y, 2.6 + 0.9 * Double(i), 2.6 + 0.9 * Double(i), Palette.ink2.opacity(0.6))
+            }
+        }
+
         func fishing(_ frame: AskCatAct.Frame, _ time: Double) {
-            guard let tip = frame.rodTip else { return }
+            guard let tip = frame.rodTip, let fish = frame.hook else { return }
             let water = ProjectTint.ocean.color
             let hand = frame.paws[1].center
-            let fish = frame.tiles[frame.catchIndex].center
             let float = CGPoint(x: fish.x, y: min(111, fish.y - 16))
             oval(139, 112, 49, 6, water.opacity(0.15))
             let ripple = time.truncatingRemainder(dividingBy: 0.8) / 0.8
@@ -195,7 +316,7 @@ private struct AskCatProps: View {
                 let fly = (i.isMultiple(of: 2) ? -p : p) * (17 + Double(i) * 5)
                 oval(145 + fly, 110 - 4 * p * (1 - p) * (20 + Double(i) * 4), 2, 3, water.opacity(sin(.pi * p)))
             }
-            star(fish.x + 25, fish.y - 12, 7 * frame.sparkle)
+            if hooked > 0 { star(fish.x + 25, fish.y - 12, 7 * frame.sparkle) }
         }
 
         func decks(_ frame: AskCatAct.Frame, _ time: Double) {

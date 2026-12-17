@@ -181,28 +181,26 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["startConnecting"].waitForExistence(timeout: 5))
     }
 
-    /// 问问 rearranged a card: the card shows as it now is with an undo, its button opens 设置, and 改动记录 keeps its
+    /// 问问 rearranged a card: it is made with no card under the answer, its button opens 设置, and 改动记录 keeps its
     /// change and the person's own, each taken back from there.
     func testAskArrangesTheAppAndTheLogTakesItBack() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askAppFixture", "-tab", "ask"])
-        let change = app.otherElements["askChange"]
-        XCTAssertTrue(change.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["改好了"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["askChangeCard"].exists, "the card as it now is")
+        XCTAssertTrue(app.otherElements["askOffer"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.otherElements["askChange"].exists, "the app's own change has no card")
+        XCTAssertFalse(app.buttons["askChangeUndo"].exists)
         attach(app, name: "ask-app-change")
-        app.buttons["askChangeUndo"].tap()
-        XCTAssertTrue(app.staticTexts["已撤销"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any)["askChangeCard"].exists)
 
-        // The button under the answer opens 设置, where 改动记录 has 问问's change, taken back.
-        XCTAssertTrue(app.otherElements["askOffer"].exists)
+        // The button under the answer opens 设置, where 改动记录 has 问问's change, to take back there.
         app.buttons["askOfferAction"].tap()
         let changes = app.buttons["settingsChanges"]
         XCTAssertTrue(changes.waitForExistence(timeout: 5))
         changes.tap()
         XCTAssertTrue(app.descendants(matching: .any)["changeLog"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["已撤销"].exists)
         XCTAssertTrue(app.staticTexts["Card without the bars"].exists, "问问's line for it")
+        let undoAsk = app.buttons["changeLogUndo"].firstMatch
+        XCTAssertTrue(undoAsk.exists)
+        undoAsk.tap()
+        XCTAssertTrue(app.staticTexts["已撤销"].waitForExistence(timeout: 5))
 
         // The person's own change is kept too, and goes back from here.
         let log = app.descendants(matching: .any)["changeLog"]

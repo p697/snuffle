@@ -168,12 +168,6 @@ struct AskChangeCard: View {
 
     private var undoing: Bool { ask.undoing.contains(change.id) }
 
-    /// The app's own change, field by field, drawn as each looks.
-    private var appEdit: AppEdit? {
-        if case .app(let edit)? = change.undo, edit.part != .counting { return edit }
-        return nil
-    }
-
     private var done: String {
         switch change.verb {
         case .create: String(localized: "建好了")
@@ -183,10 +177,9 @@ struct AskChangeCard: View {
     }
 
     private var receipt: some View {
-        let card = change.object == .card ? project : nil
         let numbers = change.numbers ?? []
         let opens = change.verb != .delete && (change.dashboardRef != nil || change.url != nil)
-        let details = appEdit != nil || card != nil || !numbers.isEmpty || opens || change.error != nil
+        let details = !numbers.isEmpty || opens || change.error != nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 StateGlyph(kind: undoing ? .running : .done)
@@ -206,19 +199,7 @@ struct AskChangeCard: View {
             .frame(minHeight: 44)
             if details {
                 VStack(alignment: .leading, spacing: 8) {
-                    if let edit = appEdit {
-                        let now = model.arrangement()
-                        ForEach(Array(zip(edit.fields, AppEditText.lines(edit, in: now)).enumerated()), id: \.offset) { _, pair in
-                            AppFieldRow(part: edit.part, field: pair.0, line: pair.1, state: now) { EmptyView() }
-                        }
-                    }
                     if !numbers.isEmpty { settled(numbers) }
-                    if let card {
-                        ProjectCard(project: card, preview: model.snapshot(card.id) ?? ProjectSnapshot(projectId: card.id, fetchedAt: .now, dayStart: .now))
-                            .allowsHitTesting(false)
-                            .padding(.leading, -30)
-                            .accessibilityIdentifier("askChangeCard")
-                    }
                     if opens {
                         Button {
                             if let ref = change.dashboardRef { board = Board(ref: ref) } else if let url = change.url { openURL(url) }
@@ -357,5 +338,13 @@ struct AskInsightView: View {
                     shape = await Task.detached(priority: .userInitiated) { result.shape(for: tile, currency: currency) }.value
                 }
         }
+    }
+}
+
+extension AskChange {
+    /// One of the app's own changes on the phone (its looks, 总览, a card, a project's details), made at once.
+    var madeOnPhone: Bool {
+        if case .app(let edit)? = undo { return edit.part != .counting }
+        return false
     }
 }

@@ -73,10 +73,17 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
   and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
   keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade.
-  While tools run, `AskToolStage` gives the cat up to three real active marks. A turn's UUID selects a routine
-  (`AskCatAct`), favoring fishing for one mark and juggling for several. A long lookup gets a different act after
-  7.2 seconds, then quiet peeking after 10.8 seconds. Reduce Motion keeps the static peek. The first words,
-  an approval prompt, cancellation or the last tool finishing immediately release the stage.
+  From its first lookup until the words start, `AskToolStage` plays one act all through, chosen by the turn's UUID
+  (`AskCatAct`: mostly fishing). `AskCatShow` turns what the agent does into beats rather than changes of act: a
+  lookup that starts drops a fish in the water (or another tile into the act), one that comes back is landed on the
+  act's next beat and only then joins the stamps, and thinking between lookups keeps the act going with thoughts
+  over its head. A show past 25 seconds changes act once, where a bar ends. Reduce Motion keeps the static peek. The
+  first words, an approval prompt or cancellation release the stage.
+  Turning the lights off or on (`app_change` theme) sends the cat to a lamp that drops in over the answer
+  (`AskLampCue`): the setting is made and told to the model at once, but the screen keeps the old theme
+  (`AppModel.themeHeld`) until the cat pulls the cord, when `ThemeReveal` draws the light back into the bulb or out
+  from it. Off screen or with Reduce Motion the colours cross-fade. The app's own changes (looks, 总览, cards,
+  project details) have no card under the answer; 设置 › 改动记录 keeps them to take back.
   When the open conversation finishes answering, the cat returns to the refresh button. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
   answer's `mood`. A refresh always tells one story, a sniff, then the biggest news it found (`AppModel.finale`):
