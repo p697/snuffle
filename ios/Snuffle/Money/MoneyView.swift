@@ -222,6 +222,19 @@ struct MoneyView: View {
                     }
             }
             .marksSeen(.money(page.scope), marked: page.marked != nil)
+            // Months have no order list to say they are loading or failed: say it here.
+            if page.byMonth, !page.complete {
+                Group {
+                    if let failure = page.failure {
+                        Text(verbatim: failure).foregroundStyle(Palette.bad)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("moneyMonthsState")
+            }
             RevenueBars(
                 days: page.bars, currency: currency, label: page.label,
                 range: scrubDay.map { $0..<($0 + 1) } ?? page.range,
