@@ -84,6 +84,9 @@ public protocol DataProvider: Sendable {
     /// The project's full days and its RevenueCat and Stripe subscriptions. Only pass `previous` from the
     /// same connected sources so that fresh subscription counts can be reused for an hour.
     func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail?
+    /// The project's revenue month by month back to its first sale (`RevenueMonths`); with `splits`, each month split
+    /// the ways its source can. Nil for a project that takes no revenue.
+    func revenueMonths(for project: Project, splits: Bool) async throws -> RevenueMonths?
     /// Who paid `order`: possible RevenueCat payers (`RevenueCatClient.payers`), or the PostHog person whose event it
     /// is (`PostHogClient.payer`); nil for an order neither can tell.
     func payers(of order: Order, in project: Project) async throws -> Payer.Lookup?

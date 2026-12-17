@@ -156,6 +156,10 @@ struct LiveSmokeTests {
         let events = try await provider.events(for: project)
         print("[live]   events (7 days): \(events.prefix(5).map { "\($0.name) \($0.people)" })")
         #expect(snapshot.dailyActive.last == snapshot[.activeToday].map(Int.init))
+        let months = try #require(try await provider.revenueMonths(for: project, splits: true))
+        print("[live]   months \(months.months.count): 12 months \(snapshot[.revenueYear] ?? -1), all \(snapshot[.revenueTotal] ?? -1), split all \(months.allTime)")
+        #expect(abs(months.allTime - (snapshot[.revenueTotal] ?? -1)) < 0.05)
+        #expect(abs((months.months.first?.split[.country] ?? [:]).values.reduce(0) { $0 + $1.revenue } - (months.months.first?.revenue ?? 0)) < 0.05)
         let detail = try #require(try await provider.revenueDetail(for: project, previous: nil))
         let orders = detail.days.flatMap(\.sales)
         print("[live]   orders (30 days): \(detail.total(0..<30).orders), listed: \(orders.count), named: \(orders.filter { $0.product != nil }.count)")
@@ -195,6 +199,26 @@ struct LiveSmokeTests {
         print("[live]   ask revenue: \(ask.detail ?? "-"); overview \(output["overview"] ?? "none"); 28-day sums \(output["sums"] ?? "none"); unavailable \(output["unavailable"] ?? "none")")
         #expect(output["error"] == nil && output["unavailable"] == nil, "every chart answers")
         #expect((output["rows"] as? [[Any]])?.count == 28)
+    }
+
+    /// Every month back to the first sale, one chart and split four ways: both add up to the same, the split
+    /// month's parts add up to it, and this month's money matches the days.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_RC_KEY"] != nil))
+    func revenueCatMonths() async throws {
+        let client = RevenueCatClient(secretKey: env["SNUFFLE_LIVE_RC_KEY"]!)
+        let listed = try await client.projects()
+        let projectId = env["SNUFFLE_LIVE_RC_PROJECT"] ?? listed.first!.id
+        let now = Date()
+        let plain = try await client.months(projectId: projectId, for: UUID(), today: now, splits: false)
+        let split = try await client.months(projectId: projectId, for: UUID(), today: now, splits: true)
+        print("[live] RevenueCat months: \(plain.months.count), 12 months \(plain.year), all \(plain.allTime), before \(plain.yearBefore ?? -1)")
+        #expect(plain.months.count == split.months.count)
+        #expect(abs(plain.allTime - split.allTime) < 0.05)
+        for month in split.months {
+            #expect(abs((month.split[.store] ?? [:]).values.reduce(0) { $0 + $1.revenue } - month.revenue) < 0.05)
+        }
+        let days = try await client.dailySales(projectId: projectId, from: RevenueCatClient.utcDate(plain.starts[0]), to: RevenueCatClient.utcDate(now))
+        #expect(abs(days.values.reduce(0) { $0 + $1.revenue } - plain.months[0].revenue) < 0.05)
     }
 
     /// Possible payers for up to five recent orders, with a key that may read audiences and customers

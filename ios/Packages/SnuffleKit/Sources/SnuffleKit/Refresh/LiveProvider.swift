@@ -218,6 +218,16 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
+            if readHourly, !wanted.isDisjoint(with: Metric.history), let connector = project.revenueConnector {
+                group.addTask {
+                    do {
+                        guard let months = try await self.revenueMonths(for: project, splits: false, now: clock.now) else { return [] }
+                        return [.values(months.values), .previous(months.previous)]
+                    } catch {
+                        return [.failure(Self.failure(connector, error)), .hourlyFailed]
+                    }
+                }
+            }
             if let link = project.revenueCat {
                 if project.metrics.revenue == .revenueCat {
                     group.addTask {
@@ -566,6 +576,29 @@ public struct LiveProvider: DataProvider {
         var detail = RevenueDetail(projectId: project.id, days: days, subscriptions: await subscriptions)
         detail.stripeSubscriptions = await stripeCounts
         return detail
+    }
+
+    public func revenueMonths(for project: Project, splits: Bool) async throws -> RevenueMonths? {
+        try await revenueMonths(for: project, splits: splits, now: now())
+    }
+
+    func revenueMonths(for project: Project, splits: Bool, now: Date) async throws -> RevenueMonths? {
+        switch project.metrics.revenue {
+        case .none:
+            return nil
+        case .stripe:
+            return try await stripe(project).months(project: project, now: now)
+        case .revenueCat:
+            guard let link = project.revenueCat else { return nil }
+            return try await revenueCat(link.connectionId).months(projectId: link.projectId, for: project.id, today: now, splits: splits)
+        case .posthogEvent(let event, let property):
+            guard let link = project.posthog else { return nil }
+            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            let rows = try await withPostHog(link.connectionId) { client in
+                try await client.query(projectId: link.projectId, PostHogQueries.salesMonths(event: event, valueProperty: property, clock: clock, splits: splits), name: "snuffle_sales_months")
+            }
+            return try PostHogParsing.salesMonths(rows, projectId: project.id, clock: clock)
+        }
     }
 
     public func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {

@@ -21,6 +21,9 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// Revenue today, and over the last 7 and 30 days counting today, as the project's `MetricSettings.revenue`
     /// says: whole days in the project's time zone for PostHog, UTC dates for RevenueCat.
     case revenue, revenueWeek, revenueMonth
+    /// Revenue over the last 12 months counting the current one, and since the first month with any: whole months
+    /// in the source's calendar (`RevenueMonths`), read hourly.
+    case revenueYear, revenueTotal
     /// How many sales made that revenue, over the same days: paid events, or RevenueCat's transactions.
     case orders, ordersWeek, ordersMonth
     /// RevenueCat's subscription overview.
@@ -65,6 +68,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .revenue: "revenue"
         case .revenueWeek: "revenue_7d"
         case .revenueMonth: "revenue_30d"
+        case .revenueYear: "revenue_12m"
+        case .revenueTotal: "revenue_all"
         case .orders: "orders"
         case .ordersWeek: "orders_7d"
         case .ordersMonth: "orders_30d"
@@ -121,7 +126,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// The numbers Snuffle reads itself, in library order.
     public static let fixed: [Metric] = [
         .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews,
-        .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days,
+        .revenue, .revenueWeek, .revenueMonth, .revenueYear, .revenueTotal, .orders, .ordersWeek, .ordersMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days,
         .reviewsToAnswer
     ]
 
@@ -169,7 +174,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     public var source: Source {
         switch self {
         case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event, .chart, .surface: .posthog
-        case .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth: .revenueSetting
+        case .revenue, .revenueWeek, .revenueMonth, .revenueYear, .revenueTotal, .orders, .ordersWeek, .ordersMonth: .revenueSetting
         case .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days: .revenueCat
         case .reviewsToAnswer: .stores
         case .reading: .connector(spec?.connector)
@@ -216,7 +221,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// recalculates now and then (Google posts vitals once a day). Everything else is read on every refresh.
     public var isHourly: Bool {
         switch self {
-        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .surface(_, .month): true
+        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .revenueYear, .revenueTotal, .surface(_, .month): true
         case .reading: spec?.hourly ?? false
         default: false
         }
@@ -234,7 +239,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         return false
     }
 
-    public var isMoney: Bool { Self.revenues.contains(self) || self == .mrr || self == .revenueLast28Days || spec?.unit == .money }
+    public var isMoney: Bool { Self.revenues.contains(self) || Self.history.contains(self) || self == .mrr || self == .revenueLast28Days || spec?.unit == .money }
 
     /// A share of people (0.0109 is 1.09%), shown with two decimals as Play Console does.
     public var isRate: Bool { spec?.unit == .rate }
@@ -286,7 +291,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         switch self {
         case .totalUsers, .surface(_, .total): .today
         case .newUsers, .activeToday: .sameTimeYesterday
-        case .activeWeek, .newWeek, .revenueWeek, .revenueMonth, .surface(_, .week): .previousPeriod
+        case .activeWeek, .newWeek, .revenueWeek, .revenueMonth, .revenueYear, .surface(_, .week): .previousPeriod
         case .chart(let number): number.pick == .total ? nil : .previousPeriod
         case .reading: spec?.reference
         default: nil
@@ -323,6 +328,11 @@ public enum Metric: Hashable, Sendable, Identifiable {
     public static let ordersByWindow: [Metric] = [.orders, .ordersWeek, .ordersMonth]
     /// Everything the 收入 tab shows, read on every refresh of a project that counts revenue.
     public static let sales: [Metric] = revenues + ordersByWindow
+    /// Revenue over 12 months and all time, read by the month (`RevenueMonths`) only when something shows them.
+    public static let history: [Metric] = [.revenueYear, .revenueTotal]
+
+    /// Money counted the way the project's revenue setting says, in its revenue currency.
+    public var isRevenue: Bool { Self.revenues.contains(self) || Self.history.contains(self) }
 
     // MARK: Text
 
@@ -344,6 +354,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .revenue: String(localized: "收入", bundle: .module)
         case .revenueWeek: String(localized: "近 7 天收入", bundle: .module)
         case .revenueMonth: String(localized: "近 30 天收入", bundle: .module)
+        case .revenueYear: String(localized: "近 12 个月收入", bundle: .module)
+        case .revenueTotal: String(localized: "累计收入", bundle: .module)
         case .orders: String(localized: "订单", bundle: .module)
         case .ordersWeek: String(localized: "近 7 天订单", bundle: .module)
         case .ordersMonth: String(localized: "近 30 天订单", bundle: .module)
@@ -359,7 +371,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     }
 
     public func format(_ value: Double, revenueCurrency: String) -> String {
-        Metric.revenues.contains(self) ? Format.money(value, currency: revenueCurrency) : format(value)
+        isRevenue ? Format.money(value, currency: revenueCurrency) : format(value)
     }
 
     /// The number as shown: dollars for money, "0.27%" for a rate, "4.7" for a rating, whole counts otherwise.

@@ -13,6 +13,8 @@ struct RevenueBars: View {
     /// Today first.
     var days: [[Part]]
     var currency = "USD"
+    /// A column's name: "今天", "11/26", or a month.
+    var label: (Int) -> String = { MoneyText.day($0) }
     var range: Range<Int>
     var picked: Int?
     /// True while a horizontal drag is actively scrubbing across columns.
@@ -57,7 +59,7 @@ struct RevenueBars: View {
                         column(index, scale: scale, down: down, downScale: downScale)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: MoneyText.day(index) + ", " + Format.money(days[index].reduce(0) { $0 + $1.value }, currency: currency)))
+                    .accessibilityLabel(Text(verbatim: label(index) + ", " + Format.money(days[index].reduce(0) { $0 + $1.value }, currency: currency)))
                     .accessibilityAddTraits(picked == index ? .isSelected : [])
                 }
             }
@@ -78,11 +80,11 @@ struct RevenueBars: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("revenueBars")
             HStack {
-                Text(verbatim: MoneyText.day(days.count - 1))
+                Text(verbatim: label(days.count - 1))
                 Spacer()
-                Text(verbatim: MoneyText.day(days.count / 2))
+                Text(verbatim: label(days.count / 2))
                 Spacer()
-                Text(verbatim: MoneyText.day(0))
+                Text(verbatim: label(0))
             }
             .font(.system(size: 11))
             .foregroundStyle(Palette.mute)
@@ -500,6 +502,15 @@ struct MoneyHeading<Trailing: View>: View {
 
 /// The 收入 tab's words for days, places, plans, stores and kinds of sale.
 enum MoneyText {
+    /// "本月", then "2026年11月": `index` months ago, in the months' own zone.
+    static func month(_ index: Int, zone: TimeZone) -> String {
+        guard index > 0 else { return String(localized: "本月") }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let start = calendar.dateInterval(of: .month, for: .now)?.start ?? .now
+        return Format.month(calendar.date(byAdding: .month, value: -index, to: start) ?? start, in: zone)
+    }
+
     /// "今天", "昨天", then "11/26": `index` days ago.
     static func day(_ index: Int) -> String {
         switch index {

@@ -361,6 +361,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             lastFourWeeks = days.prefix(28).reduce(0) { $0 + $1.revenue }
             snapshot.values.merge(windows.values) { $1 }
             snapshot.previous.merge(windows.previous) { $1 }
+            if let months = revenueMonths(for: project) {
+                snapshot.values.merge(months.values) { $1 }
+                snapshot.previous.merge(months.previous) { $1 }
+            }
             snapshot.revenueSource = project.revenueConnector
         }
         if project.revenueCat != nil {
@@ -768,6 +772,39 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         var detail = RevenueDetail(projectId: project.id, days: days, subscriptions: project.revenueCat == nil ? nil : DemoWorld.subscriptions(at: simulatedNow))
         if project.stripe != nil { detail.stripeSubscriptions = .sample }
         return detail
+    }
+
+    /// A demo project's months: this month's days as the 收入 tab lists them, then earlier months made up from the last
+    /// 30 days' split, smaller the further back, to the month each project started selling.
+    public func revenueMonths(for project: Project, calendar: Calendar = .current) -> RevenueMonths? {
+        guard project.metrics.revenue != .none, let detail = revenueDetail(for: project, calendar: calendar), !detail.days.isEmpty else { return nil }
+        let zone = calendar.timeZone
+        let starts = RevenueMonths.monthStarts(now: simulatedNow, in: zone)
+        guard let current = starts.first else { return nil }
+        let reach = project.id == Self.lumenId ? 26 : project.id == Self.ferryId ? 15 : 8
+        let thisMonth = detail.days.indices.filter { calendar.date(byAdding: .day, value: -$0, to: dayStart).map { $0 >= current } ?? false }
+        var recent = detail.total(0..<RevenueDetail.span)
+        recent.sales = []
+        var random = SplitMix64(seed: UInt64(project.id.uuid.15) << 8 ^ 0x5EA5)
+        var byMonth: [String: RevenueDetail.Day] = [:]
+        var now = RevenueDetail.Day()
+        for index in thisMonth { now.add(detail.days[index]) }
+        now.sales = []
+        byMonth[RevenueMonths.key(current, in: zone)] = now
+        for back in 1..<min(reach, starts.count) {
+            // Grew about 6% a month, with a quieter first few months.
+            let scale = pow(0.94, Double(back - 1)) * Double.random(in: 0.85...1.12, using: &random) * (back > reach - 3 ? 0.4 : 1)
+            var month = RevenueDetail.Day(
+                revenue: (recent.revenue * scale * 100).rounded() / 100,
+                orders: Int((Double(recent.orders) * scale).rounded()),
+                proceeds: recent.proceeds.map { ($0 * scale * 100).rounded() / 100 }
+            )
+            month.split = recent.split.mapValues { parts in
+                parts.mapValues { RevenueDetail.Slice(revenue: ($0.revenue * scale * 100).rounded() / 100, orders: Int((Double($0.orders) * scale).rounded())) }
+            }
+            byMonth[RevenueMonths.key(starts[back], in: zone)] = month
+        }
+        return RevenueMonths.from(byMonth, projectId: project.id, now: simulatedNow, in: zone)
     }
 
     /// A day of the 收入 tab from its orders.

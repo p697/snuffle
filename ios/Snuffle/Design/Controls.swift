@@ -203,7 +203,7 @@ private extension EnvironmentValues {
     @Entry var switchPressed = false
 }
 
-/// Two to four mutually exclusive choices on a track; the chosen one is ink. A selection none of the options has
+/// Two to five mutually exclusive choices on a track; the chosen one is ink. A selection none of the options has
 /// leaves them all unchosen.
 struct ChoiceBar<Value: Hashable>: View {
     var options: [(value: Value, label: LocalizedStringKey)]

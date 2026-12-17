@@ -33,7 +33,7 @@ nonisolated struct TodayEntry: TimelineEntry {
 
     /// `metric` added up over the rows that have it; nil when none does.
     func total(_ metric: Metric) -> Double? {
-        if Metric.revenues.contains(metric), Set(rows.filter { $0.values[metric] != nil }.map(\.currency)).count > 1 { return nil }
+        if metric.isRevenue, Set(rows.filter { $0.values[metric] != nil }.map(\.currency)).count > 1 { return nil }
         let values = rows.compactMap { $0.values[metric] }
         return values.isEmpty ? nil : values.reduce(0, +)
     }

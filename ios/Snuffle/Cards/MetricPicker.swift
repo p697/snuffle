@@ -240,7 +240,7 @@ struct CardMetricPicker: View {
             if project.posthog == nil && project.revenueCat == nil && project.stripe == nil {
                 MissingSourceRow(titles: String(localized: "收入 · MRR · 订阅"), platform: .revenueCat) { connecting = .revenueCat }
             } else {
-                ForEach([Metric.revenue, .revenueWeek, .revenueMonth] + (Metric.orders.isAvailable(in: project) ? [.orders] : []), id: \.self) { row($0) }
+                ForEach([Metric.revenue, .revenueWeek, .revenueMonth, .revenueYear, .revenueTotal] + (Metric.orders.isAvailable(in: project) ? [.orders] : []), id: \.self) { row($0) }
                 if project.revenueCat == nil {
                     MissingSourceRow(titles: [Metric.mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days].map(\.title).joined(separator: " · "), platform: .revenueCat) { connecting = .revenueCat }
                 } else {

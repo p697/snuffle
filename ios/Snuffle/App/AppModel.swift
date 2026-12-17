@@ -1134,7 +1134,55 @@ final class AppModel {
         try await provider.payerActivity(of: order, in: project)
     }
 
+    // MARK: 收入 months
+
+    /// The 收入 tab's months of each project (`RevenueMonths`), read while 12 个月 or 全部 is shown; kept for this launch.
+    private(set) var revenueMonths: [UUID: RevenueMonths] = [:]
+    /// Why a project's months could not be read, until they can.
+    private(set) var revenueMonthsFailures: [UUID: String] = [:]
+    /// What each project's months were read (or last tried) for, and when.
+    @ObservationIgnored private var revenueMonthsRead: [UUID: (source: RevenueDetailSource, at: Date)] = [:]
+    @ObservationIgnored private var revenueMonthsTask: Task<Void, Never>?
+
+    /// Reads the months of each project that takes revenue, one project at a time (RevenueCat allows 25 chart reads
+    /// a minute): again once its source changed or an hour passed (`RevenueMonths.stay`); a failure is retried
+    /// after a minute. A call during a read waits for it, then reads what is still due.
+    func readRevenueMonths() async {
+        if let running = revenueMonthsTask { await running.value }
+        guard !Task.isCancelled, revenueMonthsTask == nil else { return }
+        let round = revenueDetailRound
+        let task = Task { [self] in
+            for project in moneyProjects where project.metrics.revenue != .none && !isLocked(project) {
+                guard round == revenueDetailRound else { return }
+                let source = RevenueDetailSource(project), now = Date()
+                if let read = revenueMonthsRead[project.id], read.source == source {
+                    let fresh = revenueMonths[project.id].map { !$0.isDue(at: now) } ?? false
+                    let wait = revenueMonthsFailures[project.id] != nil && now.timeIntervalSince(read.at) < 60
+                    if fresh || wait { continue }
+                }
+                let result: Result<RevenueMonths?, Error>
+                do { result = .success(try await provider.revenueMonths(for: project, splits: true)) } catch { result = .failure(error) }
+                // Read for a project whose source or mode changed meanwhile: dropped.
+                guard round == revenueDetailRound, moneyProjects.contains(where: { $0.id == project.id && RevenueDetailSource($0) == source }) else { continue }
+                revenueMonthsRead[project.id] = (source, Date())
+                switch result {
+                case .success(let months):
+                    revenueMonths[project.id] = months
+                    revenueMonthsFailures[project.id] = nil
+                case .failure(let error):
+                    revenueMonthsFailures[project.id] = describe(error)
+                }
+            }
+        }
+        revenueMonthsTask = task
+        await task.value
+        if revenueMonthsTask == task { revenueMonthsTask = nil }
+    }
+
     private func forgetRevenueDetail(_ id: UUID) {
+        revenueMonths[id] = nil
+        revenueMonthsFailures[id] = nil
+        revenueMonthsRead[id] = nil
         revenueRequests?.remove(id)
         revenueDetailRead[id] = nil
         revenueDetailTried[id] = nil
@@ -1146,6 +1194,11 @@ final class AppModel {
         revenueDetailRound += 1
         revenueDetailTask?.cancel()
         revenueDetailTask = nil
+        revenueMonthsTask?.cancel()
+        revenueMonthsTask = nil
+        revenueMonths = [:]
+        revenueMonthsFailures = [:]
+        revenueMonthsRead = [:]
         revenueRequests = []
         revenueDetailRead = [:]
         revenueDetailTried = [:]
