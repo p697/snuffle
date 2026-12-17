@@ -1,0 +1,297 @@
+{
+  "name": "Tiếng Việt",
+  "meta": {
+    "title": "Snuffle — Người dùng, doanh thu, đánh giá của mọi dự án",
+    "description": "Người dùng mới từ PostHog, doanh thu từ RevenueCat / Stripe, điểm và đánh giá từ App Store và Google Play. Mọi dự án trong một app. Mã nguồn mở; tài khoản và khóa chỉ nằm trên điện thoại."
+  },
+  "hero": {
+    "title": [
+      "Số liệu của bạn.",
+      "[Một chú mèo tò mò.]"
+    ],
+    "sub": "Xem người dùng, doanh thu và đánh giá của mọi dự án ở cùng một nơi. Hỏi Snuffle vì sao số liệu thay đổi.",
+    "nav": [
+      "Biểu đồ",
+      "Hỏi AI",
+      "Kết nối",
+      "Mèo"
+    ],
+    "refresh": "Làm mới",
+    "hint": "Chạm để làm mới"
+  },
+  "download": {
+    "soon": "Sắp ra mắt",
+    "beta": "Bản beta iOS",
+    "scan": "Quét bằng iPhone để tham gia",
+    "how": "Tham gia trong 3 bước"
+  },
+  "join": {
+    "title": "Tham gia bản beta trong 3 bước",
+    "get": [
+      "Tải TestFlight",
+      "Ứng dụng thử nghiệm beta miễn phí của Apple",
+      "Mở App Store",
+      "Ứng dụng thử nghiệm beta miễn phí của Apple · Quét bằng camera iPhone"
+    ],
+    "open": [
+      "Mở lời mời",
+      "Quét bằng camera iPhone",
+      "Trên iPhone này",
+      "Mở lời mời"
+    ],
+    "install": [
+      "Chấp nhận → Cài đặt",
+      "Snuffle xuất hiện trên Màn hình chính.",
+      "Chấp nhận",
+      "Cài đặt"
+    ],
+    "note": "Cần iOS 18 trở lên. Sắp có trên Android."
+  },
+  "demo": "Xem trước · Dữ liệu mẫu",
+  "charts": {
+    "title": [
+      "Chạm một lần.",
+      "Xem [số nào tăng]."
+    ],
+    "sub": "Làm mới mọi dự án bằng một lần chạm. Xem ai quay lại, thanh toán hay viết đánh giá.",
+    "examples": {
+      "focus": [
+        "Nơi mà sự phát triển xuất hiện?",
+        "Ứng dụng hay trang web? Hãy nhấn vào để so sánh nhé."
+      ],
+      "revenue": [
+        "Doanh thu ngày nay",
+        "Hãy xem thông tin về doanh thu theo từng dự án, và kiểm tra từng đơn hàng một cách cẩn thận."
+      ],
+      "project": [
+        "Bảng điều khiển PostHog",
+        "Xem hoạt động theo nền tảng, lượt cài đặt và tỷ lệ giữ chân hằng tuần."
+      ],
+      "customer": [
+        "Những khách hàng đã thanh toán",
+        "Hãy kiểm tra nguồn gốc, các hoạt động và khoản thanh toán của từng khách hàng."
+      ],
+      "regions": [
+        "Xếp hạng theo khu vực",
+        "Hãy so sánh các điểm đánh giá của App Store và Google Play theo quốc gia."
+      ],
+      "reply": [
+        "Trả lời các đánh giá/phê bình:",
+        "Sửa bản nháp của AI bên cạnh đánh giá rồi gửi lên cửa hàng."
+      ]
+    }
+  },
+  "ask": {
+    "title": [
+      "Số liệu thay đổi?",
+      "Tìm lý do với [Hỏi đáp]."
+    ],
+    "sub": "Đối chiếu dữ liệu, đánh giá và mã nguồn. Số nào cũng có nguồn.",
+    "examples": {
+      "ask": [
+        "Ngày nào có số người đăng ký nhiều nhất trong tuần qua?",
+        "665 lượt đăng ký trong ngày cao điểm theo nền tảng và nguồn."
+      ],
+      "change": [
+        "Tại sao doanh thu lại tăng vào hôm qua?",
+        "Tăng 9,8% so với cùng ngày tuần trước dù doanh thu web giảm."
+      ],
+      "stages": [
+        "Người dùng rời đi ở bước nào trước khi dùng thử?",
+        "Hầu hết rời đi sau khi đăng nhập. Họ đã thấy lời mời dùng thử chưa?"
+      ],
+      "retention": [
+        "Khi nào thì người dùng sẽ ngừng quay lại?",
+        "62% quay lại vào hôm sau và 44% vào ngày thứ ba. Viết ghi chú ngày đầu có giúp ích không?"
+      ],
+      "feedback": [
+        "Những lời phàn nàn nào mà chúng tôi đã giải quyết được?",
+        "AI đối chiếu các bản phát hành trên GitHub và soạn phản hồi."
+      ]
+    },
+    "skills": [
+      [
+        "Kiểm tra nguồn",
+        "Chạm vào một con số để xem nguồn."
+      ],
+      [
+        "Soạn phản hồi",
+        "Hãy tạo ra một phản hồi cho bài đánh giá này."
+      ],
+      [
+        "Kiểm tra bản phát hành",
+        "Xem PR và vấn đề liên quan."
+      ],
+      [
+        "Sửa bảng điều khiển",
+        "Yêu cầu biểu đồ. Bạn có thể hoàn tác."
+      ],
+      [
+        "Lưu định nghĩa",
+        "Hãy xác định rõ điều gì được coi là dấu hiệu để đăng ký."
+      ],
+      [
+        "Lên lịch báo cáo",
+        "Kiểm tra số lượng một cách tự động."
+      ]
+    ]
+  },
+  "cat": {
+    "title": [
+      "Chú mèo",
+      "[của riêng bạn.]"
+    ],
+    "sub": "7 giống mèo, 20 bộ lông và màu riêng cho từng mắt. Bạn sẽ nhận được vương miện khi có đơn hàng đầu tiên.",
+    "pet": "Vuốt ve mèo",
+    "coat": "Bộ lông",
+    "wear": "Phụ kiện",
+    "coats": [
+      "Đen",
+      "Mướp cam",
+      "Xanh trắng",
+      "Tam thể",
+      "Ragdoll"
+    ],
+    "accessories": [
+      "Kính",
+      "Mầm cây",
+      "Vương miện"
+    ],
+    "moods": [
+      "Đánh hơi",
+      "Ăn mừng",
+      "Đọc sách",
+      "Ngủ trưa",
+      "Gừ gừ"
+    ],
+    "play": "Thử động tác",
+    "hint": "Vuốt ve hoặc kéo mèo để chơi. Phụ kiện vẫn ở nguyên khi bạn cuộn trang.",
+    "perform": "Mèo biểu diễn",
+    "acts": [
+      "Câu cá",
+      "Tung hứng",
+      "DJ",
+      "Giữ thăng bằng"
+    ]
+  },
+  "data": {
+    "title": [
+      "[Đăng nhập],",
+      "dữ liệu về ngay."
+    ],
+    "platforms": {
+      "posthog": "Hoạt động và giữ chân",
+      "revenuecat": "Dùng thử và đăng ký",
+      "stripe": "Thanh toán và việc hoàn lại tiền",
+      "appstore": "Xếp hạng và các bình luận",
+      "googleplay": "Đánh giá và tính ổn định của sản phẩm/ dịch vụ",
+      "github": "Các bản nâng cấp và những thay đổi liên quan đến mã nguồn",
+      "linear": "Các vấn đề và những tiến triển"
+    }
+  },
+  "privacy": {
+    "title": [
+      "Khóa của bạn",
+      "chỉ nằm trên điện thoại."
+    ],
+    "sub": "Snuffle không lưu thông tin đăng nhập trên máy chủ.",
+    "rows": [
+      [
+        "Trực tiếp",
+        "Dữ liệu đến thẳng từ từng nền tảng"
+      ],
+      [
+        "Trên máy",
+        "Tài khoản và khóa lưu ngay trên điện thoại của bạn"
+      ],
+      [
+        "AI",
+        "Khi bạn đồng ý, câu hỏi và dữ liệu cần thiết được gửi tới mô hình qua snuffle.ai"
+      ],
+      [
+        "Mã nguồn mở",
+        "Toàn bộ mã nguồn đều công khai"
+      ]
+    ],
+    "code": "Xem mã nguồn"
+  },
+  "faq": {
+    "title": "Câu hỏi thường gặp",
+    "items": [
+      {
+        "q": "Snuffle là gì?",
+        "a": "Snuffle là app điện thoại gom người dùng mới, doanh thu và đánh giá trên cửa hàng của mọi dự án của bạn về một chỗ. Dữ liệu được lấy từ PostHog, RevenueCat, Stripe, App Store Connect và Google Play, chạm một lần là làm mới tất cả. Snuffle dành cho nhà phát triển độc lập, quản lý sản phẩm và nhà sáng lập đang vận hành nhiều hơn một app, website hay dịch vụ."
+      },
+      {
+        "q": "Trợ lý AI hoạt động như thế nào?",
+        "a": "Chương trình này so sánh các khoảng thời gian khác nhau, và cho thấy nơi mà người dùng đã rời đi. Nhấp vào một số số để xem nguồn gốc của thông tin đó. Chương trình cũng cho phép bạn soạn thảo các bình luận và chỉnh sửa các bảng điều khiển của PostHog."
+      },
+      {
+        "q": "Con mèo có thể làm được gì?",
+        "a": "Con mèo nhảy lên hai lần mỗi khi có cơ hội được nhận quà. Đôi khi, nó còn chơi trò “đánh đu” trong lúc bạn chờ đợi câu trả lời. Bạn cần nhấn nút “Refresh” để nhận được quà. Một số màu sắc và phụ kiện cần phải có cấp độ Pro hoặc cấp độ cao hơn mới có thể nhận được."
+      },
+      {
+        "q": "Làm sao tham gia bản beta?",
+        "a": "Bản beta công khai trên TestFlight hoàn toàn miễn phí. Mở lời mời trên iPhone hoặc quét mã trên máy tính. Tải TestFlight → Mở lời mời → Chấp nhận → Cài đặt. Cần iOS 18 trở lên. Sắp có trên Android."
+      },
+      {
+        "q": "Nó hỗ trợ các dịch vụ nào?",
+        "a": "PostHog được sử dụng cho các quy trình liên quan đến thu nhập. RevenueCat, Stripe và PostHog cũng được sử dụng để xử lý các vấn đề liên quan đến thu nhập. App Store Connect và Google Play được sử dụng để quản lý các đánh giá và phản hồi từ người dùng. Trợ lý AI còn có khả năng đọc thông tin về các bản phát hành trên GitHub và các vấn đề liên quan đến Linear."
+      },
+      {
+        "q": "Dữ liệu của tôi có an toàn không?",
+        "a": "Tài khoản và khóa bạn kết nối nằm trên điện thoại của bạn, và app lấy dữ liệu trực tiếp từ từng nền tảng. Khi bạn hỏi AI, câu hỏi và dữ liệu cần để trả lời sẽ đi qua máy chủ của chúng tôi tới OpenAI hoặc Anthropic; trừ khi bạn báo cáo một câu trả lời, chúng tôi không lưu chúng. Số liệu sử dụng ẩn danh của chúng tôi không bao giờ chứa tài khoản, khóa, con số hay đánh giá của bạn. Mã nguồn được công khai trên GitHub. Khi đăng nhập bằng Stripe, máy chủ Snuffle chỉ chuyển tiếp mã thông báo khi cấp và gia hạn quyền, không lưu hay ghi vào nhật ký. Điện thoại đọc trực tiếp doanh thu và các gói đăng ký của toàn bộ tài khoản."
+      },
+      {
+        "q": "Nó có miễn phí không?",
+        "a": "Làm mới luôn miễn phí. Bản miễn phí có 2 dự án, lịch sử 7 ngày, hạn mức AI mỗi 30 ngày và 1 tác vụ theo lịch. Pro có số dự án không giới hạn, lịch sử 30 ngày, hạn mức AI gấp 10 lần, nhiều tác vụ hơn và tiện ích. Trả theo tháng, năm hoặc một lần."
+      },
+      {
+        "q": "Tôi có thể sử dụng mô hình của riêng mình được không?",
+        "a": "Với Pro, bạn có thể sử dụng các công cụ như OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, hoặc các điểm cuối tùy chỉnh của các nhà cung cấp dịch vụ. Chìa khóa của bạn sẽ được lưu trữ trên điện thoại của bạn. Các câu hỏi và dữ liệu sẽ được gửi trực tiếp đến nhà cung cấp dịch vụ, mà không cần đi qua snuffle.ai."
+      },
+      {
+        "q": "Tôi có cần khóa API không?",
+        "a": "Đăng nhập PostHog, GitHub, Linear hoặc Stripe. Dùng Google cho Google Play và tìm theo tên trên App Store. Dán khóa chỉ đọc cho RevenueCat."
+      }
+    ]
+  },
+  "final": {
+    "title": [
+      "Mèo đã sẵn sàng.",
+      "Đến lượt bạn chạm."
+    ]
+  },
+  "footer": {
+    "privacy": "Quyền riêng tư",
+    "terms": "Điều khoản",
+    "contact": "Liên hệ"
+  },
+  "alt": {
+    "overview": "Màn hình Tổng quan của Snuffle: tổng người dùng, người dùng hoạt động và doanh thu của từng dự án",
+    "after": "Cùng một tấm thẻ, nhưng sau khi tái tạo, các thông tin về người dùng mới và doanh thu được nhấn mạnh lại.",
+    "focus": "Đường cong xem trang trên iOS, so sánh giữa các phiên bản web và phiên bản mở rộng.",
+    "revenue": "Doanh thu hôm nay của mọi dự án, đến từng đơn hàng",
+    "project": "Bảng điều khiển của PostHog, bao gồm các dòng thông tin về hoạt động hàng ngày, tỷ lệ phần trăm việc cài đặt, và thông tin về tỷ lệ người dùng giữ lịch sử nội dung.",
+    "customer": "Thông tin về khách hàng, lịch hoạt động của khách hàng và lịch sử thanh toán cho một đơn hàng.",
+    "regions": "Các khu vực bán hàng của các cửa hàng này, với mức độ đánh giá cao của cả hai cửa hàng trong mỗi khu vực đó.",
+    "reply": "Sửa đổi bình luận công khai dưới phần đánh giá của App Store",
+    "ask": "Trợ lý AI cho phép đăng ký tham gia vào ban ngày trên nền tảng iOS và web. Các kênh thu thập dữ liệu cũng được mở rộng để có thể phục vụ tốt trong những ngày có lượng người dùng đông nhất.",
+    "change": "Doanh thu ngày hôm qua so với một tuần trước, đối với nền tảng iOS, web và các ứng dụng mở rộng.",
+    "stages": "Hướng dẫn sử dụng: Từ bước “Khởi động” cho đến bước “Đăng nhập” để bắt đầu quá trình thử nghiệm.",
+    "retention": "Trợ lý AI giải thích về ba ngày đầu tiên của quá trình ghi nhớ thông tin, trong đó bao gồm hai nhóm người đăng ký.",
+    "feedback": "Trợ lý AI sẽ soạn lại bản phản hồi sau khi kiểm tra các bản phát hành trên GitHub.",
+    "wardrobe": "Tôi đang cố gắng thêm một chiếc túi màu cam vào tủ quần áo của Snuffle."
+  },
+  "language": "Ngôn ngữ",
+  "auto": "Ngôn ngữ trình duyệt",
+  "missing": "Không tìm thấy trang",
+  "back": "Quay lại Snuffle",
+  "reconnect": "Hãy quay lại Snuffle trên iPhone và thử kết nối lại.",
+  "legal": {
+    "notice": "Có sử dụng dịch máy",
+    "original": "Bản gốc tiếng Anh",
+    "privacy": "Cách Snuffle xử lý tài khoản, khóa và dữ liệu của bạn.",
+    "terms": "Điều khoản sử dụng Snuffle và Snuffle Pro."
+  }
+}

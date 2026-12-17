@@ -1,20 +1,22 @@
 # snuffle.ai
 
-A static site in English and Simplified Chinese (the app's other languages will follow), served on snuffle.ai by the server Worker (`../server`), which runs code
-only for `/api/*`; `wrangler.jsonc` here is for local preview and the bundle check. `build.mjs` (plain Node, no
-dependencies) writes it into `dist/`:
+A static site in the same 19 languages as the iPhone app. The server Worker serves the generated files on
+snuffle.ai. This directory's Wrangler configuration is for local preview and bundle checks.
+`build.mjs` uses plain Node to generate `dist/` with:
 
-- the home page, English at `/` and Chinese at `/zh-hans/`, each with its own social card, canonical and hreflang
-  links, and JSON-LD; `/` sends first-time visitors whose browser prefers Chinese to `/zh-hans/`, and a language
-  picked from the header link sticks. `public/_redirects` sends the addresses of the languages the site used to have
-  to one of the two;
-- the privacy policy and terms in English (`/privacy/`, `/terms/`) and Chinese (`/zh-hans/privacy/`,
-  `/zh-hans/terms/`), from `src/pages/<name>.<code>.html`; since the app links the English URLs for every language,
-  those send Chinese-speaking visitors on to the Chinese ones;
-- the 404 page (`src/pages/`) and where a PostHog, Stripe or Linear sign-in lands if it did not go back to the app;
+- A homepage, privacy policy and terms per language. English uses `/`, `/privacy/` and `/terms/`. Other
+  languages prefix those paths with the lowercase app locale, e.g. `/es-419/terms/`. Each page has a self
+  canonical, reciprocal hreflang links and social metadata. Homepages include localized JSON-LD.
+- On the three English entry points, an early script checks the saved choice and then the browser's language
+  list. An unsupported list falls back to English. Explicit locale prefixes and `?lang=en` take precedence.
+  The header menu links to the equivalent page and can reset the preference. Switching preserves the query
+  and fragment. All versions are readable without JavaScript.
+- Machine-assisted translations of the legal pages include a link to the English text. Update all versions
+  together when changing the policies.
+- The 404 page and three OAuth fallback messages adapt in place without forwarding callback parameters.
 - what the PostHog, Stripe and Linear OAuth sign-ins need: `oauth/posthog-client.json`, the `oauth/posthog`, `oauth/stripe` and `oauth/linear`
   https redirects, and `.well-known/apple-app-site-association`, which hands them back to the app;
-- `sitemap.xml` (with both languages' alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
+- `sitemap.xml` (with all page alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
   generated from the English copy).
 
 ```bash
@@ -54,6 +56,8 @@ It downloads the cut-down fonts again. `node build.mjs` fails and names any char
 
 ## App screens and social cards
 
+The Simplified Chinese site uses Chinese captures. All other pages currently use English captures with localized alt text and captions. Social cards use localized headlines. When adding another full capture set, update `media` in `build.mjs`.
+
 The home page uses 1320 × 2868 PNGs captured on a simulator with the debug app, `-noAnalytics -demo -forcePro -storeShots` and the matching app language and locale. No live accounts or model calls are needed. Keep the uncompressed captures outside the repository, one folder per language (`en`, `zh-Hans`). The filenames match the keys of `alt` in each language's JSON.
 
 - For `overview` and `after`, start a demo day with `-resetState -scenario sale -refreshAfterLaunch`, relaunch at rest, then refresh again with a sale. Pick a frame with settled numbers and yellow highlights after the cat ducks away.
@@ -68,7 +72,7 @@ Run `SCREENS=/absolute/path/to/screens ./scripts/media.sh [lang ...]` from `site
 
 ## Interaction checks
 
-Check the desktop and narrow layouts in both languages. Tap refresh, scroll through the six chart and five Ask examples, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
+Check desktop and narrow layouts in all languages, including RTL. Tap refresh, scroll through the six chart and five Ask examples, try different coats and accessories, hold and drag the cat, and open FAQ answers. Scroll in both directions, reverse during a hop and jump to the end. Resize the window and enable reduced motion while the page is open.
 
 The chart and Ask galleries step with the page's own scrolling; nothing plays by itself. When the viewport is at least 540 px tall, each gallery pins a one-screen frame for one `--step` of scrolling per example. Wide screens show the full list of steps beside the phone, and the active step's bar fills as it passes. Narrow screens show the active caption under the phone with a progress track. Clicking a step, tapping the track or swiping sideways on the phone scrolls to that step. On shorter viewports the frame does not pin, so those controls switch examples in place. The cat's perch on a pinned phone follows the frame.
 
@@ -91,4 +95,4 @@ in the JSON-LD.
 2. Add `src/i18n/<code>.json`, translated from `en.json`.
 3. If it needs its own headline font, run `pnpm run fonts`.
 4. Capture the screens above and run `SCREENS=/absolute/path/to/screens ./scripts/media.sh <code>`.
-5. Drop its line from `public/_redirects`.
+5. Update browser matching in `src/language.mjs` and add both legal documents in `src/pages`. Run `pnpm run check` to compare the site with the app catalog and validate links and metadata.

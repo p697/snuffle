@@ -6,7 +6,7 @@
     "build": "node build.mjs",
     "fonts": "node scripts/fonts.mjs",
     "dev": "node build.mjs && wrangler dev",
-    "check": "node build.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle"
+    "check": "node build.mjs && node scripts/check.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle"
   },
   "devDependencies": {
     "wrangler": "4.158.0"

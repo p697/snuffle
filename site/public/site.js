@@ -8,10 +8,6 @@
   const stage = $(".stage");
   const dresser = $(".dresser");
   const showcase = $(".showcase");
-  document.addEventListener("click", event => {
-    const link = event.target.closest("[data-lang]");
-    if (link) try { localStorage.setItem("lang", link.dataset.lang); } catch {}
-  });
 
   // Cache document coordinates. A scroll reads only the viewport, never each section's layout.
   const seats = [
@@ -339,7 +335,7 @@
       const dx = event.clientX - start.clientX;
       const dy = event.clientY - start.clientY;
       start = null;
-      if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.3)) go(g, g.index + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.3)) go(g, g.index + ((dx < 0) !== (document.dir === "rtl") ? 1 : -1));
     };
   }
 

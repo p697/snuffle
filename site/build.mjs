@@ -2,6 +2,7 @@
 // pages from src/pages/, the 404 page, sitemap.xml and llms.txt. No dependencies.
 //   node build.mjs        the site
 //   node build.mjs --og   only the social preview cards, into .og/<code>.html, for scripts/media.sh to photograph
+import { preferredLanguage, route } from "./src/language.mjs";
 import { cat, coats, accessories, acts } from "./src/cat.mjs";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -168,7 +169,7 @@ function preloads(language) {
 // Shared page parts.
 
 const url = (language) => origin + language.path;
-const media = (language, name) => `media/${language.code.toLowerCase()}/${name}.webp`;
+const media = (language, name) => `media/${language === chinese ? "zh-hans" : "en"}/${name}.webp`;
 
 // Until the App Store page is up, the iPhone badge is the TestFlight invite, paired with the Apple mark.
 function badges(copy) {
@@ -213,10 +214,15 @@ function join(copy) {
 const brand = (href, label = "Snuffle") =>
   `<a class="brand" href="${href}"><img src="${asset("apple-touch-icon.png").url}" width="40" height="40" alt=""><span>${esc(label)}</span></a>`;
 
-// The site's other language: each page links its version there.
-const otherOf = (language) => (language === english ? chinese : english);
-const switcher = (language, href) =>
-  `<a class="switch" href="${href}" hreflang="${language.code}" lang="${language.code}" data-lang="${language.code}">${icons.globe}<span>${esc(copies[language.code].name)}</span></a>`;
+function switcher(language, suffix = "") {
+  const copy = copies[language.code];
+  const choices = languages.map(({ code, path, rtl }) =>
+    `<a href="${path}${suffix}" lang="${code}" dir="${rtl ? "rtl" : "ltr"}" hreflang="${code}" data-lang="${code}"${code === language.code ? ' aria-current="page"' : ""}>${esc(copies[code].name)}</a>`).join("");
+  return `<details class="languages">
+    <summary class="switch" aria-label="${esc(copy.language)} · ${esc(copy.name)}">${icons.globe}<span>${esc(copy.name)}</span></summary>
+    <div><button type="button" data-lang="" hidden>${esc(copy.auto)}</button>${choices}</div>
+  </details>`;
+}
 
 function footer(copy, language) {
   const home = language.path;
@@ -224,25 +230,26 @@ function footer(copy, language) {
   <div class="wrap foot-row">
     ${brand(home)}
     <nav class="foot-links">
-      <a href="${language.path}privacy/">${esc(copy.footer.privacy)}</a>
-      <a href="${language.path}terms/">${esc(copy.footer.terms)}</a>
+      <a href="${language.path}privacy/" data-footer="privacy">${esc(copy.footer.privacy)}</a>
+      <a href="${language.path}terms/" data-footer="terms">${esc(copy.footer.terms)}</a>
       <a href="${repo}">GitHub</a>
-      <a href="mailto:${email}">${esc(copy.footer.contact)}</a>
+      <a href="mailto:${email}" data-footer="contact">${esc(copy.footer.contact)}</a>
     </nav>
     <p class="copyright">© 2026 Snuffle</p>
   </div>
 </footer>`;
 }
 
-// English pages at the root: send a first visit to the visitor's language, and from then on to the one they picked.
-// `to` is a JavaScript function from that language's code to the page to open, or to false to stay.
-const redirect = (to) => `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?"zh-Hans":c.indexOf(b)>=0?b:null;if(p)break}var u=p&&c.indexOf(p)>=0&&(${to})(p);if(u)location.replace(u)}catch(e){}})()</script>`;
+function navigation(language, suffix = "", fallback = null) {
+  const paths = Object.fromEntries(languages.map(({ code, path }) => [code, path + suffix]));
+  const args = JSON.stringify([paths, language.code, fallback]).replace(/</g, "\\u003c");
+  return `<script>(${route})(${preferredLanguage}, ...${args})</script>`;
+}
 
-
-// [hreflang, URL] pairs: a page's versions in other languages.
-const homeAlternates = languages.flatMap((language) => language.hreflang.map((code) => [code, url(language)]));
-const legalAlternates = (name) => languages.filter((language) => language === english || language.code.startsWith("zh"))
-  .flatMap((language) => language.hreflang.map((code) => [code, `${origin}${language.path}${name}/`]));
+const alternatesFor = (suffix) => languages.flatMap(language =>
+  language.hreflang.map(code => [code, url(language) + suffix]));
+const homeAlternates = alternatesFor("");
+const legalAlternates = (name) => alternatesFor(name + "/");
 
 function head(language, copy, { title, description, path = language.path, noindex = false, alternates = homeAlternates, script = "", og = true }) {
   const canonical = origin + path;
@@ -295,11 +302,10 @@ function structuredData(language, copy) {
         "@type": "MobileApplication",
         "@id": `${origin}/#app`,
         name: "Snuffle",
-        alternateName: "Snuffle: App Metrics & Reviews",
         description: copy.meta.description,
         url: page,
         inLanguage: language.code,
-        operatingSystem: "iOS, Android",
+        operatingSystem: stores.googlePlay ? "iOS, Android" : "iOS",
         applicationCategory: "DeveloperApplication",
         applicationSubCategory: "Analytics",
         isAccessibleForFree: true,
@@ -386,7 +392,7 @@ function home(language) {
       <dt>${esc(word)}</dt><dd>${esc(note)}${index === rows.length - 1 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
     </div>`).join("");
   const links = ["charts", "ask", "data", "cat"].map((key, i) => `<a href="#${key}">${esc(copy.hero.nav[i])}</a>`).join("");
-  const script = language === english ? redirect(`function(p){return p!=="en"&&"/"+p.toLowerCase()+"/"}`) : "";
+  const script = navigation(language);
   return `${head(language, copy, { title: copy.meta.title, description: copy.meta.description, script })}
 <script type="application/ld+json">${JSON.stringify(structuredData(language, copy)).replace(/</g, "\\u003c")}</script>
 </head>
@@ -396,7 +402,7 @@ function home(language) {
   <nav class="jump-links">${links}</nav>
   <nav class="tools">
     <a class="icon-link" href="${repo}" aria-label="GitHub">${icons.github}</a>
-    ${switcher(otherOf(language), otherOf(language).path)}
+    ${switcher(language)}
   </nav>
 </header>
 <main id="top">
@@ -475,21 +481,17 @@ ${footer(copy, language)}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Other pages: the legal pages in English and Chinese, 404, and the PostHog sign-in fallback (Chinese, like the app's
-// source language).
-
-// `other` is the same page in another language, linked from the header.
-function simple(language, { path, title: pageTitle, body, noindex = false, description = "", alternates = [], script = "", other }) {
+// Legal documents and non-indexable support pages.
+function simple(language, { path, title: pageTitle, body, noindex = false, description = "", alternates = [], script, suffix }) {
   const copy = copies[language.code];
-  return `${head(language, copy, { title: pageTitle, description, path, noindex, alternates, script, og: false })}
+  return `${head(language, copy, { title: pageTitle, description, path, noindex, alternates, script, og: !noindex })}
 </head>
 <body class="doc">
-<header class="bar wrap">${brand(language.path)}${other ? switcher(other.language, other.path) : ""}</header>
+<header class="bar wrap">${brand(language.path)}${noindex ? "" : switcher(language, suffix)}</header>
 <main class="wrap prose">
 ${body}
 </main>
 ${footer(copy, language)}
-<script>document.addEventListener("click",function(e){var l=e.target.closest("[data-lang]");if(l)try{localStorage.setItem("lang",l.dataset.lang)}catch(_){}})</script>
 </body>
 </html>
 `;
@@ -497,53 +499,48 @@ ${footer(copy, language)}
 
 const pageFile = (name) => readFileSync(new URL(`src/pages/${name}`, site), "utf8");
 
-// Each legal page: its title and description per language; the text is in src/pages/<name>.<code>.html.
-const legal = {
-  privacy: {
-    en: ["Snuffle Privacy Policy", "How Snuffle handles your accounts, keys and data."],
-    "zh-Hans": ["Snuffle 隐私政策", "Snuffle 怎样处理你的账号、密钥和数据。"],
-  },
-  terms: {
-    en: ["Snuffle Terms of Use", "The terms for using Snuffle and Snuffle Pro."],
-    "zh-Hans": ["Snuffle 使用条款", "使用 Snuffle 和 Snuffle Pro 的条款。"],
-  },
-};
+const legal = ["privacy", "terms"];
 const legalPath = (language, name) => `${language.path}${name}/`;
-
-// The English version also sends Chinese-speaking visitors (the app links it for every language) to the Chinese one.
-const legalPage = (name, language) => {
-  const [title, description] = legal[name][language.code];
-  const other = language === english ? chinese : english;
-  const script = language === english ? redirect(`function(p){return p.indexOf("zh")===0&&${JSON.stringify(legalPath(chinese, name))}}`) : "";
+function legalPage(name, language) {
+  const suffix = name + "/";
+  const body = pageFile(`${name}.${language.code.toLowerCase()}.html`);
+  const title = `${body.match(/<h1>(.+?)<\/h1>/)[1]} · Snuffle`;
+  const copy = copies[language.code].legal;
+  const notice = copy.notice ? `<p class="translation">${esc(copy.notice)} · <a href="/${suffix}?lang=en" hreflang="en">${esc(copy.original)}</a></p>` : "";
   return simple(language, {
-    path: legalPath(language, name), title, description, script, alternates: legalAlternates(name),
-    other: { language: other, path: legalPath(other, name) }, body: pageFile(`${name}.${language.code.toLowerCase()}.html`),
+    path: legalPath(language, name), title, description: copy[name],
+    script: navigation(language, suffix), alternates: legalAlternates(name), suffix, body: notice + body,
   });
-};
+}
 
-// Where an OAuth sign-in's https redirect lands when it did not go straight back to the app.
-const signInFallback = (service) => simple(chinese, {
-  path: `/oauth/${service.toLowerCase()}`, title: `Snuffle · 连接 ${service}`, noindex: true, body: `<div class="lost">
-  <h1>回到 Snuffle 继续</h1>
-  <p>${service} 授权会直接回到 iPhone 上的 Snuffle。如果你停在了这一页，请回到 Snuffle 重新连接 ${service}。</p>
-  <a class="button" href="/zh-hans/">回到首页</a>
+function supportPage(service) {
+  const messages = Object.fromEntries(languages.map(({ code, rtl }) => {
+    const copy = copies[code];
+    return [code, { title: service ? copy.back : copy.missing, note: service ? copy.reconnect : "404", rtl, footer: copy.footer }];
+  }));
+  const { title, note } = messages.en;
+  return simple(english, {
+    path: service ? `/oauth/${service}` : "/404", title: `Snuffle · ${title}`, noindex: true,
+    script: navigation(english, "", messages),
+    body: `<div class="lost">
+  <h1>${esc(title)}</h1>
+  <p class="${service ? "" : "lost-code display"}">${esc(note)}</p>
+  <a class="button" href="/">Snuffle</a>
 </div>`,
-});
+  });
+}
 
 const pages = () => ({
-  ...Object.fromEntries(Object.keys(legal).flatMap((name) =>
-    [english, chinese].map((language) => [`${legalPath(language, name).slice(1)}index.html`, legalPage(name, language)]))),
-  "oauth/posthog.html": signInFallback("PostHog"),
-  "oauth/stripe.html": signInFallback("Stripe"),
-  "oauth/linear.html": signInFallback("Linear"),
-  "404.html": simple(english, { path: "/404", title: "Snuffle · 404", noindex: true, body: pageFile("404.html") }),
+  ...Object.fromEntries(legal.flatMap(name =>
+    languages.map(language => [`${legalPath(language, name).slice(1)}index.html`, legalPage(name, language)]))),
+  ...Object.fromEntries(["posthog", "stripe", "linear"].map(service => [`oauth/${service}.html`, supportPage(service)])),
+  "404.html": supportPage(),
 });
 
-// No lastmod: the build cannot tell which pages really changed.
 function sitemap() {
   const links = (pairs) => pairs.map(([code, href]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${href}"/>`).join("");
   const homes = languages.map((language) => `<url><loc>${url(language)}</loc>${links(homeAlternates)}</url>`);
-  const legalPages = Object.keys(legal).flatMap((name) => [english, chinese].map((language) =>
+  const legalPages = legal.flatMap((name) => languages.map((language) =>
     `<url><loc>${origin}${legalPath(language, name)}</loc>${links(legalAlternates(name))}</url>`));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -562,7 +559,7 @@ ${en.faq.items.find(({ q }) => q === "What is Snuffle?").a}
 
 - Status: in public beta for iPhone (iOS 18 or later) on TestFlight: ${beta.invite}. Coming soon to the App Store; Android to follow.
 - Also listed as "Snuffle: App Metrics & Reviews".
-- Website in English and Simplified Chinese; contact ${email}.
+- Website in ${languages.length} languages; contact ${email}.
 
 ## Questions
 
