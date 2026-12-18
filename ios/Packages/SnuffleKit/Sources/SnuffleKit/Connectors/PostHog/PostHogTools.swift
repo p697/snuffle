@@ -625,7 +625,7 @@ enum MetricTitle {
         switch measure.metric {
         case .activeUsers: String(localized: "活跃", bundle: .module)
         case .newUsers: String(localized: "新增", bundle: .module)
-        case .pageviews: String(localized: "访问", bundle: .module)
+        case .pageviews: String(localized: "来访", bundle: .module)
         case .revenue: String(localized: "收入", bundle: .module)
         case .orders: String(localized: "订单", bundle: .module)
         case .event:

@@ -241,12 +241,18 @@ struct TrafficCurveSection: View {
         let bundle = activeBundle
         return HStack(spacing: 6) {
             ForEach(TrafficMetric.allCases) { item in
-                metricSlot(item, series: bundle[item], isStale: isStale)
+                metricSlot(item, series: bundle[item], perPerson: item == .pv ? bundle.visitsPerPerson : nil, isStale: isStale)
             }
         }
     }
 
-    private func metricSlot(_ item: TrafficMetric, series: TrafficSeries, isStale: Bool) -> some View {
+    /// "人均 1.8 次" under the visits: how often each person came. Every slot keeps the line so the three stay level.
+    private func perPersonText(_ value: Double?, untracked: Bool) -> String {
+        guard let value, !untracked, !isMonthLoading, !isMonthFailed else { return " " }
+        return String(localized: "人均 \(Format.rating(value)) 次")
+    }
+
+    private func metricSlot(_ item: TrafficMetric, series: TrafficSeries, perPerson: Double?, isStale: Bool) -> some View {
         let active = item == metric
         let untracked = isUntracked(item)
         let delta = untracked ? nil : rise(for: item)
@@ -296,6 +302,13 @@ struct TrafficCurveSection: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(height: 16, alignment: .leading)
+
+                Text(verbatim: perPersonText(perPerson, untracked: untracked))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Palette.mute)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(height: 14, alignment: .leading)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -362,10 +375,10 @@ struct TrafficCurveSection: View {
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else if isUntracked(metric), !isMonthLoading {
                 VStack(spacing: 3) {
-                    Text("还没有访问数据")
+                    Text("还没有来访数据")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Palette.ink2)
-                    Text("访问按 PostHog 会话统计，30 分钟没动静就算下一次")
+                    Text("来访按 PostHog 会话统计，30 分钟没动静就算下一次")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.mute)
                 }
@@ -777,7 +790,7 @@ extension TrafficMetric {
     var shortTitle: String {
         switch self {
         case .uv: String(localized: "UV")
-        case .pv: String(localized: "traffic.metric.visits", defaultValue: "访问", comment: "Short 1-word label for visits (sessions) inside the compact 3-column traffic selector on Overview cards.")
+        case .pv: String(localized: "traffic.metric.visits", defaultValue: "来访次数", comment: "Short label (one word where possible) for visits (sessions) inside the compact 3-column traffic selector on Overview cards.")
         case .newUsers: String(localized: "traffic.metric.new", defaultValue: "新增", comment: "Short 1-word label for New UV inside the compact 3-column traffic selector on Overview cards.")
         }
     }
@@ -785,7 +798,7 @@ extension TrafficMetric {
     var accessibilityName: String {
         switch self {
         case .uv: String(localized: "UV")
-        case .pv: String(localized: "访问次数")
+        case .pv: String(localized: "来访次数")
         case .newUsers: String(localized: "新增")
         }
     }
