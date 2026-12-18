@@ -23,7 +23,10 @@ struct TrafficCurveTests {
         let used = try #require(sql.range(of: "if(s IN ("))
         #expect(defined.lowerBound < used.lowerBound)
         #expect(sql.hasSuffix("LIMIT 10000"))
-        #expect(sql.contains("event IN ('$pageview', '$screen')"))
+        // A visit counts in the hour it began: its session's start falls in the event's own hour.
+        let bucket = PostHogTraffic.hourBucket(clock: Self.clock)
+        #expect(sql.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.hourBucket(clock: Self.clock, of: PostHogTraffic.visitTime)) = \(bucket))"))
+        #expect(sql.contains("\(bucket) AS h"))
         #expect(!sql.contains("user_signed_up"))
 
         let rows: [[JSONValue]] = [
@@ -110,6 +113,15 @@ struct TrafficCurveTests {
         #expect(rolling.last == 39)
     }
 
+    @Test func visitsAreSessionsOrViewsSentWithoutOne() {
+        // A session's start comes from its UUIDv7 id; a malformed id is never parsed (toUUID would fail the query).
+        #expect(PostHogTraffic.visitStart.hasPrefix("if(match($session_id, '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-7"))
+        #expect(PostHogTraffic.visitStart.hasSuffix("fromUnixTimestamp(toInt(toUnixTimestamp(UUIDv7ToDateTime(toUUID($session_id))))), NULL)"))
+        // Sessions are the visit; a page or screen view without one is a visit of its own; other events are none.
+        #expect(PostHogTraffic.visitKey == "if(isNotNull(\(PostHogTraffic.visitStart)), $session_id, if(event IN ('$pageview', '$screen'), toString(uuid), NULL))")
+        #expect(PostHogTraffic.visitTime == "ifNull(\(PostHogTraffic.visitStart), timestamp)")
+    }
+
     @Test func monthQueriesReadTheThirtyDaysBeforeInOneScanEach() {
         let scope = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: Self.surfaces))
         let split = Int(Self.clock.historyStart(days: 30).timeIntervalSince1970)
@@ -117,7 +129,9 @@ struct TrafficCurveTests {
         let totals = PostHogTraffic.monthTotals(scope, clock: Self.clock, bySurface: true)
         #expect(totals.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(split))), uniqExactIf(person_id, timestamp < fromUnixTimestamp(\(split)))"))
         #expect(totals.contains("FROM events WHERE timestamp >= fromUnixTimestamp(\(start))"))
-        #expect(PostHogTraffic.monthDays(scope, clock: Self.clock, bySurface: true).contains("WHERE timestamp >= fromUnixTimestamp(\(start))"))
+        let days = PostHogTraffic.monthDays(scope, clock: Self.clock, bySurface: true)
+        #expect(days.contains("WHERE timestamp >= fromUnixTimestamp(\(start))"))
+        #expect(days.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogQueries.day(PostHogTraffic.visitTime, clock: Self.clock)) = \(PostHogQueries.day("timestamp", clock: Self.clock)))"))
         #expect(PostHogTraffic.monthFirstSeen(scope, clock: Self.clock).contains("WHERE first >= fromUnixTimestamp(\(start))"))
         // An activity event narrows both windows' people, as it does every UV.
         let active = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none, activityEvent: "app_opened"))

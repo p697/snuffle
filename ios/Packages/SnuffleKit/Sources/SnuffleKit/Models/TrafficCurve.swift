@@ -33,7 +33,8 @@ public enum TrafficRange: String, Codable, Hashable, Sendable, CaseIterable, Ide
 
 /// One scope's (project total or a single surface's) time series for one metric and range.
 public struct TrafficSeries: Codable, Hashable, Sendable {
-    /// Exact window total (deduplicated for UV; summed for PV; deduplicated/first-seen for new users).
+    /// Exact window total (deduplicated for UV; summed for PV, visits by the hour or day they began; deduplicated/first-seen
+    /// for new users).
     public var total: Int
     /// Comparable previous-period total, when available (yesterday same time, yesterday full day, prior 7 days, prior 30 days).
     public var previousTotal: Int?
@@ -121,9 +122,9 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
     /// Whether a surface's new users can be shown.
     public var showsSurfaceNewUsers: Bool { newUsersBySurface ?? true }
 
-    /// Whether `$pageview` and `$screen` reach the project (or one surface): false when its last 14 days had people
-    /// but not one page view, as for a product that names its screens with an event of its own. Its PV is then
-    /// unknown rather than 0. Days never read prove nothing, so they count as tracked.
+    /// Whether visits reach the project (or one surface): false when its last 14 days had people but neither a session
+    /// nor a page view, as for a product that sends its events from a server. Its visits are then unknown rather
+    /// than 0. Days never read prove nothing, so they count as tracked.
     public func tracksPageviews(surfaceId: String? = nil) -> Bool {
         let fortnight = bundle(for: .week, surfaceId: surfaceId)
         let views = fortnight.pv.previousPoints + fortnight.pv.points

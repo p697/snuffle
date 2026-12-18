@@ -1,15 +1,35 @@
 import Foundation
 
-/// HogQL queries and parsers for the overview card's traffic curves (UV, PV and New UV across today, rolling 24h,
+/// HogQL queries and parsers for the overview card's traffic curves (UV, visits and New UV across today, rolling 24h,
 /// 7 days and on-demand 30 days, both project-wide and per shown surface).
 public enum PostHogTraffic {
     static let pageviewCondition = "event IN ('$pageview', '$screen')"
 
-    /// Hour bucket index relative to `clock.yesterdayStart`: `0..<24` for yesterday, `24..<(24 + hoursToday)` for today.
-    static func hourBucket(clock: ProjectClock) -> String {
+    /// When the event's PostHog session began, read from its UUIDv7 id; NULL without such an id. The web and mobile
+    /// SDKs start a session after 30 idle minutes and stamp it on every event, whatever the product logs itself.
+    /// Whole seconds as a DateTime: HogQL refuses to mix the id's DateTime64(3) with `timestamp` in `ifNull`/`toDate`.
+    static let visitStart = "if(match($session_id, '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$'), fromUnixTimestamp(toInt(toUnixTimestamp(UUIDv7ToDateTime(toUUID($session_id))))), NULL)"
+
+    /// What a visit is keyed by: the session, or a page or screen view sent without one (each its own visit). Counting
+    /// visits rather than `$pageview`/`$screen` rows keeps the number to how often people come, even for a product
+    /// that reports each screen once a day to save events.
+    static let visitKey = "if(isNotNull(\(visitStart)), $session_id, if(\(pageviewCondition), toString(uuid), NULL))"
+
+    /// When a visit happened: its session's start, so a visit counts once, in the hour and day it began, and windows
+    /// add up; a view without a session at its own time.
+    static let visitTime = "ifNull(\(visitStart), timestamp)"
+
+    /// Visits that began where `condition` (over `visitTime`) holds.
+    static func visits(beganWhere condition: (String) -> String) -> String {
+        "uniqExactIf(\(visitKey), \(condition(visitTime)))"
+    }
+
+    /// Hour bucket index of `column` relative to `clock.yesterdayStart`: `0..<24` for yesterday, `24..<(24 + hoursToday)`
+    /// for today.
+    static func hourBucket(clock: ProjectClock, of column: String = "timestamp") -> String {
         let yStart = PostHogQueries.seconds(clock.yesterdayStart)
         let tStart = PostHogQueries.seconds(clock.todayStart)
-        return "if(timestamp < fromUnixTimestamp(\(tStart)), intDiv(toUnixTimestamp(timestamp) - \(yStart), 3600), 24 + intDiv(toUnixTimestamp(timestamp) - \(tStart), 3600))"
+        return "if(\(column) < fromUnixTimestamp(\(tStart)), intDiv(toUnixTimestamp(\(column)) - \(yStart), 3600), 24 + intDiv(toUnixTimestamp(\(column)) - \(tStart), 3600))"
     }
 
     /// `s` must come first in the SELECT: HogQL resolves an alias only after it is defined, and `g` refers to `s`.
@@ -37,12 +57,13 @@ public enum PostHogTraffic {
 
     // MARK: Queries
 
-    /// Hourly UV and PV from `yesterdayStart` to now (a 24–48 hour scan). `GROUP BY ROLLUP(h, g, s)` gives the users'
-    /// total (`g = 'u', s = ''`) and each shown surface (including those watched alone) for every hour in one scan.
+    /// Hourly UV and visits from `yesterdayStart` to now (a 24–48 hour scan). `GROUP BY ROLLUP(h, g, s)` gives the
+    /// users' total (`g = 'u', s = ''`) and each shown surface (including those watched alone) for every hour in one
+    /// scan. A visit counts in the hour it began, through its event in that hour.
     public static func hourly(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
-        let metrics = "\(uvExpression(scope)), countIf(\(pageviewCondition))"
-        let start = PostHogQueries.at(clock.yesterdayStart)
         let bucket = hourBucket(clock: clock)
+        let metrics = "\(uvExpression(scope)), \(visits { "\(hourBucket(clock: clock, of: $0)) = \(bucket)" })"
+        let start = PostHogQueries.at(clock.yesterdayStart)
         if bySurface, let sg = surfaceAndGroup(scope) {
             return "SELECT \(bucket) AS h, \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
                 + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(h, g, s)\(PostHogQueries.manyRows)"
@@ -51,10 +72,11 @@ public enum PostHogTraffic {
             + "\(PostHogQueries.and(scope.filter)) GROUP BY h\(PostHogQueries.manyRows)"
     }
 
-    /// Daily UV and PV over the last 30 days and the 30 before for the on-demand month curve, total and per shown surface.
+    /// Daily UV and visits over the last 30 days and the 30 before for the on-demand month curve, total and per shown
+    /// surface. A visit counts on the day it began.
     public static func monthDays(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
         let day = PostHogQueries.day("timestamp", clock: clock)
-        let metrics = "\(uvExpression(scope)), countIf(\(pageviewCondition))"
+        let metrics = "\(uvExpression(scope)), \(visits { "\(PostHogQueries.day($0, clock: clock)) = \(day)" })"
         let start = PostHogQueries.at(clock.historyStart(days: monthReadDays))
         if bySurface, let sg = surfaceAndGroup(scope) {
             return "SELECT \(day) AS d, \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"

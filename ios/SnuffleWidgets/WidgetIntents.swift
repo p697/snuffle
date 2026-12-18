@@ -22,7 +22,7 @@ enum WidgetMetric: String, AppEnum {
         .newWeek: "7 日新增",
         .totalUsers: "累计用户",
         .online: "此刻在线",
-        .pageviews: "页面浏览",
+        .pageviews: "访问次数",
         .revenue: "收入",
         .revenueWeek: "近 7 天收入",
         .revenueMonth: "近 30 天收入",

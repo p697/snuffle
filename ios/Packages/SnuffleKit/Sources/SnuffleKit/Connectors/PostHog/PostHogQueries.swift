@@ -53,7 +53,8 @@ public struct PeopleScope: Sendable, Equatable {
     }
 
     /// What the fortnight's scan reads (`PostHogQueries.daysColumns`): the events that count as using the product and
-    /// its page views, which a custom activity event would leave out. Its people columns keep to the activity event.
+    /// its page views, which a custom activity event would leave out. Its people columns keep to the activity event;
+    /// its visits are the sessions these events belong to.
     var fortnight: String? { Self.joined(filter, activityOrViews) }
 
     /// `fortnight` on the shown surfaces: what the scan by surface reads.
@@ -348,8 +349,8 @@ public enum PostHogQueries {
     }
 
     /// Today's people in one scan from yesterday's start: active today and yesterday by now, online in the last
-    /// minute and page views today. Online and page views count any event of the product, actives only its activity
-    /// event.
+    /// minute and visits today (`PostHogTraffic.visitKey`). Online and visits count any event of the product, actives
+    /// only its activity event.
     public static func peopleToday(_ scope: PeopleScope, clock: ProjectClock) -> String {
         let activity = and(scope.activity)
         let rolling24 = at(clock.now.addingTimeInterval(-86_400))
@@ -357,15 +358,15 @@ public enum PostHogQueries {
             "uniqExactIf(\(scope.unit), timestamp >= \(at(clock.todayStart))\(activity)) AS active_today",
             "uniqExactIf(\(scope.unit), timestamp < \(at(clock.sameTimeYesterday))\(activity)) AS active_yesterday",
             "uniqExactIf(\(scope.unit), timestamp >= now() - INTERVAL 1 MINUTE) AS online",
-            "countIf(timestamp >= \(at(clock.todayStart)) AND \(PostHogTraffic.pageviewCondition)) AS views",
+            "\(PostHogTraffic.visits { "\($0) >= \(at(clock.todayStart))" }) AS views",
             "uniqExactIf(\(scope.unit), timestamp >= \(rolling24)\(activity)) AS active_24h",
-            "countIf(timestamp < \(at(clock.sameTimeYesterday)) AND \(PostHogTraffic.pageviewCondition)) AS views_yesterday",
-            "countIf(timestamp >= \(rolling24) AND \(PostHogTraffic.pageviewCondition)) AS views_24h"
+            "\(PostHogTraffic.visits { "\($0) >= \(at(clock.yesterdayStart)) AND \($0) < \(at(clock.sameTimeYesterday))" }) AS views_yesterday",
+            "\(PostHogTraffic.visits { "\($0) >= \(rolling24)" }) AS views_24h"
         ]
         return "SELECT \(columns.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.yesterdayStart))\(and(scope.filter))"
     }
 
-    /// The last 14 days' active people and page views in one scan of the activity event and page views alone (cheap:
+    /// The last 14 days' active people and visits in one scan of the activity event and page views alone (cheap:
     /// events are stored by name): the last 7 days counting today and the 7 before, then each day, today last. Whole
     /// days in the project's zone, as PostHog's charts count them.
     public static func peopleDays(_ scope: PeopleScope, clock: ProjectClock) -> String {
@@ -378,13 +379,13 @@ public enum PostHogQueries {
         bySurface(scope, daysColumns(scope, clock: clock), from: clock.dayStarts(days: recentDays)[0], reading: scope.shownFortnight)
     }
 
-    /// The fortnight's columns over `PeopleScope.fortnight`: people by the activity event, page views by theirs.
+    /// The fortnight's columns over `PeopleScope.fortnight`: people by the activity event, visits by the day they began.
     static func daysColumns(_ scope: PeopleScope, clock: ProjectClock) -> [String] {
         let days = clock.dayStarts(days: recentDays)
         let activity = and(scope.activity)
         func people(_ condition: String, _ name: String) -> String { "uniqExactIf(\(scope.unit), \(condition)\(activity)) AS \(name)" }
-        func dayBounds(_ index: Int) -> String {
-            "timestamp >= \(at(days[index]))" + (index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : "")
+        func dayBounds(_ index: Int, of column: String = "timestamp") -> String {
+            "\(column) >= \(at(days[index]))" + (index + 1 < days.count ? " AND \(column) < \(at(days[index + 1]))" : "")
         }
         var columns = [
             people("timestamp >= \(at(days[7]))", "week"),
@@ -393,7 +394,7 @@ public enum PostHogQueries {
         columns += days.indices.map { people(dayBounds($0), "d\($0)") }
         columns.append(people("timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))", "active_24h"))
         columns.append(people("timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))", "active_yesterday_same"))
-        columns += days.indices.map { "countIf(\(PostHogTraffic.pageviewCondition) AND \(dayBounds($0))) AS pv\($0)" }
+        columns += days.indices.map { index in "\(PostHogTraffic.visits { dayBounds(index, of: $0) }) AS pv\(index)" }
         return columns
     }
 

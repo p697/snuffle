@@ -100,8 +100,11 @@ struct PostHogTests {
         #expect(today.hasSuffix("FROM events WHERE timestamp >= fromUnixTimestamp(1795046400) AND \(scope.filter!)"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(1795132800) AND event = 'app_opened') AS active_today"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= now() - INTERVAL 1 MINUTE) AS online"))
-        #expect(today.contains("countIf(timestamp >= fromUnixTimestamp(1795132800) AND event IN ('$pageview', '$screen')) AS views"))
-        // The fortnight reads the activity event for people and page views for PV, which the activity event would
+        #expect(today.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(1795132800)) AS views"))
+        // Yesterday by now counts the visits that began yesterday before this time, not those still going on.
+        let yesterday = "uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(1795046400) AND \(PostHogTraffic.visitTime) < \(PostHogQueries.at(clock.sameTimeYesterday))) AS views_yesterday"
+        #expect(today.contains(yesterday))
+        // The fortnight reads the activity event for people and page views for visits, which the activity event would
         // leave out. The 7 days are whole days counting today, as PostHog's charts count them, not the last 168 hours.
         let fortnight = PostHogQueries.peopleDays(scope, clock: clock)
         #expect(scope.fortnight == "\(scope.filter!) AND (event = 'app_opened' OR event IN ('$pageview', '$screen'))")
@@ -109,7 +112,8 @@ struct PostHogTests {
         #expect(fortnight.hasPrefix("SELECT uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week, uniqExactIf(distinct_id, timestamp < fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week_before"))
         #expect(fortnight.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[13])) AND event = 'app_opened') AS d13"))
         #expect(!fortnight.contains("AS d14"))
-        #expect(fortnight.contains("countIf(event IN ('$pageview', '$screen') AND timestamp >= fromUnixTimestamp(\(days[12])) AND timestamp < fromUnixTimestamp(\(days[13]))) AS pv12"))
+        // A visit counts on the day it began, so the days add up to the week.
+        #expect(fortnight.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(\(days[12])) AND \(PostHogTraffic.visitTime) < fromUnixTimestamp(\(days[13]))) AS pv12"))
         #expect(fortnight.hasSuffix(") AS pv13 FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.fortnight!)"))
         #expect(PostHogQueries.peopleDays(PeopleScope(apps), clock: clock).hasSuffix("AND \(PeopleScope(apps).filter!)"), "without an activity event every event counts already")
 

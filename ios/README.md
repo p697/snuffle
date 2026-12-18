@@ -115,12 +115,16 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   it is watched alone (a website's visitors beside an app's users, kept out of the people numbers) or it is hidden. The
   counting page, 口径 (`Cards/Definition.swift`), sorts and reorders them by role and adds one by a HogQL condition; a
   surface's own sheet (`Cards/Surfaces.swift`) renames it, changes its role showing what that does to the numbers, and
-  merges it into another. With 流量曲线 on, the card shows an inline UV / PV / New UV curve across Today / 24h / 7d /
+  merges it into another. With 流量曲线 on, the card shows an inline UV / 访问 (visits) / New UV curve across Today / 24h / 7d /
   30d, each number with its change on the window before (Today, 7d and 30d also draw that window dashed). 30d is Pro-gated and
   read only when chosen: one 60-day scan per query, cached for an hour, which a refresh reuses. New UV follows the counting: first use, or the sign-up event read
   across every surface, since sign-ups are often sent from a server; a surface row shows "–" for it when sign-ups name
-  no surface, and for surfaces watched alone. PV counts `$pageview` and `$screen`, read by day beside a custom activity
-  event too; a project or surface whose last 14 days had people but no page views shows "–" and says so rather than 0
+  no surface, and for surfaces watched alone. Visits (the `pageviews` metric, labelled 访问) are PostHog sessions,
+  dated by the start in their UUIDv7 id so each counts once, in the hour and day it began, and windows add up; a
+  `$pageview` or `$screen` sent without a session counts as one visit (`PostHogTraffic.visitKey`). Sessions do not
+  depend on how a product logs its screens: some send `$screen` once a day per screen to save events, which made a
+  count of views fall while people kept coming. They are read beside a custom activity event from that event and the
+  page views; a project or surface whose last 14 days had people but no visit shows "–" and says so rather than 0
   (`TrafficSnapshot.tracksPageviews`). A refresh's rises are marked on Today only, the window they add to. With
   每端一行 on, the card shows a row for each users' and alone surface that had people in the last 14 days, when two or
   more did, with a vertical bar chart synced to the active traffic window and tapping a row focusing the curve on that

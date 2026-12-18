@@ -125,7 +125,7 @@ extension Metric {
             }
             return installs ? String(localized: "打开过的所有安装") : String(localized: "出现过的所有人")
         case .online: return String(localized: "最近 1 分钟")
-        case .pageviews: return String(localized: "今天网页浏览和 App 页面切换的次数")
+        case .pageviews: return String(localized: "今天来了几次：连续使用算一次，隔 30 分钟再来算下一次")
         case .event(let name, let people):
             return people ? String(localized: "今天发过 \(name) 的人数") : String(localized: "今天 \(name) 发生的次数")
         case .revenue:

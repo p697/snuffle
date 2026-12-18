@@ -1661,7 +1661,7 @@ final class SnuffleUITests: XCTestCase {
         let pv = app.buttons["trafficMetric-pv"].firstMatch
         XCTAssertTrue(pv.waitForExistence(timeout: 5))
         pv.tap()
-        XCTAssertTrue(app.staticTexts["总览"].exists, "tapping PV must stay on Home")
+        XCTAssertTrue(app.staticTexts["总览"].exists, "tapping visits must stay on Home")
         XCTAssertTrue(pv.isSelected)
 
         let range24h = app.buttons["trafficRange-24h"].firstMatch

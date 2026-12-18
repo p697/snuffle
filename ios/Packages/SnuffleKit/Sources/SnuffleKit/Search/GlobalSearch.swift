@@ -163,7 +163,7 @@ public struct SearchTerms: Hashable, Sendable {
         SynonymGroup(triggers: ["引导", "新手", "onboarding"], englishLead: "onboarding", aliases: ["引导", "onboarding"]), // l10n-ignore
         SynonymGroup(triggers: ["同步", "sync"], englishLead: "sync", aliases: ["同步", "sync"]), // l10n-ignore
         SynonymGroup(triggers: ["安装", "下载", "install"], englishLead: "install", aliases: ["安装", "install"]), // l10n-ignore
-        SynonymGroup(triggers: ["浏览", "访问", "pageview", "visitor"], englishLead: "pageview", aliases: ["浏览", "访客", "pageview", "visitor"]) // l10n-ignore
+        SynonymGroup(triggers: ["浏览", "访问", "pageview", "visit", "visitor", "session"], englishLead: "visit", aliases: ["浏览", "访问", "访客", "pageview", "visit", "visitor", "session"]) // l10n-ignore
     ]
 }
 

@@ -256,6 +256,9 @@ struct AskToolsTests {
         let month = try AskWindowPair.resolve(.thisMonth, range: AskRange(), clock: Self.clock)
         let pageviews = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.pageviews), settings: Self.settings)), settings: Self.settings, pair: month, breakdown: .none, platform: nil)
         #expect(pageviews.contains("WHERE (timestamp >= \(PostHogQueries.at(month.previous.start)) AND timestamp < \(PostHogQueries.at(month.previous.end)) OR timestamp >= \(PostHogQueries.at(month.current.start))"))
+        // Asked visits count what the card counts: sessions, and views sent without one.
+        #expect(pageviews.contains("uniqExactIf(\(PostHogTraffic.visitKey), "))
+        #expect(!pageviews.contains("countIf("))
 
         let product = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings)), settings: Self.settings, pair: pair, breakdown: .product, platform: nil)
         #expect(product.contains("sumIf(toFloat(properties['value'])"))

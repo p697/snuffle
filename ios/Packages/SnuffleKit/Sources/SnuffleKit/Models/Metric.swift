@@ -14,7 +14,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
     case totalUsers
     /// People with an event in the last minute.
     case online
-    /// Pages and screens seen today: `$pageview` on the web, `$screen` in apps.
+    /// Visits today: PostHog sessions begun today (`PostHogTraffic.visitKey`), on the web and in apps. Kept as
+    /// `pageviews`, the stored name.
     case pageviews
     /// One PostHog event today: the people who sent it, or how many times it was sent.
     case event(String, people: Bool)
@@ -346,7 +347,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .newWeek: String(localized: "7 日新增", bundle: .module)
         case .totalUsers: String(localized: "累计用户", bundle: .module)
         case .online: String(localized: "此刻在线", bundle: .module)
-        case .pageviews: String(localized: "页面浏览", bundle: .module)
+        case .pageviews: String(localized: "访问次数", bundle: .module)
         case .event(let name, let people):
             if self == .installs { String(localized: "安装", bundle: .module) }
             else if people { String(localized: "\(name) 人数", bundle: .module) }

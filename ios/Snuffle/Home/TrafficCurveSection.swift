@@ -362,10 +362,10 @@ struct TrafficCurveSection: View {
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else if isUntracked(metric), !isMonthLoading {
                 VStack(spacing: 3) {
-                    Text("没收到页面浏览事件")
+                    Text("还没有访问数据")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Palette.ink2)
-                    Text("PV 统计 $pageview 和 $screen 事件")
+                    Text("访问按 PostHog 会话统计，30 分钟没动静就算下一次")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.mute)
                 }
@@ -777,7 +777,7 @@ extension TrafficMetric {
     var shortTitle: String {
         switch self {
         case .uv: String(localized: "UV")
-        case .pv: String(localized: "PV")
+        case .pv: String(localized: "traffic.metric.visits", defaultValue: "访问", comment: "Short 1-word label for visits (sessions) inside the compact 3-column traffic selector on Overview cards.")
         case .newUsers: String(localized: "traffic.metric.new", defaultValue: "新增", comment: "Short 1-word label for New UV inside the compact 3-column traffic selector on Overview cards.")
         }
     }
@@ -785,7 +785,7 @@ extension TrafficMetric {
     var accessibilityName: String {
         switch self {
         case .uv: String(localized: "UV")
-        case .pv: String(localized: "PV")
+        case .pv: String(localized: "访问次数")
         case .newUsers: String(localized: "新增")
         }
     }
