@@ -347,7 +347,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .newWeek: String(localized: "7 日新增", bundle: .module)
         case .totalUsers: String(localized: "累计用户", bundle: .module)
         case .online: String(localized: "此刻在线", bundle: .module)
-        case .pageviews: String(localized: "访问次数", bundle: .module)
+        case .pageviews: String(localized: "来访次数", bundle: .module)
         case .event(let name, let people):
             if self == .installs { String(localized: "安装", bundle: .module) }
             else if people { String(localized: "\(name) 人数", bundle: .module) }

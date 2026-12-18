@@ -82,6 +82,13 @@ public struct TrafficBundle: Codable, Hashable, Sendable {
 
     public static let empty = TrafficBundle()
 
+    /// Visits per person in this window (visits over UV, both exact for the window): how often people came, whatever
+    /// their number. Nil without people or visits.
+    public var visitsPerPerson: Double? {
+        guard uv.total > 0, pv.total > 0 else { return nil }
+        return Double(pv.total) / Double(uv.total)
+    }
+
     public subscript(_ metric: TrafficMetric) -> TrafficSeries {
         get {
             switch metric {

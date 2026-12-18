@@ -113,6 +113,15 @@ struct TrafficCurveTests {
         #expect(rolling.last == 39)
     }
 
+    @Test func visitsPerPersonDividesTheWindowsExactTotals() {
+        let bundle = TrafficBundle(uv: TrafficSeries(total: 202, points: []), pv: TrafficSeries(total: 358, points: []))
+        #expect(bundle.visitsPerPerson == 358.0 / 202.0)
+        #expect(Format.rating(bundle.visitsPerPerson!, locale: Locale(identifier: "en_US")) == "1.8")
+        // No people or no visits: nothing to show rather than 0 or infinity.
+        #expect(TrafficBundle(uv: TrafficSeries(total: 0, points: []), pv: TrafficSeries(total: 5, points: [])).visitsPerPerson == nil)
+        #expect(TrafficBundle(uv: TrafficSeries(total: 9, points: []), pv: TrafficSeries(total: 0, points: [])).visitsPerPerson == nil)
+    }
+
     @Test func visitsAreSessionsOrViewsSentWithoutOne() {
         // A session's start comes from its UUIDv7 id; a malformed id is never parsed (toUUID would fail the query).
         #expect(PostHogTraffic.visitStart.hasPrefix("if(match($session_id, '(?i)^[0-9a-f]{8}-[0-9a-f]{4}-7"))

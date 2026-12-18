@@ -115,11 +115,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   it is watched alone (a website's visitors beside an app's users, kept out of the people numbers) or it is hidden. The
   counting page, 口径 (`Cards/Definition.swift`), sorts and reorders them by role and adds one by a HogQL condition; a
   surface's own sheet (`Cards/Surfaces.swift`) renames it, changes its role showing what that does to the numbers, and
-  merges it into another. With 流量曲线 on, the card shows an inline UV / 访问 (visits) / New UV curve across Today / 24h / 7d /
+  merges it into another. With 流量曲线 on, the card shows an inline UV / 来访次数 (visits) / New UV curve across Today / 24h / 7d /
   30d, each number with its change on the window before (Today, 7d and 30d also draw that window dashed). 30d is Pro-gated and
   read only when chosen: one 60-day scan per query, cached for an hour, which a refresh reuses. New UV follows the counting: first use, or the sign-up event read
   across every surface, since sign-ups are often sent from a server; a surface row shows "–" for it when sign-ups name
-  no surface, and for surfaces watched alone. Visits (the `pageviews` metric, labelled 访问) are PostHog sessions,
+  no surface, and for surfaces watched alone. Visits (the `pageviews` metric, labelled 来访次数, with 人均 N 次 under it: visits over UV for the same window and scope,
+  `TrafficBundle.visitsPerPerson`) are PostHog sessions,
   dated by the start in their UUIDv7 id so each counts once, in the hour and day it began, and windows add up; a
   `$pageview` or `$screen` sent without a session counts as one visit (`PostHogTraffic.visitKey`). Sessions do not
   depend on how a product logs its screens: some send `$screen` once a day per screen to save events, which made a
