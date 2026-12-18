@@ -30,7 +30,7 @@ enum AskOutput {
                 text = "\(unit) seen for the first time (\(lookback)), \(activity) \(surfaces)"
             }
         case .pageviews:
-            text = "$pageview and $screen events \(surfaces)"
+            text = "visits: distinct PostHog sessions (a new one after 30 idle minutes), plus each $pageview or $screen event sent without a session, \(surfaces); a day's visits are its own, so a visit across midnight counts on both days"
         case .event:
             let name = quoted(measure.event ?? "")
             text = measure.people ? "distinct people (person_id) on \(name) events\(senders)" : "number of \(name) events\(senders)"

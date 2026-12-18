@@ -112,7 +112,7 @@ public enum AskQueries {
                 return Scan(value: Aggregate(function: "count", argument: nil), filter: nil, firstSeen: scope)
             }
         case .pageviews:
-            return Scan(value: Aggregate(function: "count", argument: nil), filter: ([scope.filter].compactMap { $0 } + ["event IN ('$pageview', '$screen')"]).joined(separator: " AND "))
+            return Scan(value: Aggregate(function: "uniqExact", argument: PostHogTraffic.visitKey), filter: scope.filter)
         case .event:
             let value = Aggregate(function: measure.people ? "uniqExact" : "count", argument: measure.people ? "person_id" : nil)
             return Scan(value: value, filter: sends(of: measure.event ?? "", measure.filters), property: measure.property)

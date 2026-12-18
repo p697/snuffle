@@ -533,7 +533,7 @@ experiments, surveys, persons and anything that reaches the product's own users 
 | `counting_update` | `project`, `activity_event`, `new_users`, `unit` (`person`, `install`), `conditions`, `since`, `platform_property`, `surfaces` (`{id, role}`), `change` | The counting as it now is, once the person said yes; the app reads the project's numbers again. |
 <!-- /change-tools -->
 
-`metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
+`metric` is one of `active_users`, `new_users`, `pageviews` (visits: PostHog sessions, and a page or screen view sent without one), `event` (needs `event`; `count` is `people` or
 `times`, default `people`), `revenue` and `orders` (the project's PostHog revenue event; revenue counted by Stripe
 or RevenueCat has its own tools, and a payment event the project does not count as revenue is an `event`). `window` is one of `today` (against yesterday up to the same time),
 `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `custom` (with `from` and `to`), each

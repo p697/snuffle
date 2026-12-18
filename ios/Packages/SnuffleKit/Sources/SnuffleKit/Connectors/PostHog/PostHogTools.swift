@@ -591,7 +591,7 @@ struct MetricArguments {
         ToolParameter(
             "metric",
             ToolParameter.string(
-                "new_users: distinct people on the project's counting rule; for event-defined registrations, use new_users with where on the observed origin property. revenue and orders: the project's PostHog revenue event (counting.revenue); Stripe and RevenueCat have their own functions. Other payment events: metric \"event\".",
+                "pageviews: visits, the overview card's visits number (PostHog sessions, 30 idle minutes apart; a page or screen view sent without a session counts once). new_users: distinct people on the project's counting rule; for event-defined registrations, use new_users with where on the observed origin property. revenue and orders: the project's PostHog revenue event (counting.revenue); Stripe and RevenueCat have their own functions. Other payment events: metric \"event\".",
                 values: AskMetric.allCases.map(\.rawValue)
             ),
             optional: false
@@ -625,7 +625,7 @@ enum MetricTitle {
         switch measure.metric {
         case .activeUsers: String(localized: "活跃", bundle: .module)
         case .newUsers: String(localized: "新增", bundle: .module)
-        case .pageviews: String(localized: "浏览", bundle: .module)
+        case .pageviews: String(localized: "访问", bundle: .module)
         case .revenue: String(localized: "收入", bundle: .module)
         case .orders: String(localized: "订单", bundle: .module)
         case .event:
