@@ -1064,7 +1064,7 @@ public struct LiveProvider: DataProvider {
         let rolling24UVTotal = people.active24h ?? uvH.rolling.reduce(0, +)
         let rolling24UVPrev = uvH.yesterday.isEmpty ? nil : (people.daily.count >= 2 ? people.daily[people.daily.count - 2] : nil)
         let rolling24PVTotal = people.views24h ?? pvH.rolling.reduce(0, +)
-        let rolling24PVPrev = pvH.yesterday.isEmpty ? nil : pvH.yesterday.reduce(0, +)
+        let rolling24PVPrev = people.dailyPV.count >= 2 ? people.dailyPV[people.dailyPV.count - 2] : nil
         let rolling24NewTotal = newH.rolling.isEmpty ? todayNewTotal : newH.rolling.reduce(0, +)
         let rolling24NewPrev = newH.yesterday.isEmpty ? nil : newH.yesterday.reduce(0, +)
 
@@ -1078,8 +1078,8 @@ public struct LiveProvider: DataProvider {
 
         let weekUVTotal = Int((people.values[.activeWeek] ?? Double(last7UV.reduce(0, +))).rounded())
         let weekUVPrev = people.previous[.activeWeek].map { Int($0.rounded()) }
-        let weekPVTotal = last7PV.reduce(0, +)
-        let weekPVPrev = prev7PV.isEmpty ? nil : prev7PV.reduce(0, +)
+        let weekPVTotal = people.weekPV ?? last7PV.reduce(0, +)
+        let weekPVPrev = prev7PV.isEmpty ? nil : (people.weekBeforePV ?? prev7PV.reduce(0, +))
         let weekNewTotal: Int = isEventNew
             ? Int((counts?.values[.newWeek] ?? Double(last7New.reduce(0, +))).rounded())
             : (firstSeen?.week ?? last7New.reduce(0, +))
@@ -1123,8 +1123,11 @@ public struct LiveProvider: DataProvider {
 
             let sTodayUV = row?.days.last ?? sUVH.today.reduce(0, +)
             let sTodayUVPrev = extra?.activeYesterdaySame ?? (sUVH.yesterday.isEmpty ? nil : sUVH.yesterday.prefix(hoursToday).reduce(0, +))
-            let sTodayPV = sPVH.today.reduce(0, +)
-            let sTodayPVPrev = sPVH.yesterday.isEmpty ? nil : sPVH.yesterday.prefix(hoursToday).reduce(0, +)
+            // Visits are counted in every hour they were active in, so hours do not add up to a day: whole-window
+            // counts come from the fortnight scan, hours only as a fallback before it lands.
+            let sDailyPV = extra?.dailyPV ?? []
+            let sTodayPV = sDailyPV.last ?? sPVH.today.reduce(0, +)
+            let sTodayPVPrev = extra?.pvYesterdaySame ?? (sPVH.yesterday.isEmpty ? nil : sPVH.yesterday.prefix(hoursToday).reduce(0, +))
             let sTodayNew = isEventNew
                 ? sNewH.today.reduce(0, +)
                 : (firstSeen?.todayByPlatform[id] ?? sNewH.today.reduce(0, +))
@@ -1132,14 +1135,13 @@ public struct LiveProvider: DataProvider {
 
             let s24UV = extra?.active24h ?? sUVH.rolling.reduce(0, +)
             let s24UVPrev = (row?.days.count ?? 0) >= 2 ? row?.days[row!.days.count - 2] : nil
-            let s24PV = sPVH.rolling.reduce(0, +)
-            let s24PVPrev = sPVH.yesterday.isEmpty ? nil : sPVH.yesterday.reduce(0, +)
+            let s24PV = extra?.pv24h ?? sPVH.rolling.reduce(0, +)
+            let s24PVPrev = sDailyPV.count >= 2 ? sDailyPV[sDailyPV.count - 2] : nil
             let s24New = sNewH.rolling.reduce(0, +)
             let s24NewPrev = sNewH.yesterday.isEmpty ? nil : sNewH.yesterday.reduce(0, +)
 
             let sLast7UV = Array((row?.days ?? []).suffix(7))
             let sPrev7UV = (row?.days.count ?? 0) >= 14 ? Array((row?.days ?? []).prefix(7)) : []
-            let sDailyPV = extra?.dailyPV ?? []
             let sLast7PV = Array(sDailyPV.suffix(7))
             let sPrev7PV = sDailyPV.count >= 14 ? Array(sDailyPV.prefix(7)) : []
             let sDailyNew = isEventNew ? (signUps?.dailyBySurface[id] ?? []) : (firstSeen?.dailyByPlatform[id] ?? [])
@@ -1158,7 +1160,7 @@ public struct LiveProvider: DataProvider {
             )
             surfacesWeek[id] = TrafficBundle(
                 uv: TrafficSeries(total: row?.week ?? sLast7UV.reduce(0, +), previousTotal: row?.weekBefore, points: sLast7UV, previousPoints: sPrev7UV),
-                pv: TrafficSeries(total: sLast7PV.reduce(0, +), previousTotal: sPrev7PV.isEmpty ? nil : sPrev7PV.reduce(0, +), points: sLast7PV, previousPoints: sPrev7PV),
+                pv: TrafficSeries(total: extra?.weekPV ?? sLast7PV.reduce(0, +), previousTotal: sPrev7PV.isEmpty ? nil : (extra?.weekBeforePV ?? sPrev7PV.reduce(0, +)), points: sLast7PV, previousPoints: sPrev7PV),
                 newUsers: TrafficSeries(total: sLast7New.isEmpty ? sTodayNew : sLast7New.reduce(0, +), previousTotal: sPrev7New.isEmpty ? nil : sPrev7New.reduce(0, +), points: sLast7New, previousPoints: sPrev7New)
             )
         }

@@ -100,9 +100,9 @@ struct PostHogTests {
         #expect(today.hasSuffix("FROM events WHERE timestamp >= fromUnixTimestamp(1795046400) AND \(scope.filter!)"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(1795132800) AND event = 'app_opened') AS active_today"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= now() - INTERVAL 1 MINUTE) AS online"))
-        #expect(today.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(1795132800)) AS views"))
-        // Yesterday by now counts the visits that began yesterday before this time, not those still going on.
-        let yesterday = "uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(1795046400) AND \(PostHogTraffic.visitTime) < \(PostHogQueries.at(clock.sameTimeYesterday))) AS views_yesterday"
+        // Today's visits include one that began before midnight and is still going on, as its person is in today's UV.
+        #expect(today.contains("uniqExactIf(\(PostHogTraffic.visitKey), timestamp >= fromUnixTimestamp(1795132800)) AS views"))
+        let yesterday = "uniqExactIf(\(PostHogTraffic.visitKey), timestamp >= fromUnixTimestamp(1795046400) AND timestamp < \(PostHogQueries.at(clock.sameTimeYesterday))) AS views_yesterday"
         #expect(today.contains(yesterday))
         // The fortnight reads the activity event for people and page views for visits, which the activity event would
         // leave out. The 7 days are whole days counting today, as PostHog's charts count them, not the last 168 hours.
@@ -112,9 +112,11 @@ struct PostHogTests {
         #expect(fortnight.hasPrefix("SELECT uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week, uniqExactIf(distinct_id, timestamp < fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week_before"))
         #expect(fortnight.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[13])) AND event = 'app_opened') AS d13"))
         #expect(!fortnight.contains("AS d14"))
-        // A visit counts on the day it began, so the days add up to the week.
-        #expect(fortnight.contains("uniqExactIf(\(PostHogTraffic.visitKey), \(PostHogTraffic.visitTime) >= fromUnixTimestamp(\(days[12])) AND \(PostHogTraffic.visitTime) < fromUnixTimestamp(\(days[13]))) AS pv12"))
-        #expect(fortnight.hasSuffix(") AS pv13 FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.fortnight!)"))
+        // A visit counts on each day it was active; the week and the week before are counted as wholes, since a visit
+        // across midnight is on two days.
+        #expect(fortnight.contains("uniqExactIf(\(PostHogTraffic.visitKey), timestamp >= fromUnixTimestamp(\(days[12])) AND timestamp < fromUnixTimestamp(\(days[13]))) AS pv12"))
+        #expect(fortnight.contains("uniqExactIf(\(PostHogTraffic.visitKey), timestamp >= fromUnixTimestamp(\(days[7]))) AS pv_week, uniqExactIf(\(PostHogTraffic.visitKey), timestamp < fromUnixTimestamp(\(days[7]))) AS pv_week_before"))
+        #expect(fortnight.hasSuffix(") AS pv_yesterday_same FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.fortnight!)"))
         #expect(PostHogQueries.peopleDays(PeopleScope(apps), clock: clock).hasSuffix("AND \(PeopleScope(apps).filter!)"), "without an activity event every event counts already")
 
         let numbers: [Double] = [531, 440] + (0..<14).map(Double.init) + [60, 48] + (0..<14).map { Double($0 * 3) }
@@ -123,6 +125,9 @@ struct PostHogTests {
         #expect(people.previous == [.activeToday: 54, .activeWeek: 440])
         #expect(people.daily == Array(0..<14))
         #expect(people.dailyPV == (0..<14).map { $0 * 3 })
+        #expect(people.weekPV == nil, "an older row without the week's visits falls back to the days")
+        let withWeek = PostHogParsing.people(today: [], days: (numbers + [170, 150, 60, 20]).map { .number($0) })
+        #expect(withWeek.weekPV == 170 && withWeek.weekBeforePV == 150)
     }
 
     @Test func firstUseIsReadFromTheCountingsFirstDayOrABoundedLookback() {

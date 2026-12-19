@@ -121,7 +121,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   across every surface, since sign-ups are often sent from a server; a surface row shows "–" for it when sign-ups name
   no surface, and for surfaces watched alone. Visits (the `pageviews` metric, labelled 来访次数, with 人均 N 次 under it: visits over UV for the same window and scope,
   `TrafficBundle.visitsPerPerson`) are PostHog sessions,
-  dated by the start in their UUIDv7 id so each counts once, in the hour and day it began, and windows add up; a
+  counted in every window they were active in, as people are in UV, so 人均 stays at one or more: a visit going on
+  across midnight is one of today's too. Each window's total is counted as a whole (a visit on two days is one visit of
+  the week), so the hours and days of a curve can add up to more than it; a
   `$pageview` or `$screen` sent without a session counts as one visit (`PostHogTraffic.visitKey`). Sessions do not
   depend on how a product logs its screens: some send `$screen` once a day per screen to save events, which made a
   count of views fall while people kept coming. They are read beside a custom activity event from that event and the
