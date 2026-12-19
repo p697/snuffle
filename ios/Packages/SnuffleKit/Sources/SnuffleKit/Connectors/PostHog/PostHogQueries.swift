@@ -358,10 +358,10 @@ public enum PostHogQueries {
             "uniqExactIf(\(scope.unit), timestamp >= \(at(clock.todayStart))\(activity)) AS active_today",
             "uniqExactIf(\(scope.unit), timestamp < \(at(clock.sameTimeYesterday))\(activity)) AS active_yesterday",
             "uniqExactIf(\(scope.unit), timestamp >= now() - INTERVAL 1 MINUTE) AS online",
-            "\(PostHogTraffic.visits { "\($0) >= \(at(clock.todayStart))" }) AS views",
+            "\(PostHogTraffic.visits(where: "timestamp >= \(at(clock.todayStart))")) AS views",
             "uniqExactIf(\(scope.unit), timestamp >= \(rolling24)\(activity)) AS active_24h",
-            "\(PostHogTraffic.visits { "\($0) >= \(at(clock.yesterdayStart)) AND \($0) < \(at(clock.sameTimeYesterday))" }) AS views_yesterday",
-            "\(PostHogTraffic.visits { "\($0) >= \(rolling24)" }) AS views_24h"
+            "\(PostHogTraffic.visits(where: "timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))")) AS views_yesterday",
+            "\(PostHogTraffic.visits(where: "timestamp >= \(rolling24)")) AS views_24h"
         ]
         return "SELECT \(columns.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.yesterdayStart))\(and(scope.filter))"
     }
@@ -379,13 +379,14 @@ public enum PostHogQueries {
         bySurface(scope, daysColumns(scope, clock: clock), from: clock.dayStarts(days: recentDays)[0], reading: scope.shownFortnight)
     }
 
-    /// The fortnight's columns over `PeopleScope.fortnight`: people by the activity event, visits by the day they began.
+    /// The fortnight's columns over `PeopleScope.fortnight`: people by the activity event, then visits on each day they were active and over the week, the week before, the
+    /// rolling 24 hours and yesterday by now, each counted on its own so a visit across midnight is one visit of the week.
     static func daysColumns(_ scope: PeopleScope, clock: ProjectClock) -> [String] {
         let days = clock.dayStarts(days: recentDays)
         let activity = and(scope.activity)
         func people(_ condition: String, _ name: String) -> String { "uniqExactIf(\(scope.unit), \(condition)\(activity)) AS \(name)" }
-        func dayBounds(_ index: Int, of column: String = "timestamp") -> String {
-            "\(column) >= \(at(days[index]))" + (index + 1 < days.count ? " AND \(column) < \(at(days[index + 1]))" : "")
+        func dayBounds(_ index: Int) -> String {
+            "timestamp >= \(at(days[index]))" + (index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : "")
         }
         var columns = [
             people("timestamp >= \(at(days[7]))", "week"),
@@ -394,7 +395,13 @@ public enum PostHogQueries {
         columns += days.indices.map { people(dayBounds($0), "d\($0)") }
         columns.append(people("timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))", "active_24h"))
         columns.append(people("timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))", "active_yesterday_same"))
-        columns += days.indices.map { index in "\(PostHogTraffic.visits { dayBounds(index, of: $0) }) AS pv\(index)" }
+        columns += days.indices.map { index in "\(PostHogTraffic.visits(where: dayBounds(index))) AS pv\(index)" }
+        columns += [
+            "\(PostHogTraffic.visits(where: "timestamp >= \(at(days[7]))")) AS pv_week",
+            "\(PostHogTraffic.visits(where: "timestamp < \(at(days[7]))")) AS pv_week_before",
+            "\(PostHogTraffic.visits(where: "timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))")) AS pv_24h",
+            "\(PostHogTraffic.visits(where: "timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))")) AS pv_yesterday_same"
+        ]
         return columns
     }
 
@@ -667,10 +674,13 @@ public enum PostHogParsing {
         public var viewsYesterday: Int?
         public var views24h: Int?
         public var dailyPV: [Int] = []
+        /// Visits of the last 7 days and of the 7 before, counted as wholes rather than summed from days.
+        public var weekPV: Int?
+        public var weekBeforePV: Int?
     }
 
     /// The `peopleToday` row (today, yesterday by now, online, views, optional rolling 24h & yesterday views) and the
-    /// `peopleDays` row (the week, the week before, 14 days of UV, 24h/yesterday UV and 14 days of PV).
+    /// `peopleDays` row (the week, the week before, 14 days of UV, 24h/yesterday UV, 14 days of visits, then the week's and the week before's visits).
     public static func people(today: [JSONValue], days: [JSONValue]) -> People {
         var people = People()
         if today.count >= 4 {
@@ -691,6 +701,11 @@ public enum PostHogParsing {
             let pvStart = 2 + PostHogQueries.recentDays + 2
             if days.count >= pvStart + PostHogQueries.recentDays {
                 people.dailyPV = days[pvStart..<(pvStart + PostHogQueries.recentDays)].map { $0.int ?? 0 }
+            }
+            let weekStart = pvStart + PostHogQueries.recentDays
+            if days.count >= weekStart + 2 {
+                people.weekPV = days[weekStart].int
+                people.weekBeforePV = days[weekStart + 1].int
             }
         }
         return people
@@ -832,11 +847,26 @@ public enum PostHogParsing {
         }
     }
 
-    /// Extra per-surface traffic numbers carried in the tail of `peopleDaysBySurface`: rolling 24h UV, yesterday same-time UV, and 14 days of PV.
+    /// Extra per-surface traffic numbers carried in the tail of `peopleDaysBySurface`: rolling 24h UV, yesterday same-time
+    /// UV, 14 days of visits, then visits of the week, the week before, the rolling 24h and yesterday by now.
     public struct SurfaceTrafficExtras: Equatable, Sendable {
         public var active24h: Int?
         public var activeYesterdaySame: Int?
         public var dailyPV: [Int]
+        public var weekPV: Int?
+        public var weekBeforePV: Int?
+        public var pv24h: Int?
+        public var pvYesterdaySame: Int?
+
+        public init(active24h: Int?, activeYesterdaySame: Int?, dailyPV: [Int], weekPV: Int? = nil, weekBeforePV: Int? = nil, pv24h: Int? = nil, pvYesterdaySame: Int? = nil) {
+            self.active24h = active24h
+            self.activeYesterdaySame = activeYesterdaySame
+            self.dailyPV = dailyPV
+            self.weekPV = weekPV
+            self.weekBeforePV = weekBeforePV
+            self.pv24h = pv24h
+            self.pvYesterdaySame = pvYesterdaySame
+        }
     }
 
     public static func surfaceTrafficExtras(_ rows: [(id: String, system: String, values: [JSONValue])]) -> [String: SurfaceTrafficExtras] {
@@ -849,7 +879,12 @@ public enum PostHogParsing {
             let dailyPV = row.values.count >= pvStart + PostHogQueries.recentDays
                 ? row.values[pvStart..<(pvStart + PostHogQueries.recentDays)].map { $0.int ?? 0 }
                 : []
-            result[row.id] = SurfaceTrafficExtras(active24h: active24h, activeYesterdaySame: activeYest, dailyPV: dailyPV)
+            let tail = pvStart + PostHogQueries.recentDays
+            func at(_ offset: Int) -> Int? { row.values.count > tail + offset ? row.values[tail + offset].int : nil }
+            result[row.id] = SurfaceTrafficExtras(
+                active24h: active24h, activeYesterdaySame: activeYest, dailyPV: dailyPV,
+                weekPV: at(0), weekBeforePV: at(1), pv24h: at(2), pvYesterdaySame: at(3)
+            )
         }
         return result
     }
