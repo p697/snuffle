@@ -7,6 +7,7 @@ struct StoreView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
+    @Environment(ReviewTranslator.self) private var translator
     @Environment(\.pageShown) private var shown
     @Environment(\.accent) private var accent
     @Environment(\.adaptive) private var adaptive
@@ -67,7 +68,10 @@ struct StoreView: View {
                             }
                             .scrollIndicators(.hidden)
                             .modifier(YieldNudgeOnScroll())
-                            .pullToRefresh { model.pull() }
+                            .pullToRefresh {
+                                translator.resume()
+                                model.pull()
+                            }
                             .frame(width: adaptive.leadingPaneWidth)
 
                             PaneDivider()
@@ -96,7 +100,10 @@ struct StoreView: View {
                             }
                             .scrollIndicators(.hidden)
                             .modifier(YieldNudgeOnScroll())
-                            .pullToRefresh { model.pull() }
+                            .pullToRefresh {
+                                translator.resume()
+                                model.pull()
+                            }
                             .frame(maxWidth: .infinity)
                         }
                         .background(Palette.paper)
@@ -148,7 +155,10 @@ struct StoreView: View {
                         .modifier(YieldNudgeOnScroll())
                         .clearsTabBar()
                         .background(Palette.paper)
-                        .pullToRefresh { model.pull() }
+                        .pullToRefresh {
+                            translator.resume()
+                            model.pull()
+                        }
                     }
                 }
                 .toolbar(.hidden, for: .navigationBar)

@@ -195,12 +195,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   select written reviews on this phone and leave the cumulative store ratings unchanged.
   Reviews in another language than the app's read translated as they come on screen (`ReviewTranslator`).
   `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what Google Play says when they are too
-  few. iOS translates on the phone when both languages are already downloaded (iOS 26+); everything else goes to
-  Google Translate's free endpoint (`GoogleTranslate`), a few requests at a time, so nothing waits for a download.
+  few. All automatic translation goes through Google Translate's free endpoints (`GoogleTranslate`: primary
+  `translate_a/single` with `clients5.google.com/translate_a/t` fallback on HTTP rejections), combining each review's
+  title and body into one request so nothing waits for a download and fewer requests hit per-IP limits.
   A dropped request is tried again at once. When Google still fails, the card shows 翻译 and Google is left alone
   for 30 seconds, then longer each time it keeps failing (up to ten minutes); the missed reviews try again quietly
-  when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
-  Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
+  when the pause ends, when the app comes back to the screen or is pulled to refresh, or when any request gets
+  through. Tapping 翻译 asks Google once more and falls back to the system's translation sheet (straight away after
+  three failed pauses).
   The fictional Lumen Notes sync review has a bundled translation and keeps its English original available. An Ask
   draft already in the reader's language is shown as written. A reply can go out translated into the reviewer's
   language the same way.
@@ -639,7 +641,7 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   every conversation has something to search.
 - `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in
   under it; `-askAttachedFixture` (debug) opens a conversation whose question carried one.
-- `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
+- `-fakeTranslation` (debug) stands in for Google in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK and the App Store rating request off (UI tests pass it; unit tests never
   start either).

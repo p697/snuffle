@@ -1,12 +1,11 @@
 import SnuffleKit
 import SwiftUI
-// TranslationSession is not Sendable; each one is made and used on the main actor.
-@preconcurrency import Translation
+import Translation
 
-/// Translates store reviews written in another language into the app's language as they come on screen. iOS
-/// translates on the phone when both languages are already downloaded (iOS 26 and later); otherwise Google Translate
-/// does, so no language waits for a download. Where Google is out of reach the card offers the system's translation
-/// sheet, and Google is tried again later, so a dropped request does not leave reviews untranslated.
+/// Translates store reviews written in another language into the app's language as they come on screen, always
+/// through Google Translate so every language behaves consistently without waiting for system language packs.
+/// Where Google is out of reach the card offers the system's translation sheet, and Google is tried again later,
+/// so a dropped request does not leave reviews untranslated.
 @MainActor @Observable
 final class ReviewTranslator {
     enum Status: Equatable {
@@ -33,8 +32,8 @@ final class ReviewTranslator {
 
     typealias Fetch = @Sendable (_ text: String, _ target: Locale.Language) async throws -> String
 
-    /// Google requests in flight at once: a long list scrolled fast asks a few at a time.
-    static let width = 4
+    /// Google requests in flight at once: gentle enough to avoid per-IP throttling while translating a screenful together.
+    static let width = 3
     /// After Google fails, it is left alone this long before reviews it missed try again: short at first, since a
     /// dropped request is usually a blip, and longer while it stays out of reach, where every request would hang.
     static let pauses: [Duration] = [.seconds(30), .seconds(60), .seconds(120), .seconds(300), .seconds(600)]
@@ -61,12 +60,12 @@ final class ReviewTranslator {
 
     @ObservationIgnored private var cells: [Key: Cell] = [:]
     @ObservationIgnored private var originalCells: [String: OriginalCell] = [:]
+    /// Reviews already checked on screen (including ones in the reader's language, so scrolling does not re-detect them).
+    @ObservationIgnored private var checked: Set<Key> = []
     /// The language each translated review was written in.
     @ObservationIgnored private var languages: [Key: Locale.Language] = [:]
     /// Reviews that could not be translated, being tried again.
     @ObservationIgnored private var retrying: Set<Key> = []
-    /// Whether iOS has each language pair downloaded, asked once per launch.
-    @ObservationIgnored private var installed: [String: Bool] = [:]
     private let google: Fetch
     private let retryDelay: Duration
     /// Pauses in a row that ended with Google still failing.
@@ -130,7 +129,7 @@ final class ReviewTranslator {
     @discardableResult
     func appeared(_ review: Review) -> Task<Void, Never>? {
         let key = Key(review)
-        guard cells[key] == nil || (cells[key]?.status == .asWritten && languages[key] == nil) else { return nil }
+        guard checked.insert(key).inserted else { return nil }
         let cell = cell(for: key)
         guard let source = ReviewLanguage.of(review), !ReviewLanguage.reads(source, as: reader) else {
             cell.status = .asWritten
@@ -168,41 +167,71 @@ final class ReviewTranslator {
         return cell.status != .unavailable
     }
 
-    /// The app came back to the screen, maybe on another network: Google is asked again from the start.
+    /// The app came back to the screen, or the person pulled to refresh: Google is asked again from the start.
     func resume() {
-        guard failures > 0 || pausedUntil != nil else { return }
+        let hasMissed = cells.values.contains { $0.status == .unavailable }
+        guard failures > 0 || pausedUntil != nil || hasMissed else { return }
         failures = 0
         pausedUntil = nil
         wakeUp?.cancel()
-        retryMissed()
+        // Give mobile / VPN sockets one retry right after waking up instead of re-pausing on the first blip.
+        retryMissed(tries: 2)
     }
 
     private func translate(_ key: Key, tries: Int) async {
         guard let source = languages[key] else { return }
         let cell = cell(for: key)
         do {
-            var title: String?
-            if let original = key.title, !original.isEmpty { title = try await translate(original, from: source, to: reader, tries: tries) }
-            let body = try await translate(key.body, from: source, to: reader, tries: tries)
-            cell.status = body == key.body ? .asWritten : .translated(title: title, body: body)
+            let title: String?
+            let body: String
+            if let original = key.title, !original.isEmpty {
+                if !original.contains("\n") {
+                    // Send title and body in one Google request to halve request count and keep language context together.
+                    let combined = try await translate(original + "\n\n" + key.body, from: source, to: reader, tries: tries)
+                    if let split = Self.splitCombined(combined) {
+                        title = split.title
+                        body = split.body
+                    } else {
+                        title = try await translate(original, from: source, to: reader, tries: tries)
+                        body = try await translate(key.body, from: source, to: reader, tries: tries)
+                    }
+                } else {
+                    title = try await translate(original, from: source, to: reader, tries: tries)
+                    body = try await translate(key.body, from: source, to: reader, tries: tries)
+                }
+            } else {
+                title = nil
+                body = try await translate(key.body, from: source, to: reader, tries: tries)
+            }
+            let unchanged = body == key.body && (title == nil || title == key.title)
+            cell.status = unchanged ? .asWritten : .translated(title: title, body: body)
         } catch {
             cell.status = .unavailable
         }
     }
 
+    private static func splitCombined(_ text: String) -> (title: String, body: String)? {
+        let range = text.range(of: "\n\n") ?? text.range(of: "\n")
+        guard let range else { return nil }
+        let title = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !body.isEmpty else { return nil }
+        return (title, body)
+    }
+
     /// Reviews Google missed try again, keeping their 翻译 button meanwhile so nothing flickers where Google stays
     /// out of reach.
-    private func retryMissed() {
+    private func retryMissed(tries: Int) {
         for (key, cell) in cells where cell.status == .unavailable && !retrying.contains(key) {
             retrying.insert(key)
             Task {
-                await translate(key, tries: 1)
+                await translate(key, tries: tries)
                 retrying.remove(key)
             }
         }
     }
 
-    /// `text` in `target`: on the phone when iOS has both languages downloaded, otherwise through Google.
+    /// `text` in `target` through Google Translate.
     func translate(_ text: String, from source: Locale.Language?, to target: Locale.Language, tries: Int = 2) async throws -> String {
         #if DEBUG
         if Self.fakes {
@@ -211,11 +240,6 @@ final class ReviewTranslator {
             return Self.fake(text)
         }
         #endif
-        if #available(iOS 26, *), let source, await isInstalled(source, target) {
-            if let text = try? await TranslationSession(installedSource: source, target: target).translate(text).targetText {
-                return text
-            }
-        }
         return try await askGoogle(text, to: target, tries: tries)
     }
 
@@ -259,7 +283,7 @@ final class ReviewTranslator {
         pausedUntil = nil
         wakeUp?.cancel()
         // The reviews it missed need not wait for the pause to end.
-        retryMissed()
+        retryMissed(tries: 2)
     }
 
     private func missed() {
@@ -272,16 +296,8 @@ final class ReviewTranslator {
         wakeUp = Task { [weak self] in
             guard (try? await Task.sleep(for: pause)) != nil, let self else { return }
             pausedUntil = nil
-            retryMissed()
+            retryMissed(tries: 1)
         }
-    }
-
-    private func isInstalled(_ source: Locale.Language, _ target: Locale.Language) async -> Bool {
-        let pair = source.minimalIdentifier + ">" + target.minimalIdentifier
-        if let known = installed[pair] { return known }
-        let known = await LanguageAvailability().status(from: source, to: target) == .installed
-        installed[pair] = known
-        return known
     }
 
     private func slot() async {
@@ -298,10 +314,12 @@ final class ReviewTranslator {
     }
 
     #if DEBUG
-    /// UI tests: `-fakeTranslation` stands in for Google and iOS, so tests neither need the network nor depend on it.
+    /// UI tests: `-fakeTranslation` stands in for Google, so tests neither need the network nor depend on it.
     static let fakes = ProcessInfo.processInfo.arguments.contains("-fakeTranslation")
 
-    static func fake(_ text: String) -> String { "[译] " + text } // l10n-ignore: a stand-in translation
+    static func fake(_ text: String) -> String {
+        text.components(separatedBy: "\n\n").map { "[译] " + $0 }.joined(separator: "\n\n") // l10n-ignore: a stand-in translation
+    }
     #endif
 }
 
