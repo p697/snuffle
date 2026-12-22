@@ -27,6 +27,7 @@ final class ReviewTranslatorTests: XCTestCase {
         }
 
         func set(down: Bool) { self.down = down }
+        func set(drops: Int) { self.drops = drops }
     }
 
     private func translator(_ google: Google) -> ReviewTranslator {
@@ -35,10 +36,11 @@ final class ReviewTranslatorTests: XCTestCase {
         }
     }
 
-    private func review(_ id: String) -> Review {
+    private func review(_ id: String, title: String? = nil, body: String = "The app keeps crashing whenever I open my notes on the iPad. Please fix this soon.") -> Review {
         Review(
             storeId: id, platform: .appStore, projectId: UUID(), rating: 2,
-            body: "The app keeps crashing whenever I open my notes on the iPad. Please fix this soon.",
+            title: title,
+            body: body,
             language: "en", createdAt: .now
         )
     }
@@ -116,5 +118,44 @@ final class ReviewTranslatorTests: XCTestCase {
         XCTAssertEqual(visible, draft)
         let requests = await google.requests
         XCTAssertEqual(requests, 0)
+    }
+
+    func testTitleAndBodyGoInOneRequest() async {
+        let google = Google()
+        let translator = ReviewTranslator(reader: Locale.Language(identifier: "zh-Hans"), retryDelay: .zero) { text, _ in
+            _ = try await google.translate(text)
+            return text.replacingOccurrences(of: "Great app", with: "很棒的应用")
+                .replacingOccurrences(of: "The app keeps crashing", with: "应用总是崩溃")
+        }
+        let item = review("withTitle", title: "Great app", body: "The app keeps crashing whenever I open my notes.")
+        await translator.appeared(item)?.value
+        XCTAssertEqual(
+            translator.status(item),
+            .translated(title: "很棒的应用", body: "应用总是崩溃 whenever I open my notes.")
+        )
+        let requests = await google.requests
+        XCTAssertEqual(requests, 1)
+    }
+
+    func testTranslatedTitleIsKeptWhenBodyIsUnchanged() async {
+        let translator = ReviewTranslator(reader: Locale.Language(identifier: "zh-Hans"), retryDelay: .zero) { text, _ in
+            text.replacingOccurrences(of: "Love it", with: "喜欢它")
+        }
+        let item = review("emojiBody", title: "Love it", body: "👍👍")
+        await translator.appeared(item)?.value
+        XCTAssertEqual(translator.status(item), .translated(title: "喜欢它", body: "👍👍"))
+    }
+
+    func testResumeRetriesTransientFailureAfterWake() async {
+        let google = Google(down: true)
+        let translator = translator(google)
+        await translator.appeared(review("a"))?.value
+        await translator.appeared(review("b"))?.value
+        await google.set(down: false)
+        await google.set(drops: 1)
+        translator.resume()
+        await eventually { isTranslated(translator.status(review("a"))) && isTranslated(translator.status(review("b"))) }
+        XCTAssertTrue(isTranslated(translator.status(review("a"))))
+        XCTAssertTrue(isTranslated(translator.status(review("b"))))
     }
 }
