@@ -7,8 +7,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var cards: [AskCard]
     /// Function calls to draw (`AskVisual`), by id: those the text places first, in its order.
     public var charts: [String]
-    /// A verified alternative presentation of one of the charts. The plan itself is never persisted.
-    public var exploration: AskExploration?
+    /// How the charts show where that is not simply as their tool draws them (`AskProjection.figures`). The model's
+    /// selection itself is never persisted.
+    public var explorations: [AskExploration]?
     /// Number of introductory paragraphs when the model deliberately structured a long investigation.
     public var summaryParagraphs: Int?
     private var plan: [JSONValue]?
@@ -44,14 +45,20 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         self.forget = forget
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, exploration, summaryParagraphs, reviews, images, followUps, choices, links, mood, remember, forget }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, explorations, summaryParagraphs, reviews, images, followUps, choices, links, mood, remember, forget }
+
+    /// An answer kept before several charts could each have a form of their own.
+    private enum LegacyKeys: String, CodingKey { case exploration }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answer = try container.decodeIfPresent(String.self, forKey: .answer) ?? ""
         cards = (try? container.decodeIfPresent([AskCard].self, forKey: .cards)) ?? []
         charts = (try? container.decodeIfPresent([String].self, forKey: .charts)) ?? []
-        exploration = try? container.decodeIfPresent(AskExploration.self, forKey: .exploration)
+        explorations = try? container.decodeIfPresent([AskExploration].self, forKey: .explorations)
+        if explorations == nil, let one = try? decoder.container(keyedBy: LegacyKeys.self).decode(AskExploration.self, forKey: .exploration) {
+            explorations = [one]
+        }
         if let count = try? container.decode(Int.self, forKey: .summaryParagraphs), (1...2).contains(count) {
             summaryParagraphs = count
         }
@@ -156,16 +163,18 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         if case .number(let n) = raw["summaryParagraphs"], n == 1 || n == 2 {
             result.summaryParagraphs = Int(n)
         }
-        if let panels = raw["panels"]?.items, (1...2).contains(panels.count) {
-            result.plan = panels
-        }
+        result.plan = AskProjection.plans(raw[chartsField])
         return result
     }
+
+    /// The field that says how a chart shows. The answer's fields are written in the order of their names, and this
+    /// one has to come before `answer`: a chart is on screen as soon as the text reaches it, in its final form.
+    static let chartsField = "aboutCharts"
 
     /// The answer object a Chat Completions model wrote after some text of its own.
     static func embedded(in text: String) -> JSONValue? {
         if let called = called(in: text) { return called }
-        guard let start = text.firstMatch(of: /\{\s*"answer"\s*:/)?.range.lowerBound,
+        guard let start = text.firstMatch(of: /\{\s*"(?:aboutCharts|answer)"\s*:/)?.range.lowerBound,
               let end = text.lastIndex(of: "}"), start < end,
               let raw = JSONValue.parse(String(text[start...end])), raw.fields != nil else { return nil }
         return raw
@@ -209,23 +218,20 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Check against the phone's scoped results, including only earlier reads that this follow-up kept.
-    public func verified(in thread: AskThread) -> AskAnswer {
-        let charts = thread.charts
+    /// Check against the phone's scoped results, including only earlier reads that this follow-up kept. `shown` is
+    /// how the charts showed while the answer streamed, which they keep.
+    public func verified(in thread: AskThread, shown: [String: AskExploration]? = nil) -> AskAnswer {
+        let figures = shown ?? AskProjection.figures(plan ?? [], in: thread)
+        // Either read of a pair names the one chart they share.
+        let charts = thread.charts.mapValues { figures[$0]?.callId ?? $0 }
         var result = verified(evidence: AskEvidence(thread, cards: cards), charts: charts,
                               reviews: thread.listed(.review), images: thread.listed(.image))
         result.plan = nil
         if result.reviews.isEmpty {
             result.answer = AskText.locating(result.cards, in: result.answer)
         }
-        if result.charts.count == 2, result.answer.contains(/\[\[chart1\]\]\s*\[\[chart2\]\]/),
-           let paired = AskProjection.pair(result.charts, in: thread) {
-            result.exploration = paired
-            result.charts = [paired.callId]
-            result.answer = result.answer.replacing(/\[\[chart1\]\]\s*\[\[chart2\]\]/, with: "[[chart1]]")
-        } else {
-            result.exploration = AskProjection.resolve(plan ?? [], charts: charts, visible: result.charts, in: thread)
-        }
+        let kept = result.charts.compactMap { figures[$0] }
+        result.explorations = kept.isEmpty ? nil : kept
         return result
     }
 
@@ -324,6 +330,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     var hasContent: Bool {
         !answer.isEmpty || !cards.isEmpty || !charts.isEmpty || !reviews.isEmpty || !images.isEmpty
     }
+
+    /// How one of the charts shows; nil as its tool draws it.
+    public func exploration(of id: String) -> AskExploration? { explorations?.first { $0.callId == id } }
 
     /// The figures the text does not place, which follow it: charts, then reviews, then pictures.
     public var unplaced: [AskFigure] {
@@ -726,7 +735,7 @@ public enum AskText {
 
     /// A model sometimes serializes its UI metadata after prose. Treat the reserved block as
     /// neither a card nor instructions. Keep code in other languages, including real JSON samples.
-    static var metadataFence: Regex<Substring> { /\n[ \t]*```(?:cards|panels)[ \t]*\r?\n\s*[\[\{]/ }
+    static var metadataFence: Regex<Substring> { /\n[ \t]*```(?:cards|panels|aboutCharts)[ \t]*\r?\n\s*[\[\{]/ }
 
     /// The visible text before any reserved metadata and without empty trailing code blocks.
     static func droppingEmptyFences(_ text: String) -> String {

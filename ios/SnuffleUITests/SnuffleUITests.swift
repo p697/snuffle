@@ -3690,6 +3690,18 @@ final class SnuffleUITests: XCTestCase {
         case ("change", _):
             question = ""
             answer = "iOS 收入在涨，Android 下降了一些。"
+        case ("rates", "de"):
+            question = ""
+            answer = "Nach sieben Tagen kommen auf iOS mehr neue Nutzer zurück als auf Android."
+        case ("rates", "ar"):
+            question = ""
+            answer = "بعد سبعة أيام يعود على iOS عدد أكبر من المستخدمين الجدد مقارنة بـ Android."
+        case ("rates", _):
+            question = ""
+            answer = "第 7 天 iOS 留得更好，第 1 天两端差不多。"
+        case ("versus", _):
+            question = ""
+            answer = "两端都是打开最多，Android 登录的人更多。"
         case ("split", _):
             question = ""
             answer = "直接访问带来的新用户最多。"
@@ -3839,6 +3851,24 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-pair-share-detail")
     }
 
+    func testAskExplorationRetentionPair() { checkAskRates(language: "zh-Hans") }
+    func testAskExplorationRetentionPairGerman() { checkAskRates(language: "de") }
+    func testAskExplorationRetentionPairArabic() { checkAskRates(language: "ar") }
+
+    private func checkAskRates(language: String) {
+        let app = panel("rates", language: language)
+        let reading = app.descendants(matching: .any)["askDayReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 7))
+        XCTAssertTrue(reading.label.contains("iOS") && reading.label.contains("Android"), reading.label)
+        let day = app.buttons["askDayColumn-2"].firstMatch
+        if !day.isHittable { app.swipeUp() }
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        XCTAssertTrue(reading.label.contains("177") && reading.label.contains("470"), reading.label)
+        attach(app, name: "ask-rates-\(language)")
+    }
+
+    func testAskExplorationVersus() { checkAskPanel("versus", id: "askVersusPanel") }
     func testAskExplorationComparison() { checkAskPanel("change", id: "askChangePanel") }
     func testAskExplorationSplit() { checkAskPanel("split", id: "askPartsPanel") }
     func testAskExplorationStages() { checkAskPanel("stages", id: "askStagesPanel") }

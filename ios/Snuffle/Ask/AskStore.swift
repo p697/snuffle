@@ -63,6 +63,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var references: [String: Reference]?
     /// Last draft saved or interrupted. A running reply publishes to its own AskStream.
     var draft = ""
+    /// How the charts show in the draft, by step id (`AskEngine.Progress.figures`): the answer keeps the same.
+    var figures: [String: AskExploration]?
     var answer: AskAnswer?
     var failure: AskFailure?
     var seconds: Double?
@@ -137,7 +139,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     /// A persisted projection is usable only while its supporting steps can still be resolved.
     /// Losing the optional second source should not hide the primary result.
     func exploration(for id: String) -> AskExploration? {
-        guard let view = answer?.exploration, view.callId == id,
+        guard let view = answer.map({ $0.exploration(of: id) }) ?? figures?[id], view.callId == id,
               view.companionCallId == nil || step(view.companionCallId) != nil else { return nil }
         if let other = view.detail?.callId, step(other) == nil {
             return AskExploration(callId: id, panel: view.panel, companionCallId: view.companionCallId)
@@ -156,7 +158,10 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
     /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
     func figure(named name: String) -> AskFigure? {
-        if let step = steps.first(where: { $0.visual != nil && ($0.name == name || $0.id == name) }) { return .chart(step.id) }
+        if let step = steps.first(where: { $0.visual != nil && ($0.name == name || $0.id == name) }) {
+            // Either read of a pair names the one chart they share.
+            return .chart(figures?[step.id]?.callId ?? step.id)
+        }
         if let step = references?.values.first(where: { $0.step?.name == name || $0.step?.id == name })?.step,
            step.visual != nil { return .chart(step.id) }
         if let dot = name.lastIndex(of: "."), let number = Int(name[name.index(after: dot)...]) {
@@ -1469,6 +1474,8 @@ final class AskStore {
         switch event {
         case .calling:
             stream.restart()
+        case .figures(let figures):
+            update(turnId) { $0.figures = figures.isEmpty ? nil : figures }
         case .text(let text):
             stream.append(text)
         case .tools(let calls):
@@ -1546,6 +1553,7 @@ final class AskStore {
         update(turnId) { turn in
             change(&turn)
             turn.draft = turn.status == .done ? "" : draft ?? turn.draft
+            if turn.status == .done { turn.figures = nil }
         }
         if let (c, t) = locate(turnId) {
             let turn = all[c].turns[t]
@@ -2079,7 +2087,7 @@ final class AskStore {
         shown.remember = []
         shown.forget = []
         // The local view can include a collapsed follow-up and rows from an earlier turn.
-        shown.exploration = nil
+        shown.explorations = nil
         shown.summaryParagraphs = nil
         return (try? JSONValue.parse(AskClient.encoder.encode(shown))) ?? .null
     }

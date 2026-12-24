@@ -307,6 +307,8 @@ public struct AskEngine {
     public enum Progress {
         /// A model call starts; whatever text the last one streamed was not the answer.
         case calling
+        /// How the charts read so far show, by call id (`AskProjection.figures`), before the answer's first word.
+        case figures([String: AskExploration])
         /// More of the answer's text.
         case text(String)
         /// The model asked for these tools; each comes back as a `.result`.
@@ -362,17 +364,25 @@ public struct AskEngine {
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
             var answering = false
+            var figures: [String: AskExploration]?
             for try await event in stream {
                 let piece = try reader.read(event)
                 if reader.answering, !answering {
                     // What streamed before the answer began was a remark on the way to it.
                     answering = true
                     text = AskAnswerText()
+                    figures = nil
                     progress(.calling)
                 }
                 guard !piece.isEmpty else { continue }
                 let shown = text.push(piece)
-                if !shown.isEmpty { progress(.text(shown)) }
+                guard !shown.isEmpty else { continue }
+                if figures == nil {
+                    let shows = AskProjection.figures(text.plans, in: thread)
+                    figures = shows
+                    progress(.figures(shows))
+                }
+                progress(.text(shown))
             }
             let reply = try reader.reply()
             try Task.checkCancellation()
@@ -389,7 +399,7 @@ public struct AskEngine {
                     items = reply.items
                 }
                 thread.items += items
-                var answer = raw?.verified(in: thread)
+                var answer = raw?.verified(in: thread, shown: figures)
                 if let raw, answer?.hasContent == false,
                    raw.reviews.count == 1, let draft = thread.draftFromHistory(raw.reviews[0]) {
                     answer = AskAnswer(answer: draft, mood: raw.mood)

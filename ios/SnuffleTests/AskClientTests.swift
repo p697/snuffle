@@ -746,10 +746,10 @@ final class AskClientTests: XCTestCase {
     func testFeedbackExcludesMemoryWrites() throws {
         var answer = AskAnswer(answer: "OK", remember: [AskNote(text: "Private preference")], forget: ["abcd12"])
         answer.summaryParagraphs = 1
-        answer.exploration = AskExploration(callId: "old", panel: .init(style: .split, labels: ["A"], rows: []),
-                                            detail: .init(question: "Closed?", answer: "Not displayed."))
+        answer.explorations = [AskExploration(callId: "old", panel: .init(style: .split, labels: ["A"], rows: []),
+                                              detail: .init(question: "Closed?", answer: "Not displayed."))]
         let result = AskStore.reportedAnswer(answer)
-        XCTAssertNil(result["exploration"])
+        XCTAssertNil(result["explorations"])
         XCTAssertNil(result["summaryParagraphs"])
         XCTAssertEqual(result["answer"]?.string, "OK")
         XCTAssertEqual(result["remember"]?.items, [])

@@ -75,7 +75,7 @@ public struct AskEventParser: Sendable {
 }
 
 /// The `answer` field of the final JSON as the model writes it, so the answer shows while it streams. Its schema
-/// puts `answer` first, so the message opens with `{"answer":"`; the JSON string is decoded piece by piece, holding
+/// puts it right after how the charts show, so the message opens with `{"aboutCharts":[…],"answer":"`; the string is decoded piece by piece, holding
 /// back an escape or half a surrogate pair until it is whole. A message that opens with neither `{` nor a code fence
 /// is plain text (a Chat Completions model that ignored the shape) and streams as it is, up to a `{`. Anything
 /// unexpected stops the deltas; the whole answer is still read at the end. An end that may be an empty code block
@@ -89,6 +89,8 @@ public struct AskAnswerText: Sendable {
     private var held = ""
     private var highSurrogate: UInt16?
     private var call = WrittenCall()
+    /// How the model wants a chart shown (`AskAnswer.chartsField`), known before the answer's first word.
+    private(set) var plans: [JSONValue] = []
 
     public init() {}
 
@@ -127,9 +129,10 @@ public struct AskAnswerText: Sendable {
                 return next(String(trimmed))
             }
             guard let match = head.firstMatch(of: Self.opening) else {
-                if head.count > 200 { phase = .closed }
+                if head.count > (head.contains(Self.charts) ? 6_000 : 200) { phase = .closed }
                 return ""
             }
+            plans = AskProjection.plans(match.output.1.flatMap { JSONValue.parse(String($0)) })
             let rest = String(head[match.range.upperBound...])
             head = ""
             phase = .string
@@ -137,7 +140,12 @@ public struct AskAnswerText: Sendable {
         }
     }
 
-    private static var opening: Regex<Substring> { /^\s*(?:```(?:json)?\s*)?\{\s*"answer"\s*:\s*"/ }
+    /// `"answer":"` cannot occur inside the charts' own strings, where quotes are escaped.
+    private static var opening: Regex<(Substring, Substring?)> {
+        /^\s*(?:```(?:json)?\s*)?\{\s*(?:"aboutCharts"\s*:\s*(\[(?s:.*?)\])\s*,\s*)?"answer"\s*:\s*"/
+    }
+
+    private static let charts = "\"\(AskAnswer.chartsField)\""
 
     /// Claude now and then writes its `answer` call out as text (`AskAnswer.called`), as the message or inside the
     /// answer: text that may open one is held until it shows the answer's start, and then only the answer passes.

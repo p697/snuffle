@@ -98,6 +98,17 @@ enum AskOutput {
         }
     }
 
+    /// The one platform a call reads, for a chart's legend; nil for every platform, or for entry and return on two.
+    static func side(_ arguments: JSONValue, in project: Project) -> String? {
+        let named = Set(AskProjection.platformArguments.compactMap { arguments[$0]?.text })
+        guard named.count == 1, let value = named.first else { return nil }
+        switch value {
+        case "app:ios": return "iOS"
+        case "app:android": return "Android"
+        default: return platformName(value, in: project)
+        }
+    }
+
     /// A platform as a definition names it: "ios" or "android" that no surface is named after reads every app on that
     /// system, which the bare name leaves open (the website on a phone sends the same system).
     static func platformScope(_ value: String, in project: Project) -> String {

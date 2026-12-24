@@ -5,7 +5,7 @@ import Foundation
 /// Kept on the answer so two replies can show the same read differently.
 public struct AskExploration: Codable, Hashable, Sendable {
     public let callId: String
-    /// Present when two adjacent, independent daily charts resolve to the same comparison.
+    /// The other read of a pair: the same measure read once for each of two platforms, drawn as one chart.
     public let companionCallId: String?
     public let panel: Panel
     public let detail: Detail?
@@ -33,7 +33,8 @@ public struct AskExploration: Codable, Hashable, Sendable {
     }
 
     public struct Panel: Codable, Hashable, Sendable {
-        public enum Style: String, Codable, Sendable { case days, change, split, stages }
+        /// `rates` (retention by day or week) and `versus` (one row a name) only come from a pair the phone makes.
+        public enum Style: String, Codable, Sendable { case days, change, split, stages, rates, versus }
 
         public let style: Style
         /// A short, inert description of what the chart measures. The step keeps the technical title.
@@ -45,9 +46,11 @@ public struct AskExploration: Codable, Hashable, Sendable {
         public let currency: String?
         public let partialLast: Bool
         public let caption: String?
+        /// What a `rates` row counts in ("Day", "Week"); its label is the number of them.
+        public let period: String?
 
-        public init(style: Style, labels: [String], rows: [Row], money: Bool = false,
-                    currency: String? = nil, partialLast: Bool = false, caption: String? = nil, title: String? = nil) {
+        public init(style: Style, labels: [String], rows: [Row], money: Bool = false, currency: String? = nil,
+                    partialLast: Bool = false, caption: String? = nil, title: String? = nil, period: String? = nil) {
             self.style = style
             self.title = title
             self.labels = labels
@@ -56,9 +59,11 @@ public struct AskExploration: Codable, Hashable, Sendable {
             self.currency = currency
             self.partialLast = partialLast
             self.caption = caption
+            self.period = period
         }
 
         public func text(_ value: Double) -> String {
+            if style == .rates { return Format.percent(AskVisual.RetentionDay.displayRate(value)) }
             if money, let currency { return Format.money(value, currency: currency) }
             return Format.decimal(value)
         }
@@ -70,10 +75,13 @@ public struct AskExploration: Codable, Hashable, Sendable {
         public let values: [Double]
         public let day: Date?
         public let delta: Double?
+        /// The people behind each rate of a `rates` row, when the read has them.
+        public let people: [AskVisual.RetentionDay]?
 
-        public init(label: String, values: [Double]) {
+        public init(label: String, values: [Double], people: [AskVisual.RetentionDay]? = nil) {
             self.label = label
             self.values = values
+            self.people = people
             day = AskDay(label)?.start(in: .gmt)
             // Calculate once at the source's decimal precision rather than subtracting formatted amounts.
             if values.count == 2, let start = Decimal(string: String(values[0])), let end = Decimal(string: String(values[1])) {
