@@ -329,7 +329,7 @@ describe("Responses", () => {
 describe("Messages", () => {
   beforeEach(() =>
     publishRules((rules) => {
-      rules.routes["*/ask"][0].model = "claude-sonnet-5-5";
+      rules.routes["*/ask"][0].model = "claude-sonnet-5-6";
     })
   );
 
@@ -346,7 +346,7 @@ describe("Messages", () => {
     const { output_config, cache_control, ...rest } = messagesRequest();
     expect(sent.body).toEqual({
       ...rest,
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       max_tokens: 16000,
       stream: true,
       cache_control,
