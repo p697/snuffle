@@ -92,7 +92,10 @@ struct AskExplorationView: View {
     private var title: String {
         if let title = exploration.panel.title, !title.isEmpty { return title }
         guard let companion, companion.title != step.title else { return step.title }
-        return [step.title, companion.title].joined(separator: " · ")
+        // "留存 · iOS" beside "留存 · Android" is 留存: the legend names the sides.
+        let parts = [step.title, companion.title].map { $0.components(separatedBy: " · ") }
+        let shared = parts[0].filter(parts[1].contains)
+        return shared.isEmpty ? [step.title, companion.title].joined(separator: " · ") : shared.joined(separator: " · ")
     }
 
     private func sourceHeader(_ source: AskStep, title: String? = nil) -> some View {
@@ -142,12 +145,14 @@ struct AskExplorationView: View {
                 Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             }
             switch panel.style {
-            case .days:
+            case .days, .rates:
                 AskDayPanel(panel: panel, index: primary ? display.row : display.detailRow) { index, switched in
                     var next = display
                     if primary {
                         next.row = index
-                        next.date = panel.rows[safe: index]?.label
+                        let label = panel.rows[safe: index]?.label
+                        // Weeks of cohorts are no condition a follow-up can carry.
+                        if panel.style == .rates { next.day = panel.period == "Day" ? label.flatMap { Int($0) } : nil } else { next.date = label }
                     } else {
                         next.detailRow = index
                         next.detailDate = panel.rows[safe: index]?.label
@@ -166,8 +171,8 @@ struct AskExplorationView: View {
                 } else {
                     AskChangePanel(panel: panel)
                 }
-            case .split:
-                AskPartsPanel(panel: panel)
+            case .split, .versus:
+                if panel.style == .versus { AskVersusPanel(panel: panel) } else { AskPartsPanel(panel: panel) }
                 if panel.partialLast {
                     Text(verbatim: String(localized: "今天") + " " + String(localized: "（还没过完）"))
                         .font(.footnote).foregroundStyle(Palette.ink2)
@@ -193,6 +198,25 @@ struct AskExplorationView: View {
     }
 }
 
+/// The two sides of a comparison: the first in ink, the second in the accent.
+private struct AskSide: View {
+    let name: String
+    let index: Int
+    @Environment(\.accent) private var accent
+
+    static func tint(_ index: Int, accent: Color) -> Color { index == 0 ? Palette.ink : accent }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            RoundedRectangle(cornerRadius: 3).fill(Self.tint(index, accent: accent)).frame(width: 9, height: 9)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+            Text(verbatim: name).font(.footnote).foregroundStyle(Palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Days, or for retention the days or weeks after joining, with one or two bars each.
 /// A tap changes the readout. Buttons leave vertical scrolling and the back swipe to the transcript.
 private struct AskDayPanel: View {
     let panel: AskExploration.Panel
@@ -209,15 +233,24 @@ private struct AskDayPanel: View {
             let top = panel.rows.flatMap(\.values).max() ?? 0
             let shown = panel.rows[focus]
             VStack(alignment: .leading, spacing: 10) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        date(shown)
-                        Spacer(minLength: 0)
-                        legend(shown)
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        date(shown)
-                        legend(shown)
+                Group {
+                    if panel.style == .rates {
+                        VStack(alignment: .leading, spacing: 5) {
+                            date(shown)
+                            ForEach(shown.values.indices, id: \.self) { rate($0, of: shown) }
+                        }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                date(shown)
+                                Spacer(minLength: 0)
+                                legend(shown)
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                date(shown)
+                                legend(shown)
+                            }
+                        }
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -268,11 +301,16 @@ private struct AskDayPanel: View {
     }
 
     private func fullDay(_ row: AskExploration.Row) -> String {
+        if let period = panel.period, let index = Int(row.label) { return AxisText.period(index, period) }
         let label = row.day.map { Format.day($0, in: .gmt) } ?? row.label
         return panel.partialLast && row == panel.rows.last ? label + " " + String(localized: "（还没过完）") : label
     }
 
     private func shortDay(_ row: AskExploration.Row) -> String {
+        if panel.style == .rates {
+            // Named whole while they fit, as a single platform's retention is.
+            return panel.rows.count <= 5 ? fullDay(row) : Int(row.label).map { Format.number($0) } ?? ""
+        }
         guard let date = row.day else { return "" }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -285,7 +323,32 @@ private struct AskDayPanel: View {
     }
 
     private func spoken(_ row: AskExploration.Row) -> String {
-        zip(panel.labels, row.values).map { $0 + " " + panel.text($1) }.joined(separator: ", ")
+        zip(panel.labels, row.values).enumerated().map { index, side in
+            side.0 + " " + panel.text(side.1) + (row.people?[safe: index].map { ", " + Self.counted($0) } ?? "")
+        }
+        .joined(separator: ", ")
+    }
+
+    private static func counted(_ people: AskVisual.RetentionDay) -> String {
+        [String(localized: "回访") + " " + Format.number(people.returned),
+         String(localized: "已满 \(Format.number(people.day)) 天") + " " + Format.number(people.eligible)].joined(separator: ", ")
+    }
+
+    /// One side's share, with who came back of those the day is over for.
+    private func rate(_ index: Int, of row: AskExploration.Row) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            AskSide(name: panel.labels[safe: index] ?? "", index: index)
+            Spacer(minLength: 0)
+            if let people = row.people?[safe: index] {
+                Text(verbatim: Format.number(people.returned) + " / " + Format.number(people.eligible))
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Palette.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .accessibilityLabel(Text(verbatim: Self.counted(people)))
+            }
+            Text(verbatim: panel.text(row.values[index]))
+                .font(.headline.monospacedDigit()).foregroundStyle(Palette.ink)
+                .fixedSize()
+        }
     }
 
     @ViewBuilder private func legend(_ row: AskExploration.Row) -> some View {
@@ -303,7 +366,7 @@ private struct AskDayPanel: View {
 
     private func tint(_ column: Int, active: Bool) -> Color {
         if panel.labels.count == 1 { return active ? accent : Palette.ink.opacity(0.5) }
-        return column == 0 ? Palette.ink : accent
+        return AskSide.tint(column, accent: accent)
     }
 
     private func bars(_ values: [Double], size: CGSize, top: Double, active: Bool) -> some View {
@@ -480,6 +543,47 @@ private struct AskPartsPanel: View {
     private func number(_ amount: Double) -> some View {
         Text(verbatim: panel.text(amount)).font(.subheadline.monospacedDigit().weight(.bold))
             .foregroundStyle(Palette.ink).fixedSize()
+    }
+}
+
+/// The same names on two sides, each pair of bars on the scale of the largest.
+private struct AskVersusPanel: View {
+    let panel: AskExploration.Panel
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        let top = panel.rows.flatMap(\.values).max() ?? 0
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                ForEach(panel.labels.indices, id: \.self) { AskSide(name: panel.labels[$0], index: $0) }
+            }
+            .accessibilityHidden(true)
+            ForEach(panel.rows.indices, id: \.self) { i in
+                let item = panel.rows[i]
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: item.label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(item.values.indices, id: \.self) { side in
+                        HStack(spacing: 10) {
+                            ShareBar(share: top > 0 ? item.values[side] / top : 0, height: 7,
+                                     color: AskSide.tint(side, accent: accent), minimumWidth: 0)
+                            // As wide as the longest number, so every bar is drawn on the same scale.
+                            Text(verbatim: panel.text(top)).hidden()
+                                .overlay(alignment: .trailing) {
+                                    Text(verbatim: panel.text(item.values[side])).foregroundStyle(Palette.ink).fixedSize()
+                                }
+                                .font(.footnote.monospacedDigit().weight(.semibold))
+                                .fixedSize()
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: ([item.label] + zip(panel.labels, item.values).map { $0 + " " + panel.text($1) })
+                        .joined(separator: ", ")))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askVersusPanel")
     }
 }
 

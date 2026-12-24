@@ -40,6 +40,7 @@ struct Config: Hashable, Sendable {
         "gpt-6.1-terra": (1, 0.05, 0, 5),
         "gpt-6-luna": (0.1, 0.01, 0, 0.5),
         "claude-sonnet-5-5": (2, 0.1, 2.5, 10),
+        "claude-sonnet-5-6": (2, 0.1, 2.5, 10),
         "claude-haiku-5-5": (0.1, 0.01, 0.125, 0.5)
     ]
 

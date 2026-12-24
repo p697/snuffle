@@ -41,8 +41,9 @@ struct AskChartSelection: Hashable {
             let picked = charts.map { $0.focused(onDate: date, panel: charts.count == 1 ? panel : nil) }
             return picked.allSatisfy { $0.selection != nil } ? picked : charts
         }
-        if let day, charts.count == 1 {
-            return [charts[0].focused(onRetentionDay: day)]
+        if let day {
+            let picked = charts.map { $0.focused(onRetentionDay: day) }
+            return charts.count == 1 || picked.allSatisfy { $0.selection != nil } ? picked : charts
         }
         return charts
     }

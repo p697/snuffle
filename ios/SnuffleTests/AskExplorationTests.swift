@@ -66,6 +66,41 @@ final class AskExplorationTests: XCTestCase {
         XCTAssertEqual(Set((recent.items + middle.items + oldest.items).map(\.id)).count, turns.count * 2)
     }
 
+    func testAChartKeepsTheFormItStreamedInAndEitherReadNamesThePair() throws {
+        let done = try XCTUnwrap(AskPanelFixture.conversation("rates", demo: true, project: UUID()).turns.first)
+        let view = try XCTUnwrap(done.exploration(for: "a"))
+        var turn = done
+        turn.answer = nil
+        turn.status = .running
+        for index in turn.steps.indices { turn.steps[index].name = "r\(index + 1)" }
+        XCTAssertNil(turn.exploration(for: "a"))
+        XCTAssertEqual(turn.figure(named: "r2"), .chart("b"))
+        turn.figures = ["a": view, "b": view]
+        XCTAssertEqual(turn.exploration(for: "a"), view)
+        XCTAssertNil(turn.exploration(for: "b"))
+        XCTAssertEqual(turn.figure(named: "r1"), .chart("a"))
+        XCTAssertEqual(turn.figure(named: "r2"), .chart("a"))
+        // Kept with a stopped draft, so reopening it shows the same charts.
+        let stored = try JSONDecoder().decode(AskTurn.self, from: JSONEncoder().encode(turn))
+        XCTAssertEqual(stored.exploration(for: "a"), view)
+        // Finished, only the answer says how its charts show.
+        turn.answer = AskAnswer(answer: "[[chart1]]", charts: ["a"])
+        XCTAssertNil(turn.exploration(for: "a"))
+    }
+
+    func testAPairOfRetentionReadsTakesTheChosenDayToTheFollowUpTogether() throws {
+        let turn = try XCTUnwrap(AskPanelFixture.conversation("rates", demo: true, project: UUID()).turns.first)
+        let charts = turn.chartAttachments(try XCTUnwrap(turn.exploration(for: "a")))
+        var choice = AskChartSelection(day: 7)
+        choice.companionCallId = "b"
+        let picked = choice.applying(to: charts)
+        XCTAssertEqual(picked.map { $0.selection?["retentionDay"]?.int }, [7, 7])
+        XCTAssertTrue(picked.allSatisfy { choice.matches($0, in: picked) })
+        // A day only one side has reached is no shared condition.
+        choice.day = 60
+        XCTAssertEqual(choice.applying(to: charts), charts)
+    }
+
     func testOnlyTheCurrentAnswerProjectsTheOriginalStep() throws {
         let turn = try XCTUnwrap(AskPanelFixture.conversation("change", demo: true, project: UUID()).turns.first)
         let view = try XCTUnwrap(turn.exploration(for: "a"))

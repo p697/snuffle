@@ -101,6 +101,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
     /// An extra same-source day kept only when it was already part of this read.
     public internal(set) var alternateRevenue: AskRevenueComparison?
     public var ratings: [Rating]?
+    /// The one platform the read covers, as the cards name it: what tells two reads of the same measure apart.
+    public internal(set) var platform: String?
     /// A PostHog chart's tile (its kind, display and query) and the result read for it.
     public var insight: InsightTile?
     public var result: InsightResult?

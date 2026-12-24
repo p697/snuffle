@@ -28,7 +28,20 @@ enum AskPanelFixture {
             .init(label: String(localized: "登录"), values: [497]),
             .init(label: String(localized: "开始试用"), values: [112])
         ], partialLast: style == "partial")
+        let reached: [[(Int, Int, Int)]] = [[(1, 641, 5691), (3, 402, 5691), (7, 177, 5691), (14, 98, 4120), (30, 21, 1507)],
+                                            [(1, 2431, 22993), (3, 1288, 22993), (7, 470, 22993), (14, 236, 17804), (30, 52, 6310)]]
+        let sides = reached.map { $0.map { AskVisual.RetentionDay(day: $0.0, returned: $0.1, eligible: $0.2) } }
+        let rates = AskExploration.Panel(style: .rates, labels: platforms, rows: sides[0].indices.map { index in
+            .init(label: String(sides[0][index].day), values: sides.map { $0[index].rate }, people: sides.map { $0[index] })
+        }, period: "Day")
+        let versus = AskExploration.Panel(style: .versus, labels: platforms, rows: [
+            .init(label: String(localized: "首次打开"), values: [5691, 22993]), .init(label: String(localized: "登录"), values: [3315, 9870]),
+            .init(label: String(localized: "搜索"), values: [1204, 988]), .init(label: String(localized: "分享"), values: [310, 0])
+        ])
+        let paired = ["days", "fortnight", "history", "rates", "versus"].contains(style)
         let panel: AskExploration.Panel = switch style {
+        case "rates": rates
+        case "versus": versus
         case "change": change
         case "split": split
         case "stages", "partial": stages
@@ -36,9 +49,13 @@ enum AskPanelFixture {
         }
         func read(_ id: String, _ title: String, _ panel: AskExploration.Panel, column: Int = 0) -> AskStep {
             let points = panel.rows.map { AskVisual.Point(label: $0.label, value: $0.values[column]) }
-            let chart = AskVisual(kind: panel.style == .days ? .trend : .bars, points: points,
+            var chart = AskVisual(kind: panel.style == .days ? .trend : .bars, points: points,
                                   money: panel.money, currency: panel.currency, partialLast: panel.partialLast)
-            let header = panel.style == .days ? title + " · " + platforms[column] : title
+            if panel.style == .rates {
+                chart = AskVisual(kind: .retention, points: [], retention: .init(period: "Day", rows: [], mean: []))
+                chart.retentionDays = sides[column]
+            }
+            let header = panel.labels == platforms ? title + " · " + platforms[column] : title
             return AskStep(id: id, title: header, source: .posthog, projectId: project, query: "SELECT '\(id)'",
                            visual: chart, done: true, readAt: .now)
         }
@@ -50,8 +67,7 @@ enum AskPanelFixture {
         let text = UserDefaults.standard.string(forKey: "askPanelAnswer") ?? title
         let body = text + "\n[[chart1]]"
         var answer = AskAnswer(answer: body, charts: ["a"])
-        answer.exploration = AskExploration(callId: "a", panel: panel, detail: detail,
-                                            companionCallId: panel.style == .days ? "b" : nil)
+        answer.explorations = [AskExploration(callId: "a", panel: panel, detail: detail, companionCallId: paired ? "b" : nil)]
         if style == "split" {
             answer.cards = panel.rows.enumerated().map { index, item in
                 var card = AskCard(label: item.label, value: item.values[0], source: "posthog", callId: "a")
@@ -61,8 +77,8 @@ enum AskPanelFixture {
         }
         var turn = AskTurn(question: title, status: .done, answer: answer)
         turn.steps = [read("a", title, panel, column: panel.style == .change ? 1 : 0)]
+        if paired { turn.steps.append(read("b", title, panel, column: 1)) }
         if panel.style == .days {
-            turn.steps.append(read("b", title, panel, column: 1))
             turn.steps.append(read("sources", String(localized: "搜索"), split))
         }
         turn.seconds = 1.4

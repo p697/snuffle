@@ -70,7 +70,7 @@ extension AskThread {
     public func citedEarlier(by answer: AskAnswer) -> [String: Origin] {
         guard origins != nil else { return [:] }
         var ids = Set(answer.charts + answer.cards.flatMap { [$0.callId, $0.previousCallId].compactMap { $0 } })
-        if let display = answer.exploration, ids.contains(display.callId) {
+        for display in answer.explorations ?? [] where ids.contains(display.callId) {
             if let id = display.companionCallId { ids.insert(id) }
             if let id = display.detail?.callId { ids.insert(id) }
         }

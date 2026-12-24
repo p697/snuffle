@@ -560,6 +560,7 @@ whole object:
 
 ```json
 {
+  "aboutCharts": [],
   "answer": "主要是 Android 少了。\n\nAndroid 7 日新增 12[1]，上 7 天 41；iOS 基本持平，46[2] 对 53。\n[[r2]]\n\n有人说新版一打开就闪退。\n[[r3.2]]",
   "cards": [{
     "label": "Android 7 日新增",
@@ -574,7 +575,6 @@ whole object:
     "previousCallId": "r2.rows.0.2"
   }],
   "summaryParagraphs": 0,
-  "panels": [],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "choices": [],
@@ -634,15 +634,20 @@ whole object:
   nothing is published without the person sending it. A review listed here but not placed shows after the text.
 - `summaryParagraphs` is zero unless a longer investigation starts with a self-contained answer of one
   or two paragraphs. It does not replace or truncate the original text.
-- Optional `panels` select how to present one existing chart. An empty or unsupported selection uses the
-  original figure. The phone accepts up to two selections containing `ref`, `view`, zero-based numeric
+- `aboutCharts` selects how to present one existing chart. An empty or unsupported selection leaves the form the
+  read itself calls for. The fields are written in the order of their names, so this one arrives before `answer`:
+  the phone settles how every chart of the question shows before the first word, and a chart keeps that form when
+  the answer finishes. A selection written after the text is ignored. The phone accepts up to two selections containing `ref`, `view`, zero-based numeric
   `columns`, display `labels`, `question` and `text`. The first must resolve to an authorized chart included
   in the answer. A second can offer one inline local question, using another projection for that project
   or a short `note`. A note on the main chart can use plain prose. A single `{value}` in a note can also
   reference a numeric cell from an authorized table using `columns: [row, column]` (both zero-based).
-  No script, URL, tool execution or new read is permitted. An eligible pair of adjacent platform charts
-  with the same project, source, population filters, dates and calendar can share a single day axis.
-  The answer retains both original step IDs. A single daily PostHog trend can also supply both series
+  No script, URL, tool execution or new read is permitted. When a question reads one measure once for each of
+  two platforms, or two values of one condition (`metric_daily`, `retention` or `events`), with the same project, filters, dates and calendar, the
+  phone draws the two reads as one chart, whichever of them the text places and however far apart. Retention
+  compares the days or weeks both have completed. Events compare the names most people did on either side, and
+  only when both counts are known: a list cut at its limit is never read as zero. Three platforms or more keep
+  their own charts. The answer retains both original step IDs. A single daily PostHog trend can also supply both series
   when the event, math and date axis agree. Ambiguous queries retain the original PostHog rendering.
   Two named count groups may include `summary.dayAndTwoGroups`, with the latest complete day and
   a unique change of leader in source order. Ties do not establish a new leader.

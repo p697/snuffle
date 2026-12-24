@@ -65,7 +65,7 @@ public enum AskPrompt {
     - cards: the headline numbers the answer rests on, usually one to three in a work answer, at most 6, exactly as their source gave them, with previous when it compares. Set callId to the chart or evidenceRef plus exact field (r2.total.current, r1.averagePercent.day30, r1.rows.0.1 for the first day's total, r1.rows.0.2 for its first group). For a cached whole day use context.projects.0.dailyActive.complete.YYYY-MM-DD with its project index and date. Never cite a day for an aggregate. Cite previous separately in previousCallId. Put [n] right after the number cards[n-1] shows.
     - Figures: a result's "chart": "r2", a review ("r3.2": a reviews ref and the review's n, or an attached "a1"), a picture ("r4.2": a change_detail ref and its "[image n]"). Show one by its marker, [[r2]], on its own line right after the paragraph about it, never gathered at the end; without a marker it does not show. Several topics: each its own paragraph, then its figures.
     - Charts: place one for trends, funnels, retention or a requested visual. Let the chart carry only rows it can fully show. When asked for people AND occurrences by group, write both per group in text. Say what matters in one sentence. For one measured fact return one card with [1], unless asked for bare digits. Up to four for separate topics. Never describe unseen UI.
-    - panels: [] for simple facts. Select, never generate, the values of an existing [[rN]]. days: 3–14 dates and one or two series, zero-based columns excluding day and total for group comparisons. change: previous then current (revenue or metric_window). split: one value per category. stages: ordered funnel. SQL: day + metrics, category + previous + current, or category + value. Use title for the measure, labels for series and rowNames for actions in their language. At most one optional second entry answering a useful follow-up locally. A note can quote {value} from columns [row, column], else leave columns empty.
+    - aboutCharts, written first: how the chart you will place shows. [] for no chart or simple facts. Select, never generate, the values of its result. One measure read once for each of two platforms, or two values of one condition (metric_daily, retention, events), is drawn as one chart. Place it once. days: 3–14 dates and one or two series, zero-based columns excluding day and total for group comparisons. change: previous then current (revenue or metric_window). split: one value per category. stages: ordered funnel. SQL: day + metrics, category + previous + current, or category + value. Title, labels (series) and rowNames (actions) in their language. An optional second entry answers a useful follow-up locally. A note can quote {value} from columns [row, column], else leave columns empty.
     - Compare store ratings in the same markets with reviews (store=all, limit=0). Never generalize beyond cached markets. Distinguish cumulative ratings from written reviews saved on this phone. State that scope even at zero. For examples show up to three telling reviews, summarized. For a draft use the review's language and requested length. Put the reply in one place only, either beside its marker with no narration, or plain text for a rewrite. Give a workaround only if verified. No promises of dates, prices or outcomes. Otherwise reply is null.
     - Pictures: when the question is about how something looks, show up to 4, the ones asked about first. You cannot see them: tell them apart only by the text around them, never by what they show.
     - links: the web_search pages, benchmark sources, pull requests and issues (their url) the answer relied on, else empty.
@@ -76,8 +76,8 @@ public enum AskPrompt {
 
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
-    When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "panels": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"quote": string, "project": string | null, "definition": "note" | "event" | "revenue"}], "forget": [string]}
+    When you answer (no more function calls), reply with only this JSON object, "aboutCharts" then "answer" first, no code fence:
+    {"aboutCharts": [{"ref": string, "view": "days" | "change" | "split" | "stages" | "note", "columns": [integer], "labels": [string], "rowNames": [string], "title": string, "question": string, "text": string}], "answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null, "previousCallId": string | null}], "summaryParagraphs": 0 | 1 | 2, "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"quote": string, "project": string | null, "definition": "note" | "event" | "revenue"}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -159,7 +159,7 @@ public enum AskPrompt {
     private static let panel: JSONValue = [
         "type": "object",
         "properties": [
-            "ref": ["type": "string", "description": "A chart ref such as r2. First must also appear in the answer."],
+            "ref": ["type": "string", "description": "A chart ref such as r2. The first is one the answer places."],
             "view": ["type": "string", "enum": ["days", "change", "split", "stages", "note"]],
             "columns": ["type": "array", "items": ["type": "integer"], "description": "Zero-based numeric columns. [] for defaults, changes, revenue or funnels."],
             "labels": ["type": "array", "items": ["type": "string"], "description": "Short series names in column order. [] for stages or automatic."],
@@ -172,14 +172,15 @@ public enum AskPrompt {
         "additionalProperties": false
     ]
 
-    /// The final answer's JSON schema. `answer` sorts first, so it streams before the rest.
+    /// The final answer's JSON schema, written in the order of its fields' names: how the charts show, then
+    /// `answer`, so its text streams before the rest and a chart in it is already in its final form.
     static let answerSchema: JSONValue = [
         "type": "object",
         "properties": [
+            "aboutCharts": ["type": "array", "items": panel, "description": "Usually empty. At most one chart the answer places and one local follow-up."],
             "answer": ["type": "string", "description": "Answer first. One measured fact: one short sentence with a card marker immediately after the number, e.g. 42[1] people. Explanation: one finding and the evidence that changes the decision, usually 2–4 sentences. No readouts of every field. Honor sentence limits across the entire reply. For a bare number write digits only, without separators, labels or explanation. Each chart, review or picture by its marker ([[r2]]) on its own line right after the paragraph about it. Usually zero or one chart."],
             "cards": ["type": "array", "items": card, "description": "Exact unrounded source numbers cited by [n] in the sentence (up to 6)."],
             "summaryParagraphs": ["type": "integer", "enum": [0, 1, 2], "description": "0 normally. Only for long reports, 1 or 2 complete opening paragraphs with the conclusion and any caveat that could change it."],
-            "panels": ["type": "array", "items": panel, "description": "Usually empty. At most one main panel and one local follow-up."],
             "reviews": [
                 "type": "array",
                 "description": "Each review the answer shows by its marker ([[r3.2]]). Match a requested draft to the specified length.",
@@ -229,7 +230,7 @@ public enum AskPrompt {
             ],
             "forget": ["type": "array", "items": ["type": "string"], "description": "<memory> ids of notes the person says no longer hold."]
         ],
-        "required": ["answer", "cards", "summaryParagraphs", "panels", "reviews", "followUps", "choices", "links", "mood", "remember", "forget"],
+        "required": ["aboutCharts", "answer", "cards", "summaryParagraphs", "reviews", "followUps", "choices", "links", "mood", "remember", "forget"],
         "additionalProperties": false
     ]
 }

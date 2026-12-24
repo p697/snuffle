@@ -2,6 +2,11 @@ import Foundation
 import Testing
 @testable import SnuffleKit
 
+extension AskAnswer {
+    /// The first chart's form: most of these answers place one.
+    var exploration: AskExploration? { explorations?.first }
+}
+
 @Suite("Ask: constrained native presentations")
 struct AskProjectionTests {
     private static let project = UUID()
@@ -28,7 +33,7 @@ struct AskProjectionTests {
     }
 
     private func answer(_ plans: [JSONValue], extra: AskThread.Step? = nil, place: Bool = true) throws -> AskAnswer {
-        let raw: JSONValue = ["answer": .string(place ? "Here.\n[[r1]]" : "Only text."), "panels": .array(plans)]
+        let raw: JSONValue = ["answer": .string(place ? "Here.\n[[r1]]" : "Only text."), "aboutCharts": .array(plans)]
         let data = try JSONEncoder().encode(raw)
         let read = try #require(AskAnswer.read(String(decoding: data, as: UTF8.self), pages: [:]))
         #expect(read.exploration == nil)
@@ -176,7 +181,7 @@ struct AskProjectionTests {
         detail.set("text", "There were {value} in all.")
         let complete: JSONValue = ["columns": ["day", "total"], "rows": [["2026-02-27", 27]]]
         next.earlier?["second"] = AskContext.encode(complete)
-        let raw: JSONValue = ["answer": "Here.\n[[r1]]", "panels": .array([Self.selection, detail])]
+        let raw: JSONValue = ["answer": "Here.\n[[r1]]", "aboutCharts": .array([Self.selection, detail])]
         let input = try #require(AskAnswer.read(AskContext.encode(raw), pages: [:]))
         let checked = input.verified(in: next)
         #expect(checked.exploration?.detail?.callId == "second")
@@ -266,7 +271,7 @@ struct AskProjectionTests {
         for picks: JSONValue in [[1], [1, 2], [8, 99]] {
             var plan = Self.selection
             plan.set("columns", picks)
-            let raw: JSONValue = ["answer": "[[r1]]", "panels": .array([plan])]
+            let raw: JSONValue = ["answer": "[[r1]]", "aboutCharts": .array([plan])]
             let read = try #require(AskAnswer.read(AskContext.encode(raw), pages: [:]))
             let trusted = try read.verified(in: AskEvidenceTests.thread([step(body)]))
             #expect(trusted.exploration?.panel.rows.last?.values == [7, 16])
@@ -281,7 +286,7 @@ struct AskProjectionTests {
         ]
         var thread = try AskEvidenceTests.thread([step(result)])
         thread.question = "Compare Android and iOS each day."
-        let raw = #"{"answer":"[[r1]]","panels":[{"ref":"r1","view":"days","columns":[],"labels":[]}]}"#
+        let raw = #"{"answer":"[[r1]]","aboutCharts":[{"ref":"r1","view":"days","columns":[],"labels":[]}]}"#
         let answer = try #require(AskAnswer.read(raw, pages: [:]))
         let display = try #require(answer.verified(in: thread).exploration)
         #expect(display.panel.labels == ["Android", "iOS"])
@@ -292,9 +297,26 @@ struct AskProjectionTests {
         #expect(AskAnswer(answer: "[[r1]]").verified(in: thread).exploration == nil)
     }
 
+    @Test func aLabelTakesTheColumnItNamesWhenTheModelMiscounts() {
+        let body: JSONValue = [
+            "breakdown": "property", "columns": ["day", "total", "web", "mobile_android", "mobile_ios"],
+            "rows": [["2026-02-27", 37, 20, 10, 7], ["2026-02-28", 26, 12, 9, 5], ["2026-03-01", 32, 14, 10, 8]]
+        ]
+        func show(_ columns: JSONValue, _ labels: JSONValue) -> AskExploration.Panel? {
+            AskProjection.panel(["view": "days", "columns": columns, "labels": labels], tool: "metric_daily", body: body)
+        }
+        for columns: JSONValue in [[3, 2], [4, 3], [2, 3]] {
+            #expect(show(columns, ["iOS", "Android"])?.rows.first?.values == [7, 10])
+        }
+        // A name the data does not have cannot be checked, so the column says what it is.
+        #expect(show([2, 4], ["Browser", "iOS"])?.labels == ["web", "iOS"])
+        #expect(show([4, 3], ["Phones", "iOS"]) == nil)
+        #expect(show([1], ["New users"])?.labels == ["New users"])
+    }
+
     @Test func invalidInstructionsKeepTheOriginalChart() throws {
         for (field, value): (String, JSONValue) in [
-            ("view", "script"), ("ref", "r8"), ("action", "app_change"), ("values", [900]),
+            ("view", "script"), ("action", "app_change"), ("values", [900]),
             ("labels", ["Next", "Classic"]), ("labels", ["fake://data", "Team"]), ("labels", ["A", "A"]), ("columns", [1, 2]),
             ("columns", [0, 1]), ("columns", [2, 2]), ("columns", [4, 9]), ("columns", [true, 3]),
             ("columns", [2.5, 3]), ("columns", [3, 4, 5])
@@ -304,6 +326,10 @@ struct AskProjectionTests {
             let result = try answer([selection])
             #expect(result.exploration == nil && result.charts == ["daily"])
         }
+        // A selection of nothing on the phone leaves the chart as the read itself calls for.
+        var unknown = Self.selection
+        unknown.set("ref", "r8")
+        #expect(try answer([unknown]).exploration?.panel.labels == ["classic", "next"])
         for text in ["There were 900 today", "Visit https://example.org", "a\nb", "[[r4]]", String(repeating: "x", count: 300)] {
             var note = Self.note
             note.set("text", .string(text))
@@ -412,8 +438,138 @@ struct AskProjectionTests {
             let separate = text.verified(in: AskEvidenceTests.thread([first, other]))
             #expect(separate.charts == ["ios", "android"] && separate.exploration == nil)
         }
-        let narrative = AskAnswer(answer: "First\n[[r1]]\nThen\n[[r2]]")
-        #expect(narrative.verified(in: AskEvidenceTests.thread([first, second])).charts.count == 2)
+        // Written about one at a time, or with only one of them placed, they are still one comparison.
+        let narrative = AskAnswer(answer: "First\n[[r1]]\nThen\n[[r2]]").verified(in: AskEvidenceTests.thread([first, second]))
+        #expect(narrative.answer == "First\n[[chart1]]\nThen" && narrative.explorations == [view])
+        let one = AskAnswer(answer: "Second\n[[r2]]").verified(in: AskEvidenceTests.thread([first, second]))
+        #expect(one.charts == ["ios"] && one.explorations == [view])
+        #expect(AskEvidenceTests.thread([first, second]).citedEarlier(by: one).isEmpty)
+        // A third platform makes it no pair.
+        let three = AskAnswer(answer: "All\n[[r1]]\n[[r2]]\n[[r3]]").verified(in: AskEvidenceTests.thread([first, second, try series("web")]))
+        #expect(three.charts == ["ios", "android", "web"] && three.explorations == nil)
+    }
+
+    private static func retention(_ platform: String, name: String, days: [AskVisual.RetentionDay]?, mean: [Double?] = [1, 0.4, 0.2],
+                                  arguments extra: [String: JSONValue] = [:], project: UUID = Self.project) -> AskThread.Step {
+        let day = InsightResult.day("2026-11-02")
+        let row = InsightResult.Retention.Row(date: day, size: 100, rates: mean, partial: nil)
+        var visual = AskVisual(kind: .retention, points: [], retention: .init(period: days == nil ? "Week" : "Day", rows: [row], mean: mean))
+        visual.retentionDays = days
+        visual.platform = name
+        let body: JSONValue = ["project": .string(String(project.uuidString.lowercased().suffix(8)))]
+        return .init(callId: platform, name: "retention", arguments: .object(["platform": .string(platform), "from": "2026-11-01"].merging(extra) { $1 }),
+                     output: AskContext.encode(body), visual: visual, source: .posthog, projectId: project)
+    }
+
+    @Test func retentionOfTwoPlatformsIsOneChartOnTheDaysBothHaveReached() throws {
+        let ios = Self.retention("app:ios", name: "iOS", days: [.init(day: 1, returned: 12, eligible: 100), .init(day: 7, returned: 3, eligible: 90)])
+        let android = Self.retention("app:android", name: "Android", days: [
+            .init(day: 1, returned: 11, eligible: 200), .init(day: 7, returned: 4, eligible: 200), .init(day: 30, returned: 1, eligible: 50)
+        ])
+        let raw = #"{"aboutCharts":[{"ref":"r2","view":"days","columns":[],"labels":[],"rowNames":[],"title":"Kept coming back","question":"","text":""}],"answer":"Close.\n[[r2]]"}"#
+        let answer = try #require(AskAnswer.read(raw, pages: [:])).verified(in: AskEvidenceTests.thread([ios, android]))
+        let view = try #require(answer.exploration)
+        #expect(answer.charts == ["app:ios"] && view.companionCallId == "app:android")
+        #expect(view.panel.style == .rates && view.panel.period == "Day" && view.panel.title == "Kept coming back")
+        #expect(view.panel.labels == ["iOS", "Android"] && view.panel.rows.map(\.label) == ["1", "7"])
+        #expect(view.panel.rows[1].values == [3.0 / 90, 0.02] && view.panel.rows[1].people?.map(\.eligible) == [90, 200])
+        #expect(view.panel.text(3.0 / 90) == Format.percent(0.033))
+        #expect(try JSONDecoder().decode(AskAnswer.self, from: JSONEncoder().encode(answer)) == answer)
+
+        let weekly = [Self.retention("app:ios", name: "iOS", days: nil, mean: [1, 0.4, 0.2, nil]),
+                      Self.retention("app:android", name: "Android", days: nil, mean: [1, 0.3, 0.1, 0.1])]
+        let weeks = try #require(AskProjection.pairs(in: AskEvidenceTests.thread(weekly)).first?.panel)
+        #expect(weeks.period == "Week" && weeks.rows.map(\.values) == [[0.4, 0.3], [0.2, 0.1]] && weeks.rows[0].people == nil)
+
+        let where_: JSONValue = [["property": "tier", "value": "pro"]]
+        for other in [
+            Self.retention("app:android", name: "Android", days: android.visual?.retentionDays, arguments: ["from": "2026-10-01"]),
+            Self.retention("app:android", name: "Android", days: android.visual?.retentionDays, arguments: ["start_where": where_]),
+            Self.retention("app:android", name: "Android", days: android.visual?.retentionDays, project: UUID()),
+            Self.retention("lib:ios", name: "iOS", days: android.visual?.retentionDays),
+            Self.retention("app:android", name: "Android", days: nil)
+        ] {
+            #expect(AskProjection.pairs(in: AskEvidenceTests.thread([ios, other])).isEmpty)
+        }
+    }
+
+    @Test func retentionOfTwoConditionValuesIsOneChartNamedAfterThem() throws {
+        func read(_ id: String, _ value: JSONValue, op: String = "=", name: String? = nil, returns: String? = nil,
+                  extra: [JSONValue] = []) -> AskThread.Step {
+            var step = Self.retention(id, name: "", days: [.init(day: 1, returned: 12, eligible: 100), .init(day: 7, returned: 3, eligible: 90)])
+            step.visual?.platform = name
+            step.arguments = ["from": "2026-11-01", "start": "signed_up", "use_activity": true, "return_platform": returns.map(JSONValue.string) ?? .null,
+                              "start_where": .array([["property": "client", "op": .string(op), "value": value]] + extra)]
+            return step
+        }
+        func labels(_ steps: AskThread.Step...) throws -> [String]? {
+            try AskProjection.pairs(in: AskEvidenceTests.thread(steps)).first?.panel.labels
+        }
+        let ios = read("a", "mobile_ios", name: "iOS", returns: "app:ios")
+        #expect(try labels(ios, read("b", "mobile_android", name: "Android", returns: "app:android")) == ["iOS", "Android"])
+        #expect(try labels(read("a", "web"), read("b", "mobile_", op: "starts_with")) == ["web", "mobile"])
+        #expect(try labels(read("a", "mobile_ios"), read("b", "mobile_android")) == ["iOS", "Android"])
+        #expect(try labels(read("a", "ios_beta"), read("b", "ios_store")) == ["ios_beta", "ios_store"])
+        // The legend would hide a second difference, or name the wrong side.
+        #expect(try labels(ios, read("b", "beta", name: "Android", returns: "app:android")) == nil)
+        #expect(try labels(read("a", "web", returns: "app:ios"), read("b", "mobile", returns: "other")) == nil)
+        #expect(try labels(read("a", "web", extra: [["property": "tier", "op": "=", "value": "pro"]]),
+                           read("b", "mobile", extra: [["property": "tier", "op": "=", "value": "free"]])) == nil)
+        #expect(try labels(read("a", "web"), read("b", "web", op: "!=")) == nil)
+        #expect(try labels(read("a", "web"), read("b", "mobile"), read("c", "desktop")) == nil)
+        #expect(try labels(read("a", 3), read("b", 4)) == nil)
+    }
+
+    @Test func eventsOfTwoPlatformsShareRowsOnlyWhenEveryCountIsKnown() throws {
+        func events(_ platform: String, _ rows: [JSONValue], more: Bool = false) -> AskThread.Step {
+            var body: JSONValue = ["project": .string(String(Self.project.uuidString.lowercased().suffix(8))),
+                                   "columns": ["event", "people", "times"], "rows": .array(rows)]
+            if more { body.set("more", true) }
+            var visual = AskVisual(kind: .bars, points: [.init(label: "a", value: 2), .init(label: "b", value: 1)])
+            visual.platform = platform
+            return .init(callId: platform, name: "events", arguments: ["platform": .string(platform), "days": 30],
+                         output: AskContext.encode(body), visual: visual, source: .posthog, projectId: Self.project)
+        }
+        let ios = events("iOS", [["chat_send", 50, 90], ["open_file", 20, 21]])
+        let android = events("Android", [["open_file", 60, 80], ["chat_send", 30, 40], ["share", 5, 5]])
+        let panel = try #require(AskProjection.pairs(in: AskEvidenceTests.thread([ios, android])).first?.panel)
+        #expect(panel.style == .versus && panel.labels == ["iOS", "Android"])
+        #expect(panel.rows.map(\.label) == ["open_file", "chat_send", "share"] && panel.rows.map(\.values) == [[20, 60], [50, 30], [0, 5]])
+        // The model names the rows of the read it selected; the other read's stay as they are.
+        let plan: JSONValue = ["ref": "r1", "view": "split", "columns": [1], "labels": [], "rowNames": ["Send a chat", "Open a file"], "title": "Used most"]
+        let named = AskProjection.figures([plan], in: AskEvidenceTests.thread([ios, android]))
+        #expect(named["Android"] == named["iOS"] && named["iOS"]?.panel.title == "Used most")
+        #expect(named["iOS"]?.panel.rows.map(\.label) == ["Open a file", "Send a chat", "share"])
+        #expect(named["iOS"]?.panel.rows.map(\.values) == panel.rows.map(\.values))
+        // Cut at its limit, iOS cannot say nobody shared.
+        let cut = events("iOS", [["chat_send", 50, 90], ["open_file", 20, 21]], more: true)
+        #expect(AskProjection.pairs(in: AskEvidenceTests.thread([cut, android])).isEmpty)
+    }
+
+    /// The form a chart has while the answer streams is the one it keeps, for every way a selection can arrive.
+    @Test func aChartShowsInItsFinalFormBeforeTheFirstWord() async throws {
+        let plan = #"[{"ref":"r1","view":"days","columns":[2,3],"labels":["A \"x\"","B"],"rowNames":[],"title":"Opens","question":"[a], \"b\"]","text":""}]"#
+        let answer = #""answer":"Here.\n[[r1]]","cards":[]"#
+        let thread = AskEvidenceTests.thread([try step(Self.days)])
+        for (message, title) in [("{\"aboutCharts\":\(plan),\(answer)}", "Opens"), ("{\"aboutCharts\":[],\(answer)}", nil), ("{\(answer)}", nil)] {
+            for size in [1, 7, 500] {
+                var text = AskAnswerText()
+                var shown = "", figures: [String: AskExploration]?
+                for start in stride(from: 0, to: message.count, by: size) {
+                    let part = text.push(String(message.dropFirst(start).prefix(size)))
+                    if !part.isEmpty, figures == nil { figures = AskProjection.figures(text.plans, in: thread) }
+                    shown += part
+                }
+                #expect(shown == "Here.\n[[r1]]")
+                let final = try #require(AskAnswer.read(message, pages: [:])).verified(in: thread)
+                #expect(final.exploration == figures?["daily"] && final.exploration?.panel.title == title)
+            }
+        }
+        // Written after the text, a selection comes too late to change what is on screen.
+        let late = try #require(AskAnswer.read("{\(answer),\"aboutCharts\":\(plan)}", pages: [:]))
+        let shown = AskProjection.figures([], in: thread)
+        #expect(late.verified(in: thread, shown: shown).exploration == shown["daily"])
+        #expect(try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"Old","charts":["a"],"exploration":{"callId":"a","panel":{"style":"split","labels":["n"],"rows":[],"money":false,"partialLast":false}}}"#.utf8)).exploration(of: "a")?.panel.style == .split)
     }
 
 }

@@ -59,11 +59,13 @@ enum AskRun {
             }
         }
         let failed = output == AskJSON.tooLarge
+        var visual = failed ? nil : outcome.visual
+        visual?.platform = AskOutput.side(call.arguments, in: project)
         var result = AskToolResult(
             callId: call.id, output: output, title: title,
             detail: outcome.detail, source: outcome.source ?? checked.source(project), sources: resolvedSources.isEmpty ? nil : resolvedSources,
             projectId: project.id, query: outcome.query,
-            failure: outcome.failure, visual: failed ? nil : outcome.visual, items: failed ? nil : items
+            failure: outcome.failure, visual: visual, items: failed ? nil : items
         )
         if AskInvestigation.metrics.contains(call.name) || AskInvestigation.store.contains(call.name), outcome.json["error"] == nil {
             result.canCheckChanges = project.links.contains { $0.connector == .github || $0.connector == .linear }
