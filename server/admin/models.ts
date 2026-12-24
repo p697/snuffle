@@ -8,6 +8,7 @@ const scenes: Record<(typeof FEATURES)[number], string> = {
 };
 const plans = { free: "免费", trial: "试用", pro: "Pro", lifetime: "买断" };
 const names: Record<string, string> = {
+  "claude-sonnet-5-6": "Claude Sonnet 5.6",
   "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-haiku-5-5": "Claude Haiku 5.5",
   "gpt-6-luna": "GPT-6 Luna", "gpt-6.1-terra": "GPT-6.1 Terra", "gpt-6.2-sol": "GPT-6.2 Sol",
 };

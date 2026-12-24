@@ -374,6 +374,28 @@ describe("settings", () => {
 describe("model assignments", () => {
   const target = { version: String(BASE_VERSION), route: "*/brief", arm: "luna", target: "claude-sonnet-5-5/high" };
 
+  it("upgrades both Sonnet defaults in one audited version and keeps the previous price multiplier", async () => {
+    const routes = ["*/ask", "*/task_ask"];
+    const version = await publishRules(rules => {
+      for (const key of routes) rules.routes[key][0].model = "claude-sonnet-5-5";
+    });
+    const body = async (v: number) => JSON.parse((await first<{ body: string }>("SELECT body FROM policies WHERE version = ?", v))!.body);
+    const previous = await body(version);
+    const migration = env.TEST_MIGRATIONS.find(m => m.name === "0008_sonnet_56.sql")!;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM models WHERE id = 'claude-sonnet-5-6'"),
+      env.DB.prepare("UPDATE models SET multiplier = 1.2 WHERE id = 'claude-sonnet-5-5'"),
+      ...migration.queries.map(q => env.DB.prepare(q)),
+    ]);
+    expect(await body(version)).toEqual(previous);
+    for (const key of routes) previous.routes[key][0].model = "claude-sonnet-5-6";
+    expect(await body(version + 1)).toEqual(previous);
+    expect(await all("SELECT old_value, new_value FROM admin_changes WHERE kind = 'policy'"))
+      .toEqual([{ old_value: version, new_value: version + 1 }]);
+    expect(await first("SELECT multiplier FROM models WHERE id = 'claude-sonnet-5-6'")).toEqual({ multiplier: 1.2 });
+    expect((await (await owner()).get("/models")).body).toContain("Claude Sonnet 5.6");
+  });
+
   it("publishes exactly the selected model and effort once, preserving the other arms and all quotas", async () => {
     const o = await owner();
     const current = async () => JSON.parse((await first<{ body: string }>("SELECT body FROM policies ORDER BY version DESC LIMIT 1"))!.body);
