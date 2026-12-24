@@ -118,7 +118,11 @@ enum AskProjection {
             return zip(platforms, values).allSatisfy { $1.localizedCaseInsensitiveContains($0) } ? platforms : nil
         }
         guard platformArguments.allSatisfy({ steps[0].arguments[$0] == steps[1].arguments[$0] }) else { return nil }
-        return names(values)
+        // "mobile_ios" beside "mobile_android" reads as the two systems.
+        let systems = values.compactMap { value in
+            value.lowercased().split { !$0.isLetter }.compactMap { ["ios": "iOS", "android": "Android"][$0] }.first
+        }
+        return (systems.count == 2 ? names(systems) : nil) ?? names(values)
     }
 
     private static func alias(_ platform: String?) -> String? {

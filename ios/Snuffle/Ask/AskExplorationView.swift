@@ -567,8 +567,12 @@ private struct AskVersusPanel: View {
                         HStack(spacing: 10) {
                             ShareBar(share: top > 0 ? item.values[side] / top : 0, height: 7,
                                      color: AskSide.tint(side, accent: accent), minimumWidth: 0)
-                            Text(verbatim: panel.text(item.values[side]))
-                                .font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(Palette.ink)
+                            // As wide as the longest number, so every bar is drawn on the same scale.
+                            Text(verbatim: panel.text(top)).hidden()
+                                .overlay(alignment: .trailing) {
+                                    Text(verbatim: panel.text(item.values[side])).foregroundStyle(Palette.ink).fixedSize()
+                                }
+                                .font(.footnote.monospacedDigit().weight(.semibold))
                                 .fixedSize()
                         }
                     }

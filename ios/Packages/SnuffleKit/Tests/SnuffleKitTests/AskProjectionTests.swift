@@ -508,6 +508,8 @@ struct AskProjectionTests {
         let ios = read("a", "mobile_ios", name: "iOS", returns: "app:ios")
         #expect(try labels(ios, read("b", "mobile_android", name: "Android", returns: "app:android")) == ["iOS", "Android"])
         #expect(try labels(read("a", "web"), read("b", "mobile_", op: "starts_with")) == ["web", "mobile"])
+        #expect(try labels(read("a", "mobile_ios"), read("b", "mobile_android")) == ["iOS", "Android"])
+        #expect(try labels(read("a", "ios_beta"), read("b", "ios_store")) == ["ios_beta", "ios_store"])
         // The legend would hide a second difference, or name the wrong side.
         #expect(try labels(ios, read("b", "beta", name: "Android", returns: "app:android")) == nil)
         #expect(try labels(read("a", "web", returns: "app:ios"), read("b", "mobile", returns: "other")) == nil)
