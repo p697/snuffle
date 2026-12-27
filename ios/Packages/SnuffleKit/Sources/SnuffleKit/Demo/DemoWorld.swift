@@ -78,6 +78,8 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         )
     ].map { project in
         var project = project
+        // Demo books are generated on the device calendar. Live workspaces inject their own default.
+        project.workspaceZone = .postHog
         if project.id == atlasId {
             project.setLink(.stripe, SourceLink(connector: .stripe, connectionId: demoAccount, resourceId: "demo", name: project.name, details: ["currency": .string("USD")]))
             project.metrics.revenue = .stripe
@@ -382,7 +384,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     /// Deterministic hourly (today + rolling 24h) and 7-day traffic curves for demo mode, matching the snapshot's own
     /// headline numbers and moving smoothly when `advance` adds new users, active people or page views.
     private func demoTraffic(for project: Project, snapshot: ProjectSnapshot, surfaces: [ProjectSurface], recent: [ProjectBoard.Day], scale: Double) -> TrafficSnapshot {
-        let clock = ProjectClock(now: simulatedNow, timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: simulatedNow, timeZoneIdentifier: project.reportingTimeZone)
         let hoursToday = max(1, min(24, clock.hoursSoFar))
         let hourStart = clock.todayStart.addingTimeInterval(Double(hoursToday - 1) * 3600)
         // Diurnal traffic weights across 24 hours (quiet overnight, peaks late morning & evening).

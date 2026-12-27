@@ -32,7 +32,7 @@ extension DemoWorld {
     static func activity(of order: Order, in project: Project, now: Date = Date()) -> PayerActivity? {
         guard order.count == nil, case .person(let payer) = person(of: order, now: now) else { return nil }
         var random = seeded(order.id + ":activity")
-        let clock = ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let calendar = clock.calendar
         let joined = calendar.dateComponents([.day], from: calendar.startOfDay(for: payer.firstSeen), to: clock.todayStart).day ?? 0
         let span = min(joined, PayerActivity.days - 1)

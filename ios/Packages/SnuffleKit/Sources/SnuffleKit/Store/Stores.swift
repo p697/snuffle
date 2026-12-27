@@ -3,18 +3,30 @@ import Synchronization
 
 /// The person's projects and connections (no secrets).
 public struct Workspace: Codable, Sendable, Equatable {
-    public var projects: [Project]
+    public var reportingZone: ReportingZone = .utc {
+        didSet {
+            guard reportingZone != oldValue else { return }
+            projects = projects.map { $0.inheriting(reportingZone) }
+        }
+    }
+    public var projects: [Project] {
+        didSet {
+            for index in projects.indices where projects[index].workspaceZone != reportingZone {
+                projects[index].workspaceZone = reportingZone
+            }
+        }
+    }
     public var connections: [Connection]
     /// 待你处理 on 总览: where it sits among the projects and what it holds.
     public var toDos: ToDoLayout
 
     public init(projects: [Project] = [], connections: [Connection] = [], toDos: ToDoLayout = ToDoLayout()) {
-        self.projects = projects
+        self.projects = projects.map { $0.inheriting(.utc) }
         self.connections = connections
         self.toDos = toDos
     }
 
-    enum CodingKeys: String, CodingKey { case projects, connections, accounts, toDos }
+    enum CodingKeys: String, CodingKey { case projects, connections, accounts, toDos, reportingZone }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -23,10 +35,22 @@ public struct Workspace: Codable, Sendable, Equatable {
         connections = try container.decodeIfPresent([Connection].self, forKey: .connections)
             ?? (try container.decodeIfPresent([LegacyAccount].self, forKey: .accounts) ?? []).map(\.connection)
         toDos = try container.decodeIfPresent(ToDoLayout.self, forKey: .toDos) ?? ToDoLayout()
+        let savedZone = try? container.decode(ReportingZone.self, forKey: .reportingZone)
+        reportingZone = savedZone ?? .utc
+        for index in projects.indices {
+            // Before this preference existed, saved start dates were midnight on the source calendar.
+            if savedZone == nil {
+                projects[index].workspaceZone = .postHog
+                projects[index] = projects[index].inheriting(.utc)
+            } else {
+                projects[index].workspaceZone = reportingZone
+            }
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(reportingZone, forKey: .reportingZone)
         try container.encode(projects, forKey: .projects)
         try container.encode(connections, forKey: .connections)
         try container.encode(toDos, forKey: .toDos)
@@ -170,7 +194,7 @@ public enum MetricsInUse {
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
         let rows = project.surfaceRows.isEmpty ? [] : [project.card.perSurface]
-        return Set(project.card.metrics + rows + board + subscriptions + (project.metrics.revenue == .stripe ? Metric.sales : []) + widgets).filter { $0.isAvailable(in: project) }
+        return Set(project.cardNumbers + rows + board + subscriptions + (project.metrics.revenue == .stripe ? Metric.sales : []) + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 

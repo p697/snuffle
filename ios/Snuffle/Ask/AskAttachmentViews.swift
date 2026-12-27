@@ -22,7 +22,7 @@ extension AskAttachment {
         let daily = snapshot.dailyActive
         guard daily.count >= 3 else { return nil }
         let zone = project.zone
-        let today = ProjectClock(now: snapshot.fetchedAt, timeZoneIdentifier: project.posthog?.timeZone).todayStart
+        let today = ProjectClock(now: snapshot.fetchedAt, timeZoneIdentifier: project.reportingTimeZone).todayStart
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let days = daily.indices.map { index in

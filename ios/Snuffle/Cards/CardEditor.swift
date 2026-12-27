@@ -14,6 +14,8 @@ struct CardEditor: View {
     @State private var draft: Project
     @State private var editing: CardEditing
     @State private var everywhere = false
+    @State private var foldedIDs: [String]?
+    @State private var applyFolded = false
     @State private var source: Analytics.CountingSource = .manual
     /// Numbers read here that the cache does not have under the counting being chosen, so the card shows them at once.
     @State private var measured = MeasuredNumbers()
@@ -23,6 +25,7 @@ struct CardEditor: View {
 
     init(project: Project) {
         original = project
+        _foldedIDs = State(initialValue: project.foldedMetricIDs)
         _draft = State(initialValue: project)
         _editing = State(initialValue: CardEditing(layout: project.card.visible(in: project)))
     }
@@ -31,6 +34,7 @@ struct CardEditor: View {
     private var shown: Project {
         var shown = draft
         shown.card = editing.layout
+        shown.foldedMetricIDs = foldedIDs
         return shown
     }
 
@@ -40,6 +44,10 @@ struct CardEditor: View {
                 header
                 ProjectCard(project: shown, preview: preview, editing: editing)
                     .shadow(color: Palette.shadow.opacity(0.1), radius: 17, y: 12)
+                if draft.posthog != nil && editing.layout.trend {
+                    FoldedRowEditor(project: shown, snapshot: preview, multiple: model.projects.filter { $0.posthog != nil }.count > 1,
+                                    ids: $foldedIDs, everywhere: $applyFolded)
+                }
                 if draft.posthog != nil { countingRow }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(String(localized: "版式"))
@@ -48,7 +56,7 @@ struct CardEditor: View {
                 if draft.posthog != nil { rowsGroup }
                 if model.workspace.projects.count > 1 {
                     CardGroup {
-                        Toggle("其他项目也这样显示", isOn: $everywhere)
+                        Toggle("所有项目用此展开布局", isOn: $everywhere)
                             .toggleStyle(InkToggleStyle())
                             .padding(.vertical, 6)
                         RowDivider()
@@ -208,7 +216,7 @@ struct CardEditor: View {
     /// The card's numbers, the people online beside its name, and the people numbers a surface's sheet shows changing.
     private var wanted: Set<Metric> {
         let people = draft.posthog != nil ? SurfaceSheet.impact + [.online] : []
-        return Set((editing.layout.metrics + people).filter { $0.isAvailable(in: draft) })
+        return Set((shown.cardNumbers + people).filter { $0.isAvailable(in: draft) })
     }
 
     /// Reads, after a pause, what neither the cache nor an earlier read has under the counting being chosen.
@@ -230,6 +238,12 @@ struct CardEditor: View {
         var edited = draft
         edited.card = editing.layout
         model.saveEdits(edited, from: original, source: source, everywhere: everywhere, dragged: editing.drops > 0, measured: measured.values(countedAs: draft.metrics))
+        if applyFolded || foldedIDs != original.foldedMetricIDs {
+            // Applying an untouched automatic row copies the visible choices, not each target's defaults.
+            let chosen = applyFolded && foldedIDs == nil && original.foldedMetricIDs == nil
+                ? shown.foldedMetrics.map(\.id) : foldedIDs
+            model.saveFoldedRow(chosen, for: draft.id, everywhere: applyFolded)
+        }
         dismiss()
     }
 }

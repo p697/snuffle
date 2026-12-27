@@ -26,7 +26,7 @@ extension LiveProvider {
     func askEvents(_ arguments: EventsTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         try AskQueries.check(platform: arguments.platform, settings: project.metrics)
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
         let sql = AskQueries.events(days: arguments.days, clock: clock, search: arguments.search, platform: arguments.platform, settings: project.metrics)
         switch await query(link, sql, name: "snuffle_ask_events") {
@@ -41,10 +41,10 @@ extension LiveProvider {
     }
 
     /// `event`'s properties, read at most once an hour (`EventCatalogs`), with the query when one was made.
-    private func catalog(_ link: PostHogLink, event: String, now: Date) async -> Result<(catalog: EventCatalog, query: String?), AskFailure> {
-        let key = EventCatalogs.key(link, event: event)
+    private func catalog(_ link: PostHogLink, zone: String?, event: String, now: Date) async -> Result<(catalog: EventCatalog, query: String?), AskFailure> {
+        let key = (zone ?? "UTC") + "/" + EventCatalogs.key(link, event: event)
         if let held = await EventCatalogs.shared.catalog(key, now: now) { return .success((held, nil)) }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: zone)
         let names: [String]
         do {
             names = try await withPostHog(link.connectionId) { try await $0.propertyNames(projectId: link.projectId, event: event) }
@@ -67,10 +67,10 @@ extension LiveProvider {
     }
 
     /// `measure` with its conditions and split checked against its event's properties; as it is without either.
-    private func checked(_ input: AskMeasure, settings: MetricSettings, link: PostHogLink, now: Date) async throws(ToolInvalid) -> Result<AskMeasure, AskFailure> {
-        let measure = try input.resolvingEvent(in: settings)
+    private func checked(_ input: AskMeasure, project: Project, link: PostHogLink, now: Date) async throws(ToolInvalid) -> Result<AskMeasure, AskFailure> {
+        let measure = try input.resolvingEvent(in: project.metrics)
         guard let event = measure.event, measure.filters.needsCatalog || measure.property != nil else { return .success(measure) }
-        switch await catalog(link, event: event, now: now) {
+        switch await catalog(link, zone: project.reportingTimeZone, event: event, now: now) {
         case .failure(let failure): return .failure(failure)
         case .success(let read):
             var measure = measure
@@ -82,10 +82,10 @@ extension LiveProvider {
 
     func askProperties(_ event: String, project: Project, now: Date) async -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        switch await catalog(link, event: event, now: now) {
+        switch await catalog(link, zone: project.reportingTimeZone, event: event, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let read):
-            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
             return AskOutput.catalog(read.catalog, project: project, query: read.query
                 ?? AskQueries.catalog(event: event, names: read.catalog.properties.map(\.name), clock: clock))
         }
@@ -93,10 +93,10 @@ extension LiveProvider {
 
     func askPropertyStats(_ arguments: PropertyStatsTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try AskSpan.resolve(arguments.range, defaultDays: 30, now: now, zone: clock.timeZone)
         let catalog: EventCatalog
-        switch await self.catalog(link, event: arguments.event, now: now) {
+        switch await self.catalog(link, zone: project.reportingTimeZone, event: arguments.event, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let read): catalog = read.catalog
         }
@@ -116,10 +116,10 @@ extension LiveProvider {
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         var measure = measure
-        switch try await checked(measure, settings: project.metrics, link: link, now: now) {
+        switch try await checked(measure, project: project, link: link, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let checked): measure = checked
         }
@@ -183,12 +183,12 @@ extension LiveProvider {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog else { return AskRun.noPostHog() }
         var measure = measure
-        switch try await checked(measure, settings: project.metrics, link: link, now: now) {
+        switch try await checked(measure, project: project, link: link, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let checked): measure = checked
         }
         guard let scan = AskQueries.scan(measure, settings: project.metrics) else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
         let sql = AskQueries.window(scan, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform, includeEventCounts: measure.includesEventCounts)
         switch await query(link, sql, name: "snuffle_ask_window") {
@@ -255,18 +255,18 @@ extension LiveProvider {
         try arguments.check(project.metrics)
         var arguments = arguments
         if let event = arguments.entryEvent(project.metrics), arguments.startFilters.needsCatalog {
-            switch await catalog(link, event: event, now: now) {
+            switch await catalog(link, zone: project.reportingTimeZone, event: event, now: now) {
             case .failure(let failure): return failure.outcome
             case .success(let read): arguments.startFilters = try read.catalog.check(arguments.startFilters)
             }
         }
         if let event = arguments.returning ?? project.metrics.activityEvent, arguments.returnFilters.needsCatalog {
-            switch await catalog(link, event: event, now: now) {
+            switch await catalog(link, zone: project.reportingTimeZone, event: event, now: now) {
             case .failure(let failure): return failure.outcome
             case .success(let read): arguments.returnFilters = try read.catalog.check(arguments.returnFilters)
             }
         }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let mondays = await weekStartsMonday(link)
         let span = try arguments.dates(clock: clock, mondays: mondays)
         let sql = AskQueries.retention(settings: project.metrics, span: span, mode: mondays ? 1 : 0, clock: clock, arguments: arguments)
@@ -289,7 +289,7 @@ extension LiveProvider {
     func askEngagement(_ arguments: EngagementTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         try AskQueries.check(platform: arguments.platform, settings: project.metrics)
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try EngagementTool.span(arguments.range, now: now, zone: clock.timeZone)
         let sql = AskQueries.engagement(settings: project.metrics, span: span, platform: arguments.platform, clock: clock)
         switch await query(link, sql, name: "snuffle_ask_engagement") {
@@ -309,7 +309,7 @@ extension LiveProvider {
 
     func askFunnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, throughEnd: Bool, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: clock.timeZone)
         var steps = steps
         for step in steps { try AskQueries.check(platform: step.platform, settings: project.metrics) }
@@ -319,7 +319,7 @@ extension LiveProvider {
         if !filteredEvents.isEmpty {
             let fetched = await withTaskGroup(of: (String, Result<(catalog: EventCatalog, query: String?), AskFailure>).self) { group in
                 for event in filteredEvents {
-                    group.addTask { (event, await self.catalog(link, event: event, now: now)) }
+                    group.addTask { (event, await self.catalog(link, zone: project.reportingTimeZone, event: event, now: now)) }
                 }
                 var results: [String: Result<(catalog: EventCatalog, query: String?), AskFailure>] = [:]
                 for await (event, result) in group { results[event] = result }
@@ -349,7 +349,7 @@ extension LiveProvider {
 
     func askTraffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
         let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: clock.timeZone)
         let sql = AskQueries.traffic(breakdown, span: span)
         switch await query(link, sql, name: "snuffle_ask_traffic") {

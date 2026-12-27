@@ -19,7 +19,7 @@ struct AskDemo: Sendable {
     var now: Date { world.simulatedNow }
 
     func clock(_ project: Project) -> ProjectClock {
-        ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
+        ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
     }
 
     private var mondays: Bool { Calendar.current.firstWeekday == 2 }

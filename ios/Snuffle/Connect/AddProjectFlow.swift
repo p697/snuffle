@@ -523,7 +523,7 @@ private struct ConnectedPage: View {
     private func loadPreview() async {
         loading = true
         let project = session.finished
-        let result = await model.provider.refresh(project, metrics: Set(project.card.metrics), previous: nil)
+        let result = await model.provider.refresh(project, metrics: Set(project.cardNumbers), previous: nil)
         preview = result.snapshot
         if session.project.metrics.surfaces == nil, let found = result.surfaces {
             foundSurfaces = found

@@ -18,6 +18,8 @@ struct ProjectCard: View {
     var editing: CardEditing?
     /// Highlighted as the active project in dual-pane Master-Detail on iPhone Duo inner landscape.
     var selected = false
+    /// A long card's context preview must leave room for its menu.
+    var menuPreview = false
 
     var body: some View {
         let isPreview = preview != nil || previewLoading || editing != nil
@@ -25,7 +27,7 @@ struct ProjectCard: View {
         let fade = model.replayingOverview ? model.replayFade : model.markFade
         CardContent(
             project: project, editing: editing, isPreview: isPreview,
-            selected: selected, collapsed: !isPreview && model.isCollapsed(project.id),
+            selected: selected, collapsed: !isPreview && (menuPreview || model.isCollapsed(project.id)),
             snapshot: preview ?? model.snapshot(project.id),
             loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
             change: change,
@@ -106,7 +108,7 @@ struct CardContent: View, Equatable {
 
     private func computeWhys(for layout: CardLayout) -> [Metric: AskSuggestions.Suggestion] {
         guard !isPreview, ask != nil, !locked, !loading else { return [:] }
-        let read = layout.metrics.filter { snapshot?.staleNote(for: $0, in: project) == nil }
+        let read = (collapsed ? project.foldedMetrics : layout.metrics).filter { snapshot?.staleNote(for: $0, in: project) == nil }
         return Dictionary(
             AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.map { ($0.metric, $0.suggestion) },
             uniquingKeysWith: { first, _ in first }
@@ -121,12 +123,12 @@ struct CardContent: View, Equatable {
         let displayedRows = layout.displayRows(deduplicatingTraffic: showsTraffic && editing == nil)
         let selectedSurface = selectedSurfaceId.flatMap { id in rows.first { $0.id == id } }
         let whysByMetric = computeWhys(for: layout)
-        let whySuggestions = layout.metrics.compactMap { whysByMetric[$0] }
+        let whySuggestions = (collapsed ? project.foldedMetrics : layout.metrics).compactMap { whysByMetric[$0] }
         let foldable = showsTraffic && !isPreview && !locked
         VStack(alignment: .leading, spacing: adaptive.isShortHeight && !isPreview ? 9 : 12) {
             header(foldable: foldable)
             if foldable && collapsed {
-                let summary: [Metric] = [.newUsers, .activeToday, project.revenueConnector == nil ? .totalUsers : .revenue]
+                let summary = project.foldedMetrics
                 stats(rows: [summary], whys: whysByMetric)
             } else {
                 heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)

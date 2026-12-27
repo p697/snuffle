@@ -200,7 +200,7 @@ extension Metric.ReferenceText.Tone {
 
 extension Project {
     /// The zone the project's days start in.
-    var zone: TimeZone { posthog.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current }
+    var zone: TimeZone { reportingTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
 
     /// "UTC" when the project's days start at another hour than the phone's, so a "today" that ends at 8 in the
     /// morning is never a surprise; nil when they start together.
@@ -208,6 +208,7 @@ extension Project {
         let now = Date()
         guard posthog != nil, zone.secondsFromGMT(for: now) != TimeZone.current.secondsFromGMT(for: now) else { return nil }
         if zone.secondsFromGMT(for: now) == 0 { return "UTC" }
+        if zone.identifier == "Asia/Shanghai" { return "UTC+8" }
         return zone.localizedName(for: .shortGeneric, locale: .current) ?? zone.identifier
     }
 }

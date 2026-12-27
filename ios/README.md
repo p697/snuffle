@@ -134,6 +134,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   surface in place. A people number can also be counted for one surface (`Metric.surface`), and
   each number on the card can be renamed there (`CardLayout.names`). Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
+  Snuffle's people queries, charts, comparisons and PostHog event revenue default to UTC, including on upgrade.
+  设置 › 统计时区 chooses a fixed zone or follows each PostHog source. 项目设置 can override this or return to the
+  workspace default. The source zone stays separate. A preference change recomputes affected days and invalidates
+  old readings. RevenueCat and Stripe retain UTC, and native PostHog dashboard tiles keep their source settings.
+  With the traffic curve on, 编辑卡片 › 收起时显示 edits three independent slots. Tap to replace, drag or pick
+  another occupied slot to swap. The toggle in this group copies just that row. Missing sources fall back to
+  available people metrics. Reset restores the adaptive third slot (revenue when available, otherwise total users).
   Revenue comes from one source per project (收入从哪来, `Money/RevenueSource.swift`), opened from project settings,
   the 口径 page and the top right of the 收入 tab (one project, or a list of them), each choice showing today's amount.
   RevenueCat or Stripe takes over when connected. With PostHog alone, revenue is counted by the event that carries

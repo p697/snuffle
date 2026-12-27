@@ -62,6 +62,7 @@ struct RefreshAllIntent: AppIntent {
             projects = workspace?.projects ?? []
             connections = workspace?.connections ?? []
         }
+        _ = cache.discardMismatchedDays(for: projects)
         let widgets = SharedContainer.widgetMetrics()
         var found: [UUID: [ProjectSurface]] = [:]
         let included = projects.filter(\.includeInRefresh)

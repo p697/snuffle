@@ -34,7 +34,7 @@ public struct PostHogLink: Hashable, Sendable {
     public var connectionId: UUID
     public var projectId: Int
     public var projectName: String
-    /// IANA identifier from the PostHog project; "today" starts at midnight here.
+    /// Original IANA identifier from PostHog, independent of the local reporting preference.
     public var timeZone: String
     /// The PostHog project's base currency ("USD"), which its revenue charts count in; read with each refresh.
     public var baseCurrency: String?
