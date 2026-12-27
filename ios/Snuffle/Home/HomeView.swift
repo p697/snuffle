@@ -328,7 +328,11 @@ struct HomeView: View {
                 if canReorder { reorderButton }
             }
         } preview: {
+            // UIKit hosts the context preview outside the scene's SwiftUI environment.
             ProjectCard(project: project, menuPreview: true)
+                .environment(model)
+                .environment(\.adaptive, adaptive)
+                .environment(\.accent, model.settings.accent.color)
                 .frame(width: min(380, max(1, (adaptive.overlayWidth ?? adaptive.contentWidth) - 32)))
                 .fixedSize(horizontal: false, vertical: true)
                 .allowsHitTesting(false)
