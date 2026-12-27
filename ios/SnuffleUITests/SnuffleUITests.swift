@@ -309,6 +309,13 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "cat-wardrobe-\(language)")
     }
 
+    private func revealReviewActions(_ app: XCUIApplication) {
+        // Bring the translation button above the floating tabs, away from the cat.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -156)), withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertTrue(app.buttons["catNudgeDismiss"].waitForNonExistence(timeout: 3))
+    }
+
     /// Reviews in another language read translated, with the original a tap away; where translating fails the card
     /// offers the system's sheet; a reply goes out in the reviewer's language. `-fakeTranslation` stands in for Google.
     func testReviewTranslation() {
@@ -317,6 +324,7 @@ final class SnuffleUITests: XCTestCase {
         let original = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'original-'")).firstMatch
         XCTAssertTrue(original.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '[译]'")).firstMatch.exists)
+        revealReviewActions(app)
         attach(app, name: "reviews-translated")
         original.tap()
         XCTAssertEqual(original.label, "看译文")
@@ -357,10 +365,7 @@ final class SnuffleUITests: XCTestCase {
         let body = app.staticTexts["reviewBody-d1"]
         XCTAssertTrue(body.label.contains("dos cuadernos"), body.label)
         XCTAssertTrue(body.label.contains("Pago por la app"), body.label)
-        // Bring the translation button above the floating tabs, away from the cat.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -156)), withVelocity: .slow, thenHoldForDuration: 0.15)
-        XCTAssertTrue(app.buttons["catNudgeDismiss"].waitForNonExistence(timeout: 3))
+        revealReviewActions(app)
         attach(app, name: "es-demo-review")
         original.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(body.label.contains("two notebooks"), body.label)

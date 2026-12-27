@@ -2152,11 +2152,13 @@ final class AppModel {
                 workspace.connections = Array(accounts.values)
                 SharedContainer.workspace.save(workspace)
             }
-            if arguments.contains("-samplePostHogReconnect"), let project = seeded.first, let link = project.posthog {
+            if arguments.contains("-samplePostHogReconnect"), let project = workspace.projects.first, let link = project.posthog {
                 let account = Connection(id: link.connectionId, connector: .posthog, title: "studio@example.com", subtitle: "")
                 workspace.connections.append(account)
                 let failure = SourceFailure(connector: .posthog, message: "", kind: .unauthorized)
-                cache.snapshots[project.id] = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now, failures: [failure])
+                // Keep the simulated sign-in failure through launch-time reporting day reconciliation.
+                let clock = ProjectClock(now: .now, timeZoneIdentifier: project.reportingTimeZone)
+                cache.snapshots[project.id] = ProjectSnapshot(projectId: project.id, fetchedAt: clock.now, dayStart: clock.todayStart, failures: [failure])
                 if let sourceProblem { show(.problem(sourceProblem)) }
             }
         }
