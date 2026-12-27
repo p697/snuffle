@@ -82,7 +82,7 @@ enum AskOutput {
     static func quoted(_ text: String) -> String { "'\(text)'" }
 
     static func zone(_ project: Project) -> TimeZone {
-        project.posthog.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current
+        project.reportingTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current
     }
 
     /// A platform as the card names it: a surface's title, or the value of the project's own platform property.

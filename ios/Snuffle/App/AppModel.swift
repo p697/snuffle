@@ -245,6 +245,7 @@ final class AppModel {
         feedback.soundOn = settings.sound
         if settings.demoMode { startDemo() }
         applyLaunchArguments()
+        reconcileReportingDays()
         reviews.demoMode = { [unowned self] in settings.demoMode }
         reviews.refreshing = { [unowned self] in isRefreshing }
         reviews.stampStreak = { [unowned self] in streakStamps += 1 }
@@ -875,8 +876,14 @@ final class AppModel {
     /// Keeps what a read of `project` found, and the settings it learned on the way.
     @discardableResult
     private func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
+        guard projects.first(where: { $0.id == project.id })?.reportingTimeZone == project.reportingTimeZone else {
+            return cache.snapshots[project.id] ?? result.snapshot
+        }
         adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
         adoptSurfaces(result.surfaces, for: project.id)
+        guard projects.first(where: { $0.id == project.id })?.reportingTimeZone == project.reportingTimeZone else {
+            return result.snapshot
+        }
         var result = result
         if let changed = stripeRevenueChangedAt[project.id], result.snapshot.fetchedAt < changed {
             // A read started before the source changed must not land the other account's money.
@@ -1279,19 +1286,58 @@ final class AppModel {
 
     // MARK: Workspace
 
-    /// Follows a time zone or base currency changed in PostHog after the project was connected; the next refresh
-    /// counts by the zone, and charts write amounts in the currency.
+    func setReportingZone(_ zone: ReportingZone) {
+        guard !settings.demoMode, workspace.reportingZone != zone else { return }
+        let before = workspace.projects
+        workspace.reportingZone = zone
+        saveWorkspace()
+        Analytics.reportingZoneChanged(project: false)
+        let changed = zip(before, projects).compactMap { old, new in
+            old.reportingTimeZone != new.reportingTimeZone ? new : nil
+        }
+        recountDays(changed)
+    }
+
+    /// Discard pre-UTC readings on upgrade before displaying the first card or using a cached tally.
+    private func reconcileReportingDays() {
+        guard !settings.demoMode else { return }
+        let mismatched = cache.discardMismatchedDays(for: workspace.projects)
+        if !mismatched.isEmpty { recountDays(mismatched) }
+    }
+
+    private func recountDays(_ changed: [Project]) {
+        guard !changed.isEmpty else { return }
+        for project in changed {
+            let id = project.id
+            cache.snapshots[id] = nil
+            cache.overviewMarks[id] = nil
+            overviewMarks[id] = nil
+            marks[id] = nil
+            boards[id] = nil
+            clearTrafficMonth(id)
+            if project.revenueConnector == .posthog { forgetRevenueDetail(id) }
+        }
+        saveCache(immediate: true)
+        WidgetCenter.shared.reloadAllTimelines()
+        let ids = Set(changed.map(\.id))
+        let included = refreshable.filter { ids.contains($0.id) }
+        Task { await reread(included) }
+    }
+
+    /// Source metadata is updated even under a fixed local zone.
     private func adoptPostHogSettings(zone: String?, currency: String?, for projectId: UUID) {
         guard let index = workspace.projects.firstIndex(where: { $0.id == projectId }), let link = workspace.projects[index].posthog else { return }
         var adopted = link
         if let zone, TimeZone(identifier: zone) != nil { adopted.timeZone = zone }
         if let currency, !currency.isEmpty { adopted.baseCurrency = currency }
         guard adopted != link else { return }
-        if adopted.timeZone != link.timeZone, case .posthogEvent = workspace.projects[index].metrics.revenue {
-            forgetRevenueDetail(projectId)
-        }
+        let old = workspace.projects[index]
         workspace.projects[index].posthog = adopted
+        workspace.projects[index].rebaseFirstDay(from: old)
         SharedContainer.workspace.save(workspace)
+        if old.reportingTimeZone != workspace.projects[index].reportingTimeZone {
+            recountDays([workspace.projects[index]])
+        }
     }
 
     /// The App Store storefronts the daily look found ratings in become the ones its rating and keyless reviews are
@@ -1449,9 +1495,28 @@ final class AppModel {
         let unread = changed.filter { target in
             if countingChanged && target.id == project.id { return true }
             let snapshot = cache.snapshots[target.id]
-            return self.layout(target).metrics.contains { snapshot?[$0] == nil }
+            return target.cardNumbers.contains { snapshot?[$0] == nil }
         }
         if !unread.isEmpty { Task { await reread(unread) } }
+    }
+
+    /// Folded placements are independent of the expanded layout, even when applied to all cards.
+    func saveFoldedRow(_ ids: [String]?, for id: UUID, everywhere: Bool) {
+        var all = editableProjects
+        var changed = Set<UUID>()
+        for index in all.indices {
+            guard all[index].posthog != nil, everywhere || all[index].id == id, all[index].foldedMetricIDs != ids else { continue }
+            all[index].foldedMetricIDs = ids
+            changed.insert(all[index].id)
+        }
+        guard !changed.isEmpty else { return }
+        editableProjects = all
+        saveWorkspace()
+        Analytics.foldedRowSaved(everywhere: everywhere)
+        let unread = refreshable.filter { project in
+            changed.contains(project.id) && project.card.trend && project.foldedMetrics.contains { cache.snapshots[project.id]?[$0] == nil }
+        }
+        Task { await reread(unread) }
     }
 
     /// Puts a number from a dashboard chart on `project`'s card (`CardLayout.pinning`) and keeps the chart, so every
@@ -1686,6 +1751,7 @@ final class AppModel {
     func loadBoard(_ project: Project, days: Int) async throws {
         let total = cache.snapshots[project.id].map { Dictionary($0.platforms.map { ($0.name, $0.count) }, uniquingKeysWith: +) }
         let board = try await provider.board(for: project, days: days, total: total?.isEmpty == false ? total : nil)
+        guard projects.first(where: { $0.id == project.id })?.reportingTimeZone == project.reportingTimeZone else { return }
         boards[project.id, default: [:]][days] = board
     }
 
@@ -1808,6 +1874,9 @@ final class AppModel {
 
     private func keepEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool, dragged: Bool, measured: [Metric: Double], sourcesChanged: Bool) {
         var project = edited
+        project.rebaseFirstDay(from: original)
+        let zoneChanged = original.reportingTimeZone != project.reportingTimeZone
+        if original.zoneOverride != project.zoneOverride { Analytics.reportingZoneChanged(project: true) }
         project.metrics.surfaces = project.metrics.surfaces?.map(\.tidied)
         let counting = project.metrics.inEffect != original.metrics.inEffect
         // New rows, splits, charts or another number per row are read; rows only moved keep their numbers.
@@ -1820,6 +1889,7 @@ final class AppModel {
         var rest = project
         rest.card = original.card
         if rest != original { save(project: project) }
+        if zoneChanged { recountDays([project]) }
         if counting {
             boards[project.id] = nil
             clearTrafficMonth(project.id)
@@ -1830,7 +1900,7 @@ final class AppModel {
         }
         if project.card != original.card || everywhere {
             saveCard(project.card, for: project, everywhere: everywhere, dragged: dragged, countingChanged: rereads, measured: measured)
-        } else if rereads {
+        } else if rereads && !zoneChanged {
             Task { await reread([project]) }
         }
     }
@@ -1960,6 +2030,7 @@ final class AppModel {
             demo = nil
         }
         cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
+        reconcileReportingDays()
     }
 
     private func startDemo() {
@@ -2263,7 +2334,7 @@ struct RevenueDetailSource: Equatable {
         currency = revenue == .stripe ? project.revenueCurrency : nil
         if case .posthogEvent = revenue {
             posthog = project.link(.posthog).map(Account.init)
-            timeZone = project.posthog?.timeZone
+            timeZone = project.reportingTimeZone
         }
     }
 }

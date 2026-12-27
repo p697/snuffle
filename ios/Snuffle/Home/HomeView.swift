@@ -327,6 +327,11 @@ struct HomeView: View {
                 }
                 if canReorder { reorderButton }
             }
+        } preview: {
+            ProjectCard(project: project, menuPreview: true)
+                .frame(width: min(380, max(1, (adaptive.overlayWidth ?? adaptive.contentWidth) - 32)))
+                .fixedSize(horizontal: false, vertical: true)
+                .allowsHitTesting(false)
         }
     }
 

@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
     @State private var askShown = false
+    @State private var choosingZone = false
     /// How many awards the cat brought, read when 设置 opens.
     @State private var awards = 0
     @Environment(\.openURL) private var openURL
@@ -95,6 +96,11 @@ struct SettingsView: View {
         .disableVerticalToolbarIfAvailable()
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
         .askPanel(isPresented: $askShown)
+        .sheet(isPresented: $choosingZone) {
+            ReportingZonePicker(selection: model.workspace.reportingZone) { zone in
+                if let zone { model.setReportingZone(zone) }
+            }
+        }
         .task {
             let count = await Task.detached(priority: .utility) { SharedContainer.awards.load()?.awards.count ?? 0 }.value
             if !Task.isCancelled { awards = count }
@@ -193,6 +199,13 @@ struct SettingsView: View {
                 placeRow(String(localized: "项目"), icon: RowIcon(symbol: "square.grid.2x2"), value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
+            if !model.settings.demoMode {
+                insetDivider
+                Button { choosingZone = true } label: {
+                    placeRow(String(localized: "统计时区"), icon: RowIcon(symbol: "clock"), value: model.workspace.reportingZone.title)
+                }
+                .accessibilityIdentifier("settingsZone")
+            }
             if !model.settings.demoMode, !model.workspace.connections.isEmpty {
                 insetDivider
                 NavigationLink(value: SettingsRoute.connections) {

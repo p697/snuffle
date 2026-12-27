@@ -467,7 +467,7 @@ struct ProjectDetailView: View {
 
     /// What 问问这张图 takes from one of the charts above: where it is, what it counts, and the days shown.
     private func ask(_ chart: String, about: String, split: Bool = true) -> StackedChart.Ask {
-        let zone = current.posthog?.timeZone ?? TimeZone.current.identifier
+        let zone = current.reportingTimeZone ?? TimeZone.current.identifier
         return StackedChart.Ask(
             id: "\(chart)-\(AskContext.id(current))-\(days)",
             projectId: current.id,

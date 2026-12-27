@@ -9,6 +9,7 @@ struct ProjectEditor: View {
     @State private var draft: Project
     @State private var iconEdited = false
     @State private var confirmDelete = false
+    @State private var choosingZone = false
     /// The 添加 step opened from a source tile.
     @State private var opening: Opening?
 
@@ -50,6 +51,12 @@ struct ProjectEditor: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
+        .disableVerticalToolbarIfAvailable()
+        .sheet(isPresented: $choosingZone) {
+            ReportingZonePicker(selection: draft.zoneOverride, inherited: draft.workspaceZone, source: draft.posthog?.timeZone) {
+                draft.zoneOverride = $0
+            }
+        }
         .background(Palette.paper.ignoresSafeArea())
         .confirmationDialog("删除 \(draft.name)？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除项目", role: .destructive) {
@@ -130,6 +137,23 @@ struct ProjectEditor: View {
                 TintDots(tint: $draft.tint)
             }
             RowDivider()
+            if draft.posthog != nil {
+                Button { choosingZone = true } label: {
+                    HStack(spacing: 8) {
+                        Text("统计时区").font(.body.weight(.medium))
+                        Spacer()
+                        Text(verbatim: draft.zoneOverride?.title ?? String(localized: "跟随全局设置"))
+                            .foregroundStyle(Palette.ink2).multilineTextAlignment(.trailing)
+                        Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("projectZone")
+                RowDivider()
+            }
             Toggle("一键刷新时包含它", isOn: $draft.includeInRefresh)
                 .toggleStyle(InkToggleStyle())
         }

@@ -59,7 +59,7 @@ public struct LiveProvider: DataProvider {
     }
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
-        let clock = ProjectClock(now: RefreshNetwork.current?.date ?? now(), timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: RefreshNetwork.current?.date ?? now(), timeZoneIdentifier: project.reportingTimeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
@@ -86,7 +86,7 @@ public struct LiveProvider: DataProvider {
     }
 
     public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         guard !wanted.isEmpty else { return try await readings(metrics, of: project) }
         async let numbers = try? readings(metrics, of: project)
@@ -139,7 +139,7 @@ public struct LiveProvider: DataProvider {
 
     public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
         guard let link = project.posthog else { return SurfaceReading(surfaces: []) }
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone)
         let detected = detecting ? try await detectSurfaces(for: project) ?? [] : []
         let surfaces = project.metrics.surfaces.map { SurfaceDetection.updating($0, with: detected) } ?? detected
         guard !surfaces.isEmpty else { return SurfaceReading(surfaces: []) }
@@ -153,7 +153,7 @@ public struct LiveProvider: DataProvider {
     /// left out before surfaces were found; nil when it sent nothing.
     func detectSurfaces(for project: Project) async throws -> [ProjectSurface]? {
         guard let link = project.posthog else { return nil }
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone)
         let (rows, appURLs) = try await withPostHog(link.connectionId) { client in
             async let settings = try? client.settings(projectId: link.projectId)
             let rows = try await client.query(projectId: link.projectId, PostHogQueries.sightings(clock: clock), name: "snuffle_surfaces")
@@ -593,7 +593,7 @@ public struct LiveProvider: DataProvider {
             return try await revenueCat(link.connectionId).months(projectId: link.projectId, for: project.id, today: now, splits: splits)
         case .posthogEvent(let event, let property):
             guard let link = project.posthog else { return nil }
-            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
             let rows = try await withPostHog(link.connectionId) { client in
                 try await client.query(projectId: link.projectId, PostHogQueries.salesMonths(event: event, valueProperty: property, clock: clock, splits: splits), name: "snuffle_sales_months")
             }
@@ -618,7 +618,7 @@ public struct LiveProvider: DataProvider {
 
     public func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity? {
         guard case .posthogEvent(let event, _) = project.metrics.revenue, let link = project.posthog, order.count == nil else { return nil }
-        let clock = ProjectClock(now: Date(), timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: Date(), timeZoneIdentifier: project.reportingTimeZone)
         return try await withPostHog(link.connectionId) { client in
             try await client.payerActivity(of: order, event: event, project: project, projectId: link.projectId, clock: clock)
         }
@@ -637,7 +637,7 @@ public struct LiveProvider: DataProvider {
             return try await revenueCat(link.connectionId).salesDays(projectId: link.projectId, for: project.id, today: now, breakdownOnly: breakdownOnly)
         case .posthogEvent(let event, let property):
             guard let link = project.posthog else { return [] }
-            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            let clock = ProjectClock(now: now, timeZoneIdentifier: project.reportingTimeZone)
             let span = RevenueDetail.span
             return try await withPostHog(link.connectionId) { client in
                 if let comparing {
@@ -674,7 +674,7 @@ public struct LiveProvider: DataProvider {
     public func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard {
         // The open project page reloads its board when its card lands, while other cards may still be reading.
         try await RefreshNetwork.$current.withValue(RefreshNetwork()) {
-            let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone ?? "UTC")
+            let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone ?? "UTC")
             async let revenueByDay = revenueHistory(for: project, days: days)
             var board = try await posthogBoard(for: project, days: days, total: total, clock: clock)
                 ?? ProjectBoard(days: clock.dayStarts(days: days).map { ProjectBoard.Day(day: $0) }, weeks: [], platforms: [])
@@ -901,7 +901,7 @@ public struct LiveProvider: DataProvider {
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {
         guard let link = project.posthog else { return (0, 0) }
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone)
         let rows = try await withPostHog(link.connectionId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.conditionCheck(condition, clock: clock), name: "snuffle_condition_check")
         }
@@ -1184,7 +1184,7 @@ public struct LiveProvider: DataProvider {
     public func trafficMonth(for project: Project) async throws -> TrafficMonth? {
         guard let link = project.posthog else { return nil }
         return try await RefreshNetwork.$current.withValue(RefreshNetwork()) {
-            let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+            let clock = ProjectClock(now: now(), timeZoneIdentifier: project.reportingTimeZone)
             let settings = project.metrics
             let scope = PeopleScope(settings)
             let bySurface = !project.surfaceRows.isEmpty

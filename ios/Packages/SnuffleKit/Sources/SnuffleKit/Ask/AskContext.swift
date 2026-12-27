@@ -48,7 +48,7 @@ public enum AskContext {
         ]
         if project.posthog != nil {
             let zone = AskOutput.zone(project)
-            fields["timeZone"] = .string(project.posthog?.timeZone ?? zone.identifier)
+            fields["timeZone"] = .string(project.reportingTimeZone ?? zone.identifier)
             var calendar = Calendar(identifier: .iso8601)
             calendar.timeZone = zone
             if let week = calendar.dateInterval(of: .weekOfYear, for: now) {

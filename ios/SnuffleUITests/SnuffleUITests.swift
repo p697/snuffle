@@ -1809,6 +1809,111 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "store-japan")
     }
 
+    func testReportingLayout_de() { checkReportingLayout("de") }
+    func testReportingLayout_ar() { checkReportingLayout("ar") }
+
+    private func checkReportingLayout(_ language: String) {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-forcePro"], language: language)
+        app.launch()
+        homeMenu(app, "settings")
+        tapMenuItem(app, "settingsZone")
+        XCTAssertTrue(app.buttons["zone-UTC"].waitForExistence(timeout: 8))
+        attach(app, name: "reporting-\(language)")
+        app.buttons["zone-UTC"].tap()
+        tapMenuItem(app, "settingsProjects")
+        tapMenuItem(app, "projectRow-Lumen Notes")
+        tapMenuItem(app, "projectMenu")
+        tapMenuItem(app, "editCard")
+        let first = app.buttons["foldSlot-0"]
+        let last = app.buttons["foldSlot-2"]
+        XCTAssertTrue(last.waitForExistence(timeout: 6))
+        if !last.isHittable { app.swipeUp() }
+        XCTAssertEqual(first.frame.minX > last.frame.minX, language == "ar")
+        XCTAssertTrue(app.frame.contains(last.frame))
+        attach(app, name: "folded-\(language)")
+    }
+
+    func testReportingZoneAndProjectOverride() {
+        let app = launchLive(["-forcePro"])
+        homeMenu(app, "settings")
+        let global = app.buttons["settingsZone"]
+        XCTAssertTrue(global.waitForExistence(timeout: 8))
+        XCTAssertTrue(global.label.contains("UTC"), global.label)
+        global.tap()
+        let beijing = app.buttons["zone-Asia/Shanghai"]
+        XCTAssertTrue(beijing.waitForExistence(timeout: 5))
+        attach(app, name: "reporting-zones")
+        beijing.tap()
+        XCTAssertTrue(global.waitForExistence(timeout: 5))
+        XCTAssertTrue(global.label.contains("北京时间"))
+        app.buttons["settingsProjects"].tap()
+        app.buttons["projectRow-Lumen Notes"].tap()
+        tapMenuItem(app, "projectMenu")
+        tapMenuItem(app, "项目设置")
+        let local = app.buttons["projectZone"]
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        local.tap()
+        XCTAssertTrue(app.buttons["zone-inherit"].waitForExistence(timeout: 5))
+        attach(app, name: "reporting-override")
+        app.buttons["zone-UTC"].tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        XCTAssertTrue(local.label.contains("UTC"))
+        app.buttons["保存"].tap()
+        tapMenuItem(app, "projectMenu")
+        tapMenuItem(app, "项目设置")
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        XCTAssertTrue(local.label.contains("UTC"))
+        attach(app, name: "reporting-project")
+    }
+
+    /// Collapse first so the system menu can sit below its preview even on short screens.
+    private func openFoldedEditor(_ app: XCUIApplication) {
+        let toggle = app.buttons["toggleTraffic-Lumen Notes"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "展开")
+        projectHeader(app).press(forDuration: 1.2)
+        tapMenuItem(app, "编辑卡片")
+    }
+
+    func testFoldedCardCustomization() {
+        let app = launchLive(["-forcePro"])
+        refresh(app)
+        openFoldedEditor(app)
+        let third = app.buttons["foldSlot-2"]
+        XCTAssertTrue(third.waitForExistence(timeout: 5))
+        if !third.isHittable { app.swipeUp() }
+        third.tap()
+        let total = app.buttons["foldMetric-total_users"]
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+        attach(app, name: "folded-choices")
+        total.tap()
+        let first = app.buttons["foldSlot-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        tapMenuItem(app, "foldMetric-active_today")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.label.contains("今日活跃"), first.label)
+        XCTAssertTrue(app.buttons["foldSlot-1"].label.contains("新增用户"))
+        let all = app.descendants(matching: .any)["foldAll"].firstMatch
+        if !all.isHittable { app.swipeUp() }
+        all.tap()
+        attach(app, name: "folded-editor")
+        let save = app.buttons["saveCard"]
+        if !save.isHittable { app.swipeDown() }
+        save.tap()
+        for name in ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"] {
+            let toggle = app.buttons["toggleTraffic-\(name)"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            if toggle.label == "收起" { toggle.tap() }
+            XCTAssertEqual(toggle.label, "展开")
+            let card = app.buttons["card-\(name)"]
+            XCTAssertTrue(card.label.contains("累计用户"), card.label)
+            XCTAssertFalse(card.label.contains("收入"), card.label)
+        }
+        attach(app, name: "folded-result")
+    }
+
     func testOverviewDisclosures() {
         let app = launch()
         let toggle = app.buttons["toggleTraffic-Lumen Notes"].firstMatch

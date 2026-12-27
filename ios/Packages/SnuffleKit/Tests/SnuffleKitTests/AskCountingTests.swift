@@ -6,6 +6,7 @@ import Testing
 struct AskCountingTests {
     static func connected(_ resource: Int = 123) -> Project {
         var item = ScheduledTaskTests.ferry
+        item.zoneOverride = .postHog
         item.posthog = PostHogLink(connectionId: UUID(), projectId: resource, projectName: "Demo", timeZone: "Asia/Tokyo", baseCurrency: "JPY")
         item.metrics = MetricSettings(newUsers: .event("account_opened"), revenue: .posthogEvent(event: "purchase", valueProperty: "amount"))
         return item

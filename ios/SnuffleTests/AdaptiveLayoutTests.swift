@@ -5,6 +5,32 @@ import XCTest
 
 @MainActor
 final class AdaptiveLayoutTests: XCTestCase {
+    func testFoldedRowAndReportingPickerFitInnerDisplays() throws {
+        let project = DemoWorld.projects[0]
+        let snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,
+                                       values: [.newUsers: 123, .activeToday: 10243, .revenue: 5900])
+        for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let wide = size.width > size.height
+            let metrics = AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular, windowSize: size,
+                safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: wide ? 84 : 0),
+                verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: wide
+            )
+            let width = metrics.overlayWidth ?? metrics.contentWidth
+            let proposal = CGSize(width: width, height: size.height)
+            let row = FoldedRowEditor(project: project, snapshot: snapshot, multiple: true, ids: .constant(nil), everywhere: .constant(false))
+                .padding(16).environment(\.adaptive, metrics)
+            let fit = UIHostingController(rootView: row).sizeThatFits(in: proposal)
+            XCTAssertLessThanOrEqual(fit.width, width.rounded(.up))
+            XCTAssertGreaterThan(fit.height, 100)
+            let picker = ReportingZonePicker(selection: .utc, inherited: .postHog) { _ in }
+                .environment(\.adaptive, metrics)
+            let pickerFit = UIHostingController(rootView: picker).sizeThatFits(in: proposal)
+            XCTAssertLessThanOrEqual(pickerFit.width, width.rounded(.up))
+            XCTAssertGreaterThan(pickerFit.height, 200)
+        }
+    }
+
     func testMemoryFitsBothInnerDisplayWidths() throws {
         let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
         let previous = model.settings.demoMode

@@ -64,7 +64,7 @@ public struct AskCounting: Sendable {
         let event = link(.posthog).map(digest)
         let revenue = project.revenueConnector.flatMap(link).map { identity in
             digest(identity + [encoded(project.metrics.revenue), project.askRevenueCurrency ?? "",
-                               project.revenueConnector == .posthog ? people?.timeZone ?? "" : "UTC"])
+                               project.revenueConnector == .posthog ? project.reportingTimeZone ?? "" : "UTC"])
         }
         guard event != nil || revenue != nil else { return nil }
         var rules = [project.id.uuidString, event?.base64EncodedString() ?? "", revenue?.base64EncodedString() ?? ""]
@@ -80,7 +80,7 @@ public struct AskCounting: Sendable {
             let payments = (project.payments?.events ?? []).map { item in
                 encoded([item.event, item.amount ?? ""] + item.surfaces.sorted())
             }.sorted()
-            rules += [people.timeZone, people.baseCurrency ?? "", encoded(metrics), encoded(excluded),
+            rules += [project.reportingTimeZone ?? "", people.baseCurrency ?? "", encoded(metrics), encoded(excluded),
                       encoded(watched), encoded(dashboard), encoded(payments)]
         }
         return Entry(rules: digest(rules), event: event, revenue: revenue)

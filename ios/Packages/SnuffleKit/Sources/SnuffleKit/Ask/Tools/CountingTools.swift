@@ -43,7 +43,7 @@ struct CountingTool: SourceTool {
 
     static func counting(_ project: Project, now: Date) -> [AskJSON.Field] {
         let settings = project.metrics
-        let zone = project.posthog?.timeZone
+        let zone = project.reportingTimeZone
         let clock = ProjectClock(now: now, timeZoneIdentifier: zone)
         let scope = PeopleScope(settings.inEffect)
         let newUsers: String = switch settings.newUsers {
@@ -159,7 +159,7 @@ struct CountingUpdateTool: ChangeTool {
         if let unknown = arguments.roles.keys.first(where: { id in !(before.surfaces ?? []).contains { $0.id == id } }) {
             throw ToolInvalid(detail: "No surface \"\(unknown)\"; read counting for the ids.")
         }
-        let zone = project.posthog.flatMap { TimeZone(identifier: $0.timeZone) } ?? .gmt
+        let zone = project.reportingTimeZone.flatMap(TimeZone.init(identifier:)) ?? .gmt
         // New conditions are checked on yesterday's events: one that keeps nothing, or does not parse, is no change.
         var checks: [String: (kept: Int, total: Int)] = [:]
         for condition in (arguments.conditions ?? []) where !before.conditions.contains(condition) {

@@ -169,7 +169,7 @@ struct MetricSheet: View {
 
     /// The days the number covers, in the project's zone: "11/20 到 11/26，今天还没过完，按 UTC 分天".
     private var window: String? {
-        let clock = ProjectClock(now: .now, timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: .now, timeZoneIdentifier: project.reportingTimeZone)
         let zone = clock.timeZone
         let today = Format.day(clock.todayStart, in: zone)
         let days: Int? = switch metric {
@@ -337,7 +337,7 @@ struct MetricSheet: View {
 
     /// The query Snuffle runs for this number, as it runs it now.
     private var hogql: String {
-        let clock = ProjectClock(now: .now, timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: .now, timeZoneIdentifier: project.reportingTimeZone)
         let scope = PeopleScope(settings)
         switch metric {
         case .activeWeek: return PostHogQueries.peopleDays(scope, clock: clock)

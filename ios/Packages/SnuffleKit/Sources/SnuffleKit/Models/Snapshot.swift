@@ -385,7 +385,7 @@ public struct SnapshotChange: Codable, Hashable, Sendable {
     /// A missing entry has no comparable mark. An empty change represents the quiet card's +0.
     public static func overview(for project: Project, from old: ProjectSnapshot?, to new: ProjectSnapshot) -> Self? {
         let trafficMetrics: [Metric] = project.posthog != nil && project.card.trend ? [.activeToday, .pageviews, .newUsers] : []
-        let metrics = project.card.visible(in: project).metrics + MetricsInUse.board + Metric.sales + trafficMetrics
+        let metrics = project.cardNumbers + MetricsInUse.board + Metric.sales + trafficMetrics
         let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
         let change = Self(from: old, to: new, metrics: metrics, perSurface: perSurface)
         if change.isNews { return change }

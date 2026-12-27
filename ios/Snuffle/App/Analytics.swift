@@ -659,6 +659,14 @@ enum Analytics {
         capture("overview_inbox_opened", ["badged": badged])
     }
 
+    static func reportingZoneChanged(project: Bool) {
+        capture("reporting_zone_changed", ["project_override": project])
+    }
+
+    static func foldedRowSaved(everywhere: Bool) {
+        capture("folded_row_saved", ["everywhere": everywhere])
+    }
+
     static func cardCollapsed(_ collapsed: Bool) {
         capture("overview_card_toggled", ["collapsed": collapsed])
     }

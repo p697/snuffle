@@ -49,8 +49,9 @@ nonisolated struct TodayEntry: TimelineEntry {
 
     static func load(now: Date = .now, primary: Metric = .newUsers, secondary: Metric? = .revenueMonth, project: UUID? = nil) -> TodayEntry {
         let settings = SharedContainer.settings.load() ?? AppSettings()
-        let cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
+        var cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
         let all = settings.demoMode ? DemoWorld.projects : (SharedContainer.workspace.load()?.projects ?? [])
+        _ = cache.discardMismatchedDays(for: all)
         let chosen = project.flatMap { id in all.first { $0.id == id } }
         let projects = chosen.map { [$0] } ?? all.filter(\.includeInRefresh)
         let rows = projects.map { project in

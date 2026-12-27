@@ -13,6 +13,10 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var metrics: MetricSettings
     /// The numbers on the project's card.
     public var card: CardLayout
+    /// Inherited on insertion and decoding, stored once by Workspace.
+    public var workspaceZone: ReportingZone = .utc
+    public var zoneOverride: ReportingZone?
+    public var foldedMetricIDs: [String]?
     /// The PostHog dashboard charts the card's numbers are taken from (`Metric.chart`).
     public var cardCharts: [InsightTile]
     /// The PostHog dashboards its page offers as chips, in order; nil until they were first picked
@@ -93,11 +97,14 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case zoneOverride, foldedMetricIDs
         case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, payments, iconVersion, iconCustomized, storesLeftOut
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        zoneOverride = try? container.decodeIfPresent(ReportingZone.self, forKey: .zoneOverride)
+        foldedMetricIDs = try? container.decodeIfPresent([String].self, forKey: .foldedMetricIDs)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         tint = try container.decode(ProjectTint.self, forKey: .tint)
@@ -133,6 +140,8 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         try container.encode(includeInRefresh, forKey: .includeInRefresh)
         try container.encode(links, forKey: .links)
         try container.encode(metrics, forKey: .metrics)
+        try container.encodeIfPresent(zoneOverride, forKey: .zoneOverride)
+        try container.encodeIfPresent(foldedMetricIDs, forKey: .foldedMetricIDs)
         try container.encode(card, forKey: .card)
         try container.encode(cardCharts, forKey: .cardCharts)
         try container.encodeIfPresent(boards, forKey: .boards)

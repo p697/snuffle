@@ -323,6 +323,7 @@ struct AskAnswerTests {
     @Test func theContextCarriesWhatTheLastRefreshRead() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var project = Project(name: "Acme", tint: .ink)
+        project.zoneOverride = .postHog
         project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Acme", timeZone: "Asia/Shanghai", baseCurrency: "CNY")
         project.appStore = AppStoreLink(connectionId: nil, appId: "1", appName: "Acme", bundleId: "a.b")
         let cache = RefreshCache(
@@ -354,6 +355,7 @@ struct AskAnswerTests {
 
     @Test func activityContextKeepsTheIncompleteRefreshDayOutOfFullDays() throws {
         var project = Project(name: "Test", tint: .ink)
+        project.zoneOverride = .postHog
         project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Test", timeZone: "America/New_York")
         let start = try #require(ISO8601DateFormatter().date(from: "2026-03-09T04:00:00Z"))
         let refreshed = start.addingTimeInterval(3_000)

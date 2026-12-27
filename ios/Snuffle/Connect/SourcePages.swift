@@ -455,7 +455,8 @@ enum PostHogLinker {
     }
 
     static func link(_ item: PostHogProject, account: Connection, session: ConnectSession, model: AppModel) async {
-        let zone = item.timezone ?? TimeZone.current.identifier
+        session.project.workspaceZone = model.workspace.reportingZone
+        let zone = item.timezone ?? "UTC"
         // Another PostHog project than the one picked before: its dashboard counting is not this one's.
         if let previous = session.project.posthog, previous.projectId != item.id {
             if session.project.metrics.dashboard != nil {
@@ -484,7 +485,7 @@ enum PostHogLinker {
         guard let checked = await counting else { return }
         session.project.dashboardChecked = true
         if let counting = checked {
-            session.project.metrics = counting.applied(to: session.project.metrics, timeZone: TimeZone(identifier: zone) ?? .current)
+            session.project.metrics = counting.applied(to: session.project.metrics, timeZone: session.project.zone)
             Analytics.countingChanged(.dashboard, settings: session.project.metrics)
         }
     }
