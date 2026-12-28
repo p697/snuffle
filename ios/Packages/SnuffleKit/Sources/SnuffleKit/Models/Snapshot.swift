@@ -21,6 +21,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
     /// row per surface (`Project.surfaceRows`) or a number of one (`Metric.surface`). A surface nobody used has none.
     public var surfaces: [SurfaceNumbers]
     public var revenueSource: ConnectorID?
+    var revenueCatHistory: RevenueCatHistory?
     /// When the hourly metrics (`Metric.isHourly`) were last read without a failure, and which ones were read then,
     /// so one with nothing to show (Google has no vitals for a small app) waits for the hour like the rest.
     public var hourlyReadAt: Date?
@@ -99,7 +100,9 @@ public struct ProjectSnapshot: Hashable, Sendable {
 
     /// Drop only the money and paid order counts when the selected account changes.
     public mutating func discardSales() {
-        for metric in Metric.sales {
+        revenueCatHistory = nil
+        hourlyRead.subtract(Metric.history)
+        for metric in Metric.sales + Metric.history {
             values[metric] = nil
             previous[metric] = nil
         }
@@ -119,6 +122,15 @@ public struct ProjectSnapshot: Hashable, Sendable {
         for (metric, value) in previous.values where merged.values[metric] == nil && (metric.isHourly || sameDayFailure || (sameDay && metric.isChart)) && (sameCounting || !metric.followsCounting) {
             merged.values[metric] = value
             if sameDay, metric.isChart, merged.previous[metric] == nil { merged.previous[metric] = previous.previous[metric] }
+        }
+        // A split chart can finish while a card refresh is in flight. Keep the newer history, also on a failed read.
+        if sameCounting, let history = previous.revenueCatHistory,
+           (revenueCatHistory == nil || history.readAt > fetchedAt) {
+            merged.revenueCatHistory = history
+            for metric in Metric.history {
+                merged[metric] = previous[metric]
+                merged.previous[metric] = previous.previous[metric]
+            }
         }
         // Each surface's month is hourly like the project's.
         if sameCounting {
@@ -161,7 +173,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
 
 extension ProjectSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
-        case projectId, fetchedAt, dayStart, values, previous, dailyActive, traffic, platforms, surfaces, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
+        case projectId, fetchedAt, dayStart, values, previous, dailyActive, traffic, platforms, surfaces, revenueSource, revenueCatHistory, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
     }
 
     /// Values are stored by metric id. A cache from before metrics had ids reads as empty: the next refresh fills it.
@@ -177,6 +189,7 @@ extension ProjectSnapshot: Codable {
         platforms = try container.decodeIfPresent([PlatformCount].self, forKey: .platforms) ?? []
         surfaces = (try? container.decodeIfPresent([SurfaceNumbers].self, forKey: .surfaces)) ?? []
         revenueSource = try container.decodeIfPresent(ConnectorID.self, forKey: .revenueSource)
+        revenueCatHistory = try container.decodeIfPresent(RevenueCatHistory.self, forKey: .revenueCatHistory)
         hourlyReadAt = try container.decodeIfPresent(Date.self, forKey: .hourlyReadAt)
         // Caches from before it was recorded: the hourly numbers they hold were read.
         hourlyRead = try container.decodeIfPresent([String].self, forKey: .hourlyRead).map { Set($0.compactMap(Metric.init(id:))) }
@@ -204,6 +217,7 @@ extension ProjectSnapshot: Codable {
         try container.encode(platforms, forKey: .platforms)
         if !surfaces.isEmpty { try container.encode(surfaces, forKey: .surfaces) }
         try container.encodeIfPresent(revenueSource, forKey: .revenueSource)
+        try container.encodeIfPresent(revenueCatHistory, forKey: .revenueCatHistory)
         try container.encodeIfPresent(hourlyReadAt, forKey: .hourlyReadAt)
         try container.encode(hourlyRead.map(\.id).sorted(), forKey: .hourlyRead)
         try container.encode(failures, forKey: .failures)

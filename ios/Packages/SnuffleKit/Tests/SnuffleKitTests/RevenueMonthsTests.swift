@@ -68,6 +68,69 @@ extension LiveProviderTests {
         #expect(monthly.url?.query()?.contains("start_date=2015-01-01&end_date=2026-11-20") == true)
     }
 
+    @Test func revenueCatRefreshReplacesTheOpenMonthWithoutAnotherChart() async throws {
+        var project = project
+        project.posthog = nil
+        let live = provider(store: store)
+        let path = "api.revenuecat.com/v2/projects/proj1/charts/revenue"
+        let monthly = path + "?start_date=2015-01-01"
+        let history = #"{"values":[{"cohort":1761955200,"measure":0,"value":4},{"cohort":1790812800,"measure":0,"value":25},{"cohort":1793491200,"measure":0,"value":7}]}"#
+        func daily(_ amount: Double) -> String {
+            // Last month's sale is inside the daily window but already included in closed months.
+            #"{"values":[{"cohort":1793404800,"measure":0,"value":25},{"cohort":1793491200,"measure":0,"value":7},{"cohort":1795132800,"measure":0,"value":\#(amount)}]}"#
+        }
+        let now = live.now()
+        var cache = RefreshCache()
+        let metrics: Set<Metric> = [.revenueYear, .revenueTotal]
+        StubProtocol.reset([path: (200, daily(0)), monthly: (200, history)])
+        let first = await refreshed(live, project, metrics: metrics, cache: &cache, at: now).1
+        #expect(first[.revenueTotal] == 36 && StubProtocol.seen.count == 2)
+        cache = try JSONDecoder().decode(RefreshCache.self, from: JSONEncoder().encode(cache))
+        for (step, sale) in [9.99, 9.99, -2.0].enumerated() {
+            StubProtocol.reset([path: (200, daily(sale))])
+            let result = await refreshed(live, project, metrics: metrics, cache: &cache, at: now.addingTimeInterval(Double(step + 1))).1
+            #expect(abs(try #require(result[.revenueTotal]) - (36 + sale)) < 0.001)
+            #expect(abs(try #require(result[.revenueYear]) - (32 + sale)) < 0.001)
+            #expect(result.previous[.revenueYear] == 4 && result.hourlyReadAt == now)
+            #expect(StubProtocol.seen.count == 1 && StubProtocol.seen.first?.url?.query()?.contains("resolution=0") == true)
+        }
+        StubProtocol.reset([path: (403, "{}")])
+        let failed = await refreshed(live, project, metrics: metrics, cache: &cache, at: now.addingTimeInterval(10)).1
+        #expect(failed[.revenueTotal] == 34 && !failed.failures.isEmpty)
+
+        // A pre-upgrade cache has totals and a fresh hourly timestamp, but no month baseline.
+        cache.snapshots[project.id]?.revenueCatHistory = nil
+        StubProtocol.reset([path: (200, daily(9.99)), monthly: (200, history)])
+        let upgraded = await refreshed(live, project, metrics: metrics, cache: &cache, at: now.addingTimeInterval(20)).1
+        #expect(upgraded[.revenueTotal] == 45.99 && StubProtocol.seen.count == 2)
+        StubProtocol.reset([path: (200, daily(9.99)), monthly: (200, history)])
+        _ = await refreshed(live, project, metrics: metrics, cache: &cache, at: now.addingTimeInterval(3_620))
+        #expect(StubProtocol.seen.count == 2, "closed months are reconciled after one hour")
+    }
+
+    @Test func revenueCatSplitReadUpdatesOnlyItsProjectAndSurvivesAnOlderRefresh() throws {
+        let now = try #require(ISO8601.parse("2026-10-31T23:59:59Z"))
+        let linked = project
+        let months = RevenueMonths.from(["2026-10": .init(revenue: 10)], projectId: linked.id, now: now, in: .gmt)
+        var card = ProjectSnapshot(projectId: months.projectId, fetchedAt: now.addingTimeInterval(-10), dayStart: now,
+                                   values: [.revenueTotal: 3], countedAs: linked.metrics.inEffect)
+        let older = card
+        let applied = card.applyRevenueCatMonths(months, for: linked)
+        #expect(applied)
+        #expect(card[.revenueTotal] == 10 && card.hourlyReadAt == nil)
+        #expect(older.fillingGaps(from: card)[.revenueTotal] == 10)
+        let baseline = try #require(card.revenueCatHistory)
+        let link = try #require(linked.revenueCat)
+        #expect(baseline.matches(link, at: now))
+        #expect(!baseline.matches(link, at: now.addingTimeInterval(2)))
+        var other = link
+        other.projectId = "another"
+        #expect(!baseline.matches(other, at: now))
+        card.fetchedAt = now.addingTimeInterval(2)
+        let stale = card.applyRevenueCatMonths(months, for: linked)
+        #expect(!stale)
+    }
+
     @Test func stripeMonthsBucketPaymentsAndRefundsByUTCMonth() async throws {
         let live = provider(store: MemoryCredentialStore([posthogAccount: .token(APIToken(value: "fixture"))]))
         let october = 1790812800 + 86400 * 3, november = 1793491200 + 3600

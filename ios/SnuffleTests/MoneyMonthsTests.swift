@@ -4,6 +4,27 @@ import XCTest
 
 @MainActor
 final class MoneyMonthsTests: XCTestCase {
+    func testRevenueCatMonthsFollowSalesAndIgnoreRepeatedRefreshes() {
+        let now = Date()
+        var project = Project(name: "Shop", tint: .ink)
+        project.metrics.revenue = .revenueCat
+        var snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: now, dayStart: now, values: [.revenueTotal: 35])
+        func key() -> RevenueMonthsKey { RevenueMonthsKey(project: project, snapshot: snapshot, now: now) }
+        let first = key()
+        snapshot.fetchedAt = now.addingTimeInterval(10)
+        snapshot[.revenueTotal] = 35.00000001
+        XCTAssertEqual(key(), first)
+        snapshot[.revenueTotal] = 44.99
+        XCTAssertNotEqual(key(), first)
+        let second = key()
+        snapshot[.orders] = 2
+        XCTAssertNotEqual(key(), second)
+        project.metrics.revenue = .stripe
+        let stripe = key()
+        snapshot[.revenueTotal] = 60
+        XCTAssertEqual(key(), stripe)
+    }
+
     /// 12 个月 and 全部 add up the demo's months: a year highlighted among them, the year before for comparison,
     /// everything since the first sale, a picked month alone, and no order list.
     func testYearAndAllTimeCountByTheMonth() async throws {

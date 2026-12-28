@@ -167,7 +167,7 @@ final class AppModel {
     @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
     /// Counts mode switches, so a detail read for the other mode is dropped.
     @ObservationIgnored private var revenueDetailRound = 0
-    @ObservationIgnored private var stripeRevenueChangedAt: [UUID: Date] = [:]
+    @ObservationIgnored private var revenueChangedAt: [UUID: Date] = [:]
     @ObservationIgnored private var activeRefresh: RefreshRun?
     @ObservationIgnored private var queuedRefresh: RefreshRun?
     /// The final pause, shortened when another refresh is queued.
@@ -896,7 +896,7 @@ final class AppModel {
             return result.snapshot
         }
         var result = result
-        if let changed = stripeRevenueChangedAt[project.id], result.snapshot.fetchedAt < changed {
+        if let changed = revenueChangedAt[project.id], result.snapshot.fetchedAt < changed {
             // A read started before the source changed must not land the other account's money.
             result.snapshot.discardSales()
         }
@@ -1159,11 +1159,11 @@ final class AppModel {
     /// Why a project's months could not be read, until they can.
     private(set) var revenueMonthsFailures: [UUID: String] = [:]
     /// What each project's months were read (or last tried) for, and when.
-    @ObservationIgnored private var revenueMonthsRead: [UUID: (source: RevenueDetailSource, at: Date)] = [:]
+    @ObservationIgnored private var revenueMonthsRead: [UUID: (key: RevenueMonthsKey, at: Date)] = [:]
     @ObservationIgnored private var revenueMonthsTask: Task<Void, Never>?
 
     /// Reads the months of each project that takes revenue, one project at a time (RevenueCat allows 25 chart reads
-    /// a minute): again once its source changed or an hour passed (`RevenueMonths.stay`); a failure is retried
+    /// a minute): again when its source or RevenueCat sales change, or an hour passes (`RevenueMonths.stay`); a failure is retried
     /// after a minute. A call during a read waits for it, then reads what is still due.
     func readRevenueMonths() async {
         if let running = revenueMonthsTask { await running.value }
@@ -1172,21 +1172,31 @@ final class AppModel {
         let task = Task { [self] in
             for project in moneyProjects where project.metrics.revenue != .none && !isLocked(project) {
                 guard round == revenueDetailRound else { return }
-                let source = RevenueDetailSource(project), now = Date()
-                if let read = revenueMonthsRead[project.id], read.source == source {
-                    let fresh = revenueMonths[project.id].map { !$0.isDue(at: now) } ?? false
-                    let wait = revenueMonthsFailures[project.id] != nil && now.timeIntervalSince(read.at) < 60
-                    if fresh || wait { continue }
+                let now = Date()
+                let key = RevenueMonthsKey(project: project, snapshot: snapshot(project.id), now: now)
+                if let read = revenueMonthsRead[project.id], read.key.source == key.source {
+                    if revenueMonthsFailures[project.id] != nil {
+                        if now.timeIntervalSince(read.at) < 60 { continue }
+                    } else if read.key == key, let months = revenueMonths[project.id], !months.isDue(at: now) {
+                        continue
+                    }
                 }
                 let result: Result<RevenueMonths?, Error>
                 do { result = .success(try await provider.revenueMonths(for: project, splits: true)) } catch { result = .failure(error) }
                 // Read for a project whose source or mode changed meanwhile: dropped.
-                guard round == revenueDetailRound, moneyProjects.contains(where: { $0.id == project.id && RevenueDetailSource($0) == source }) else { continue }
-                revenueMonthsRead[project.id] = (source, Date())
+                guard round == revenueDetailRound, moneyProjects.contains(where: { $0.id == project.id && RevenueDetailSource($0) == key.source }) else { continue }
+                // A later refresh queues its own read. Do not replace the breakdown with an older result.
+                guard key == RevenueMonthsKey(project: project, snapshot: snapshot(project.id), now: Date()) else { continue }
+                revenueMonthsRead[project.id] = (key, Date())
                 switch result {
                 case .success(let months):
                     revenueMonths[project.id] = months
                     revenueMonthsFailures[project.id] = nil
+                    if let months, !settings.demoMode, cache.snapshots[project.id]?.applyRevenueCatMonths(months, for: project) == true {
+                        // The write itself must not trigger another four split requests.
+                        revenueMonthsRead[project.id] = (RevenueMonthsKey(project: project, snapshot: snapshot(project.id), now: now), Date())
+                        saveCache()
+                    }
                 case .failure(let error):
                     revenueMonthsFailures[project.id] = describe(error)
                 }
@@ -1376,10 +1386,12 @@ final class AppModel {
     private func invalidateRevenue(from before: Project, to project: Project) {
         guard RevenueDetailSource(before) != RevenueDetailSource(project) else { return }
         forgetRevenueDetail(project.id)
-        guard before.stripe != project.stripe || before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        let changedCat = (before.metrics.revenue == .revenueCat || project.metrics.revenue == .revenueCat) &&
+            (before.metrics.revenue != project.metrics.revenue || before.revenueCat != project.revenueCat)
+        guard changedCat || before.stripe != project.stripe || before.stripeRevenueLink != project.stripeRevenueLink else { return }
         boards[project.id] = nil
-        guard before.stripeRevenueLink != project.stripeRevenueLink else { return }
-        stripeRevenueChangedAt[project.id] = .now
+        guard changedCat || before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        revenueChangedAt[project.id] = .now
         cache.snapshots[project.id]?.discardSales()
         saveCache()
     }
@@ -1927,7 +1939,7 @@ final class AppModel {
         SharedContainer.removeProjectIcons(project.id)
         overviewMarks[project.id] = nil
         cache.overviewMarks[project.id] = nil
-        stripeRevenueChangedAt[project.id] = nil
+        revenueChangedAt[project.id] = nil
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil
@@ -2015,7 +2027,7 @@ final class AppModel {
     }
 
     private func switchMode() {
-        stripeRevenueChangedAt = [:]
+        revenueChangedAt = [:]
         boards = [:]
         clearAllTrafficMonths()
         dashboardLists = [:]
@@ -2350,6 +2362,23 @@ struct RevenueDetailSource: Equatable {
             posthog = project.link(.posthog).map(Account.init)
             timeZone = project.reportingTimeZone
         }
+    }
+}
+
+/// Refresh the four split charts only while visible and when a refresh actually changed the money or orders.
+/// Round monetary values to cents so a different summation order does not invalidate the split charts.
+struct RevenueMonthsKey: Equatable {
+    let source: RevenueDetailSource
+    private let month: String?
+    private let sales: [Double?]
+
+    init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
+        source = RevenueDetailSource(project)
+        let cat = project.metrics.revenue == .revenueCat
+        month = cat ? RevenueMonths.key(now, in: .gmt) : nil
+        sales = cat ? (Metric.sales + Metric.history).map { metric in
+            snapshot?[metric].map { ($0 * 100).rounded() }
+        } : []
     }
 }
 

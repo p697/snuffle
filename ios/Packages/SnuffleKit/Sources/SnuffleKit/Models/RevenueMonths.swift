@@ -82,3 +82,49 @@ public struct RevenueMonths: Hashable, Sendable {
     public var values: [Metric: Double] { [.revenueYear: year, .revenueTotal: allTime] }
     public var previous: [Metric: Double] { yearBefore.map { [.revenueYear: $0] } ?? [:] }
 }
+
+/// Keep completed UTC months separate. The daily chart already covers the entire open month, even on the 31st.
+/// Replacing that month also handles refunds without accumulating deltas across refreshes.
+struct RevenueCatHistory: Codable, Hashable, Sendable {
+    let connection: UUID
+    let resource: String
+    let readAt: Date
+    let priorEleven: Double
+    let priorAll: Double
+    let yearBefore: Double?
+
+    init(_ months: RevenueMonths, link: RevenueCatLink) {
+        connection = link.connectionId
+        resource = link.projectId
+        readAt = months.readAt
+        priorEleven = months.total(1..<RevenueMonths.year).revenue
+        priorAll = months.months.dropFirst().reduce(0) { $0 + $1.revenue }
+        yearBefore = months.yearBefore
+    }
+
+    func matches(_ link: RevenueCatLink, at now: Date) -> Bool {
+        connection == link.connectionId && resource == link.projectId &&
+            (0..<RevenueMonths.stay).contains(now.timeIntervalSince(readAt)) &&
+            RevenueMonths.key(readAt, in: .gmt) == RevenueMonths.key(now, in: .gmt)
+    }
+}
+
+extension ProjectSnapshot {
+    mutating func apply(_ history: RevenueCatHistory, currentMonth: Double) {
+        revenueCatHistory = history
+        self[.revenueYear] = history.priorEleven + currentMonth
+        self[.revenueTotal] = history.priorAll + currentMonth
+        previous[.revenueYear] = history.yearBefore
+    }
+
+    /// Share the tab's freshly read totals without advancing the hourly clock for unrelated metrics.
+    @discardableResult
+    public mutating func applyRevenueCatMonths(_ months: RevenueMonths, for project: Project) -> Bool {
+        guard projectId == project.id, months.projectId == projectId, project.metrics.revenue == .revenueCat,
+              let link = project.revenueCat, countedAs == project.metrics.inEffect,
+              months.readAt >= fetchedAt, months.readAt >= (revenueCatHistory?.readAt ?? .distantPast),
+              let current = months.months.first else { return false }
+        apply(RevenueCatHistory(months, link: link), currentMonth: current.revenue)
+        return true
+    }
+}
