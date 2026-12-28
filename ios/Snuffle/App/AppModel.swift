@@ -194,6 +194,17 @@ final class AppModel {
     private var folded = Set((UserDefaults.standard.stringArray(forKey: AppModel.foldedKey) ?? []).compactMap(UUID.init(uuidString:)))
     private var demoFolded = Set<UUID>()
 
+    private static let foldedRangeKey = "overview.foldedRolling"
+    private(set) var foldedRolling = UserDefaults.standard.bool(forKey: AppModel.foldedRangeKey)
+
+    func selectFoldedRange(rolling: Bool) {
+        guard rolling != foldedRolling else { return }
+        foldedRolling = rolling
+        UserDefaults.standard.set(rolling, forKey: Self.foldedRangeKey)
+        feedback.select()
+        Analytics.foldedRangeChanged(rolling: rolling)
+    }
+
     func isCollapsed(_ id: UUID) -> Bool {
         (settings.demoMode ? demoFolded : folded).contains(id)
     }
@@ -2084,7 +2095,8 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: store)
             }
             folded.removeAll()
-            for key in [Self.foldedKey, InboxPreference.pin, InboxPreference.dot, InboxPreference.seen, InboxPreference.demoSeen] {
+            foldedRolling = false
+            for key in [Self.foldedRangeKey, Self.foldedKey, InboxPreference.pin, InboxPreference.dot, InboxPreference.seen, InboxPreference.demoSeen] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)

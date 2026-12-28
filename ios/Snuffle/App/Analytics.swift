@@ -188,6 +188,10 @@ enum Analytics {
         ])
     }
 
+    static func foldedRangeChanged(rolling: Bool) {
+        capture("folded_range_changed", ["range": rolling ? "24h" : "today"])
+    }
+
     static func overviewSurfaceLayout(list: Bool) {
         capture("overview_surface_layout", ["layout": list ? "list" : "cards"])
     }

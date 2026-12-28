@@ -357,12 +357,12 @@ public struct LiveProvider: DataProvider {
             let yearAgo = clock.todayStart.addingTimeInterval(-Double(PostHogQueries.tallyLookbackDays) * 86_400)
             let tally = tally.flatMap { $0.before >= yearAgo && $0.before <= clock.todayStart ? $0 : nil }
             return try await withPostHog(link.connectionId) { client in
-                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && (wanted.contains(.newWeek) || wantsTraffic), clock: clock)
+                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && (wanted.contains(.newWeek) || wantsTraffic), clock: clock, rolling: wantsTraffic)
                 async let countsRows: [[JSONValue]] = {
                     guard let countsQuery else { return [] }
                     return try await client.query(projectId: link.projectId, countsQuery.sql, name: "snuffle_counts")
                 }()
-                async let todayRows = client.query(projectId: link.projectId, PostHogQueries.peopleToday(scope, clock: clock), name: "snuffle_people_today")
+                async let todayRows = client.query(projectId: link.projectId, PostHogQueries.peopleToday(scope, clock: clock, compareRolling: wantsTraffic), name: "snuffle_people_today")
                 // A card with a row per surface, or a number of one, reads each surface's days in the same scan as the
                 // project's.
                 let readsSurfaces = !project.surfaceRows.isEmpty || wanted.contains { $0.isSurface(.today) } || wanted.contains { $0.isSurface(.week) }
@@ -1068,6 +1068,16 @@ public struct LiveProvider: DataProvider {
         let rolling24NewTotal = newH.rolling.isEmpty ? todayNewTotal : newH.rolling.reduce(0, +)
         let rolling24NewPrev = newH.yesterday.isEmpty ? nil : newH.yesterday.reduce(0, +)
 
+        let newPair = isEventNew ? counts?.pair(.newUsers) : firstSeen.map {
+            RollingPair(Double($0.rolling), previous: Double($0.priorRolling))
+        }
+        let exact = RollingDay(
+            active: people.active24h.map { RollingPair(Double($0), previous: people.previousActive24h.map(Double.init)) },
+            visits: people.views24h.map { RollingPair(Double($0), previous: people.previousViews24h.map(Double.init)) },
+            newUsers: newPair, firstUsers: firstSeen?.rolling,
+            revenue: counts?.pair(.revenue), orders: counts?.pair(.orders)
+        )
+
         let last7UV = Array(people.daily.suffix(7))
         let prev7UV = people.daily.count >= 14 ? Array(people.daily.prefix(7)) : []
         let last7PV = Array(people.dailyPV.suffix(7))
@@ -1170,6 +1180,7 @@ public struct LiveProvider: DataProvider {
             hoursToday: hoursToday,
             today: todayBundle,
             last24Hours: rollingBundle,
+            rollingDay: exact,
             week: weekBundle,
             surfacesToday: surfacesToday,
             surfaces24Hours: surfaces24Hours,
