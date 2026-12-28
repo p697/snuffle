@@ -404,10 +404,6 @@ private struct HomeHeader: View {
                 .hidden()
                 .accessibilityHidden(true)
                 .overlay(alignment: .leadingFirstTextBaseline) { HomeTitle() }
-                if model.projects.contains(where: { $0.card.trend && $0.posthog != nil && !model.isLocked($0) }) {
-                    FoldedRangePicker()
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 13 }
-                }
                 if model.marksDemo {
                     LeaveDemoButton()
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
@@ -476,6 +472,12 @@ private struct HomeHeader: View {
                         }
                     }
                 }
+                if model.projects.contains(where: { $0.card.trend && $0.posthog != nil && !model.isLocked($0) }) {
+                    Section("收起时显示") {
+                        foldedOption("今日", rolling: false)
+                        foldedOption("近 24 小时", rolling: true)
+                    }
+                }
                 Button("设置", systemImage: "gearshape", action: openSettings)
                     .accessibilityIdentifier("settings")
             } label: {
@@ -489,6 +491,13 @@ private struct HomeHeader: View {
             .accessibilityIdentifier("homeMore")
         }
         .padding(.horizontal, 4)
+    }
+
+    private func foldedOption(_ title: LocalizedStringKey, rolling: Bool) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { model.foldedRolling == rolling },
+            set: { _ in model.selectFoldedRange(rolling: rolling) }
+        ))
     }
 
     private func statusText(_ text: String, arrow: Bool = false) -> some View {
@@ -534,7 +543,7 @@ private struct ReplayButtonStyle: ButtonStyle {
     }
 }
 
-/// One title, optional range and demo controls, and status. Cache their ideal metrics across the sizing proposals
+/// One title, optional demo button and status. Cache their ideal metrics across the sizing proposals
 /// a sheet transition sends to the underlying navigation stack.
 private struct HomeHeadingLayout: Layout {
     func makeCache(subviews: Subviews) -> [ViewDimensions] {
@@ -555,28 +564,27 @@ private struct HomeHeadingLayout: Layout {
     }
 
     private func frames(width: CGFloat, metrics: [ViewDimensions]) -> [CGRect] {
-        // Keep controls at their intrinsic widths. A long translation can move the picker or
-        // demo button to its own line without squeezing the refresh status out of the header.
+        // Fill the first line until the next item needs its own. On the second line the status
+        // takes the remaining width, including in languages where the demo button wraps with it.
+        guard let title = metrics.first else { return [] }
+        var firstCount = 1
+        var used = title.width
+        for metric in metrics.dropFirst() {
+            guard used + 10 + metric.width <= width else { break }
+            used += 10 + metric.width
+            firstCount += 1
+        }
         var frames: [CGRect] = []
         var top: CGFloat = 0
-        var start = 0
-        while start < metrics.count {
-            var end = start + 1
-            var used = metrics[start].width
-            while end < metrics.count, used + 10 + metrics[end].width <= width {
-                used += 10 + metrics[end].width
-                end += 1
-            }
-            let line = metrics[start..<end]
+        for line in [metrics.prefix(firstCount), metrics.dropFirst(firstCount)] where !line.isEmpty {
             let baseline = line.map { $0[.firstTextBaseline] }.max() ?? 0
-            var x: CGFloat = start == metrics.count - 1 ? 2 : 0
+            var x: CGFloat = line.startIndex > 0 && line.count == 1 ? 2 : 0
             for metric in line {
                 let size = CGSize(width: min(metric.width, max(0, width - x)), height: metric.height)
                 frames.append(CGRect(origin: CGPoint(x: x, y: top + baseline - metric[.firstTextBaseline]), size: size))
                 x += size.width + 10
             }
             top = frames.map(\.maxY).max() ?? 0
-            start = end
         }
         return frames
     }

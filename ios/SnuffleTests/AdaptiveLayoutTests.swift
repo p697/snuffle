@@ -18,11 +18,6 @@ final class AdaptiveLayoutTests: XCTestCase {
             )
             let width = metrics.overlayWidth ?? metrics.contentWidth
             let proposal = CGSize(width: width, height: size.height)
-            let switcher = FoldedRangePicker().environment(AppModel(credentials: MemoryCredentialStore(), pro: ProStore()))
-                .environment(\.adaptive, metrics)
-            let size = UIHostingController(rootView: switcher).sizeThatFits(in: proposal)
-            XCTAssertGreaterThanOrEqual(size.height, 44)
-            XCTAssertLessThanOrEqual(size.width, width.rounded(.up))
             let row = FoldedRowEditor(project: project, snapshot: snapshot, multiple: true, ids: .constant(nil), everywhere: .constant(false))
                 .padding(16).environment(\.adaptive, metrics)
             let fit = UIHostingController(rootView: row).sizeThatFits(in: proposal)

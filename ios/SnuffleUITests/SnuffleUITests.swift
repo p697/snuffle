@@ -1886,17 +1886,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(item.waitForNonExistence(timeout: 5))
     }
 
+    // The native menu exposes its choices by label. The expanded charts have the same labels.
+    private func selectFoldedRange(_ app: XCUIApplication, rolling: Bool, today: String = "今日",
+                                   lastDay: String = "近 24 小时", capture: String? = nil) {
+        let menu = app.collectionViews.buttons
+        XCTAssertFalse(menu[lastDay].exists)
+        app.buttons["homeMore"].tap()
+        let option = menu[rolling ? lastDay : today]
+        let current = menu[rolling ? today : lastDay]
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        XCTAssertTrue(current.isSelected)
+        if let capture { attach(app, name: capture) }
+        option.tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+    }
+
     func testFoldedRange() {
         let app = launchLive(["-forcePro"])
         refresh(app)
-        let today = app.buttons["foldToday"]
-        let rolling = app.buttons["fold24h"]
-        XCTAssertTrue(today.isSelected)
         let dismiss = app.buttons["catNudgeDismiss"]
         if dismiss.exists { dismiss.tap() }
         let week = app.buttons["trafficRange-7d"].firstMatch
         week.tap()
-        rolling.tap()
+        selectFoldedRange(app, rolling: true)
         XCTAssertTrue(week.isSelected)
         let names = ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"]
         for name in names {
@@ -1905,7 +1917,7 @@ final class SnuffleUITests: XCTestCase {
             if toggle.label == "收起" { toggle.tap() }
             XCTAssertEqual(toggle.label, "展开")
         }
-        today.tap()
+        selectFoldedRange(app, rolling: false)
         Thread.sleep(forTimeInterval: 0.8)
         attach(app, name: "range-today")
         for name in names {
@@ -1913,8 +1925,7 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(label.contains("今日活跃"), label)
         }
         let status = refreshStatus(app).label
-        rolling.tap()
-        XCTAssertTrue(rolling.isSelected)
+        selectFoldedRange(app, rolling: true, capture: "range-menu")
         Thread.sleep(forTimeInterval: 0.8)
         attach(app, name: "range-rolling")
         for name in names {
@@ -1925,31 +1936,24 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(refreshStatus(app).label, status)
         app.buttons["toggleTraffic-Lumen Notes"].firstMatch.tap()
         XCTAssertTrue(week.isSelected)
-        today.tap()
+        selectFoldedRange(app, rolling: false)
         XCTAssertTrue(week.isSelected)
-        rolling.tap()
+        selectFoldedRange(app, rolling: true)
         XCTAssertTrue(week.isSelected)
         app.terminate()
         let restored = makeApp(["-sampleWorkspace", "-forcePro"])
         restored.launch()
-        XCTAssertTrue(restored.buttons["fold24h"].waitForExistence(timeout: 6))
-        XCTAssertTrue(restored.buttons["fold24h"].isSelected)
+        restored.buttons["homeMore"].tap()
+        XCTAssertTrue(restored.collectionViews.buttons["近 24 小时"].waitForExistence(timeout: 6))
+        XCTAssertTrue(restored.collectionViews.buttons["近 24 小时"].isSelected)
     }
 
     func testFoldedRangeLanguages() {
-        for language in ["de", "ar"] {
+        for (language, today, lastDay) in [("de", "Heute", "Letzte 24 Stunden"), ("ar", "اليوم", "آخر 24 ساعة")] {
             let app = makeApp(["-resetState", "-sampleWorkspace", "-forcePro"], language: language)
             app.launch()
-            let range = app.buttons["fold24h"]
-            XCTAssertTrue(range.waitForExistence(timeout: 6))
-            range.tap()
-            XCTAssertTrue(range.isSelected)
-            attach(app, name: "range-\(language)")
-            let today = app.buttons["foldToday"]
-            XCTAssertTrue(app.frame.contains(today.frame))
-            today.tap()
-            XCTAssertTrue(today.isSelected)
-            XCTAssertFalse(range.isSelected)
+            selectFoldedRange(app, rolling: true, today: today, lastDay: lastDay)
+            selectFoldedRange(app, rolling: false, today: today, lastDay: lastDay, capture: "range-\(language)")
             app.terminate()
         }
     }
@@ -1996,7 +2000,7 @@ final class SnuffleUITests: XCTestCase {
         if dismiss.exists { dismiss.tap() }
         Thread.sleep(forTimeInterval: 0.7)
         attach(app, name: "folded-result")
-        app.buttons["fold24h"].tap()
+        selectFoldedRange(app, rolling: true, capture: "folded-menu")
         Thread.sleep(forTimeInterval: 0.7)
         attach(app, name: "folded-total-24h")
         for name in ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"] {

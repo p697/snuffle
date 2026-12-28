@@ -138,7 +138,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   设置 › 统计时区 chooses a fixed zone or follows each PostHog source. 项目设置 can override this or return to the
   workspace default. The source zone stays separate. A preference change recomputes affected days and invalidates
   old readings. RevenueCat and Stripe retain UTC, and native PostHog dashboard tiles keep their source settings.
-  The overview header switches all collapsed summaries between the reporting day (default) and the last 24 hours.
+  In the overview’s More menu, 收起时显示 switches all collapsed summaries between the reporting day (default) and the last 24 hours.
   This preference stays on this device. Expanded charts retain their own ranges. The existing refresh queries read
   both adjacent 86,400-second windows ending at refresh time. Active people, visits and sign-ups are deduplicated
   within each window. Lifetime growth always uses first use. PostHog sales follow the switch, while RevenueCat and
