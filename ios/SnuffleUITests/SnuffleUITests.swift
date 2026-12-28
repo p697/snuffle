@@ -1877,8 +1877,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         toggle.tap()
         XCTAssertEqual(toggle.label, "展开")
+        let dismiss = app.buttons["catNudgeDismiss"]
+        if dismiss.exists { dismiss.tap() }
         projectHeader(app).press(forDuration: 1.2)
-        tapMenuItem(app, "编辑卡片")
+        let item = app.buttons["编辑卡片"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5))
     }
 
     func testFoldedRange() {
@@ -1939,8 +1944,12 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(range.waitForExistence(timeout: 6))
             range.tap()
             XCTAssertTrue(range.isSelected)
-            XCTAssertTrue(app.buttons["foldToday"].isHittable)
             attach(app, name: "range-\(language)")
+            let today = app.buttons["foldToday"]
+            XCTAssertTrue(app.frame.contains(today.frame))
+            today.tap()
+            XCTAssertTrue(today.isSelected)
+            XCTAssertFalse(range.isSelected)
             app.terminate()
         }
     }
