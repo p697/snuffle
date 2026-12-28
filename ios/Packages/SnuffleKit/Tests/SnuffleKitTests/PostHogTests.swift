@@ -95,9 +95,9 @@ struct PostHogTests {
         #expect(scope.platform == "toString(properties['app_platform'])")
 
         let days = clock.dayStarts(days: 14).map { Int($0.timeIntervalSince1970) }
-        // Today: every event of the product since yesterday; actives count the activity event, online and views any.
+        // Today and both rolling days share a scan; actives count the activity event, online and views any.
         let today = PostHogQueries.peopleToday(scope, clock: clock)
-        #expect(today.hasSuffix("FROM events WHERE timestamp >= fromUnixTimestamp(1795046400) AND \(scope.filter!)"))
+        #expect(today.hasSuffix("FROM events WHERE timestamp >= \(PostHogQueries.at(clock.now.addingTimeInterval(-172_800))) AND \(scope.filter!)"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(1795132800) AND event = 'app_opened') AS active_today"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= now() - INTERVAL 1 MINUTE) AS online"))
         // Today's visits include one that began before midnight and is still going on, as its person is in today's UV.

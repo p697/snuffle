@@ -95,6 +95,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog, stripe), `payer` (person: PostHog's person of the order's event, possible_match, not_allowed: the key lacks audience or customer read access, too_many: incomplete or oversized candidate set, not_found, failed, none: Stripe or a day's orders that could not be told apart). Never the order or the customer |
 | `overview_inbox_opened` | Opening the Overview inbox | `badged` (whether the dot was visible) |
 | `reporting_zone_changed` | Changing the local reporting preference | `project_override` (project setting vs workspace). No time zone or offset. |
+| `folded_range_changed` | Switching the summary on collapsed overview cards | `range` (`today` or `24h`). No projects, metric choices or values. |
 | `folded_row_saved` | Saving changed collapsed card placements | `everywhere` (applied to all projects). No metric choices. |
 | `overview_card_toggled` | Collapsing or expanding an Overview project card | `collapsed` (new state) |
 | `todo_opened` | A cell of 待你处理 in the inbox or on 总览 is tapped | `kind` (reviews: every project's reviews waiting for a reply, opened on 商店; project_reviews: one project's; otherwise a connector's number by its registry id, such as `github.review_requests`, opened on the service), `new` (some came in since the person last looked). Never the count |

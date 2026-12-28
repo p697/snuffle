@@ -472,8 +472,8 @@ struct LiveProviderTests {
         let uv = (0..<14).map { String($0 + 1) }.joined(separator: ",")
         let pv = (0..<14).map { String($0 * 10) }.joined(separator: ",")
         StubProtocol.reset([
-            "us.posthog.com/api/projects/42/query#snuffle_counts": (200, #"{"results":[[17,5]]}"#),
-            "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,211,60,180,400]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_counts": (200, #"{"results":[[17,5,100,80,23,18]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,211,60,180,400,45,320]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_people_days": (200, #"{"results":[[231,344,\#(uv),60,48,\#(pv)]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_traffic_hourly": (200, #"{"results":[]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_traffic_sign_ups": (200, #"{"results":[]}"#),
@@ -486,6 +486,11 @@ struct LiveProviderTests {
         project.card.split = false
         let result = await provider(store: store).refresh(project, metrics: [.activeToday, .pageviews], previous: nil)
         #expect(result.snapshot.failures.isEmpty)
+        let rolling = try #require(result.snapshot.traffic?.rollingDay)
+        #expect(rolling.active == RollingPair(60, previous: 45))
+        #expect(rolling.visits == RollingPair(400, previous: 320))
+        #expect(rolling.newUsers == RollingPair(23, previous: 18))
+        #expect(result.snapshot[.newUsers] == 17)
         let week = try #require(result.snapshot.traffic?.week.pv)
         #expect(week.total == 700 && week.previousTotal == 210, "70…130 against 0…60, not today's 211")
         #expect(week.points == (7..<14).map { $0 * 10 })
@@ -524,7 +529,7 @@ struct LiveProviderTests {
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         let today = ProjectClock(now: now, timeZoneIdentifier: "UTC").todayStart
         let names = { StubProtocol.seen.compactMap(StubProtocol.queryName) }
-        let firstSeen = #"{"results":[["ios",5,3,40,30],["android",2,1,20,10]]}"#
+        let firstSeen = #"{"results":[["ios",5,3,40,30,10,7],["android",2,1,20,10,4,6]]}"#
 
         // First time: everyone before today by platform, and the people new today on top.
         StubProtocol.reset([
@@ -536,6 +541,8 @@ struct LiveProviderTests {
         #expect(names().contains("snuffle_tally"))
         #expect(first.snapshot.userTally == UserTally(byPlatform: ["ios": 600, "android": 300], before: today))
         #expect(first.snapshot[.totalUsers] == 907)
+        #expect(first.snapshot.traffic?.rollingDay?.firstUsers == 14)
+        #expect(first.snapshot.traffic?.rollingDay?.newUsers == nil, "no registration count was returned")
         #expect(first.snapshot.previous[.totalUsers] == 900, "the total set against itself before today")
         #expect(first.snapshot.platforms == [PlatformCount(name: "ios", count: 605), PlatformCount(name: "android", count: 302)])
 
@@ -571,11 +578,13 @@ struct LiveProviderTests {
         var seen = project
         seen.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: Self.surfaces)
         StubProtocol.reset([
-            "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",5,3,40,30],["android",2,1,20,10]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",5,3,40,30,10,7],["android",2,1,20,10,4,6]]}"#),
             "us.posthog.com/api/projects/42/query": (200, #"{"results":[[]]}"#)
         ])
         let result = await provider(store: store).refresh(seen, metrics: [.newUsers, .newWeek], previous: nil)
         #expect(result.snapshot.newUsers == 7 && result.snapshot.previous[.newUsers] == 4)
+        #expect(result.snapshot.traffic?.rollingDay?.newUsers == RollingPair(14, previous: 13))
+        #expect(result.snapshot.traffic?.rollingDay?.firstUsers == 14)
         #expect(result.snapshot[.newWeek] == 60 && result.snapshot.previous[.newWeek] == 40)
         #expect(!StubProtocol.seen.compactMap(StubProtocol.queryName).contains("snuffle_counts"), "nothing is event-based")
     }

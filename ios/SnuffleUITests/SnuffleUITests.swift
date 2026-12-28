@@ -1881,6 +1881,70 @@ final class SnuffleUITests: XCTestCase {
         tapMenuItem(app, "编辑卡片")
     }
 
+    func testFoldedRange() {
+        let app = launchLive(["-forcePro"])
+        refresh(app)
+        let today = app.buttons["foldToday"]
+        let rolling = app.buttons["fold24h"]
+        XCTAssertTrue(today.isSelected)
+        let dismiss = app.buttons["catNudgeDismiss"]
+        if dismiss.exists { dismiss.tap() }
+        let week = app.buttons["trafficRange-7d"].firstMatch
+        week.tap()
+        rolling.tap()
+        XCTAssertTrue(week.isSelected)
+        let names = ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"]
+        for name in names {
+            let toggle = app.buttons["toggleTraffic-\(name)"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            if toggle.label == "收起" { toggle.tap() }
+            XCTAssertEqual(toggle.label, "展开")
+        }
+        today.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        attach(app, name: "range-today")
+        for name in names {
+            let label = app.buttons["card-\(name)"].label
+            XCTAssertTrue(label.contains("今日活跃"), label)
+        }
+        let status = refreshStatus(app).label
+        rolling.tap()
+        XCTAssertTrue(rolling.isSelected)
+        Thread.sleep(forTimeInterval: 0.8)
+        attach(app, name: "range-rolling")
+        for name in names {
+            let label = app.buttons["card-\(name)"].label
+            XCTAssertTrue(label.contains("近 24 小时"), label)
+            XCTAssertFalse(label.contains("今日活跃") || label.contains("昨天此时") || label.contains("刷新后可见"), label)
+        }
+        XCTAssertEqual(refreshStatus(app).label, status)
+        app.buttons["toggleTraffic-Lumen Notes"].firstMatch.tap()
+        XCTAssertTrue(week.isSelected)
+        today.tap()
+        XCTAssertTrue(week.isSelected)
+        rolling.tap()
+        XCTAssertTrue(week.isSelected)
+        app.terminate()
+        let restored = makeApp(["-sampleWorkspace", "-forcePro"])
+        restored.launch()
+        XCTAssertTrue(restored.buttons["fold24h"].waitForExistence(timeout: 6))
+        XCTAssertTrue(restored.buttons["fold24h"].isSelected)
+    }
+
+    func testFoldedRangeLanguages() {
+        for language in ["de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-forcePro"], language: language)
+            app.launch()
+            let range = app.buttons["fold24h"]
+            XCTAssertTrue(range.waitForExistence(timeout: 6))
+            range.tap()
+            XCTAssertTrue(range.isSelected)
+            XCTAssertTrue(app.buttons["foldToday"].isHittable)
+            attach(app, name: "range-\(language)")
+            app.terminate()
+        }
+    }
+
     func testFoldedCardCustomization() {
         let app = launchLive(["-forcePro"])
         refresh(app)
@@ -1893,6 +1957,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(total.waitForExistence(timeout: 5))
         attach(app, name: "folded-choices")
         total.tap()
+        // Let the first presentation finish dismissing before reusing the same sheet on short displays.
+        XCTAssertTrue(total.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(third.label.contains("累计用户"), third.label)
         let first = app.buttons["foldSlot-0"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         first.tap()
@@ -1916,7 +1983,18 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(card.label.contains("累计用户"), card.label)
             XCTAssertFalse(card.label.contains("收入"), card.label)
         }
+        let dismiss = app.buttons["catNudgeDismiss"]
+        if dismiss.exists { dismiss.tap() }
+        Thread.sleep(forTimeInterval: 0.7)
         attach(app, name: "folded-result")
+        app.buttons["fold24h"].tap()
+        Thread.sleep(forTimeInterval: 0.7)
+        attach(app, name: "folded-total-24h")
+        for name in ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"] {
+            let label = app.buttons["card-\(name)"].label
+            XCTAssertTrue(label.contains("累计用户") && label.contains("24h +"), label)
+            XCTAssertFalse(label.contains("今天 +"), label)
+        }
     }
 
     func testOverviewDisclosures() {

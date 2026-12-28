@@ -25,9 +25,10 @@ struct ProjectCard: View {
         let isPreview = preview != nil || previewLoading || editing != nil
         let change = isPreview ? nil : model.overviewMarks[project.id]
         let fade = model.replayingOverview ? model.replayFade : model.markFade
+        let collapsed = !isPreview && (menuPreview || model.isCollapsed(project.id))
         CardContent(
             project: project, editing: editing, isPreview: isPreview,
-            selected: selected, collapsed: !isPreview && (menuPreview || model.isCollapsed(project.id)),
+            selected: selected, collapsed: collapsed,
             snapshot: preview ?? model.snapshot(project.id),
             loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
             change: change,
@@ -37,7 +38,8 @@ struct ProjectCard: View {
             trafficMonth: isPreview ? nil : model.trafficMonths[project.id],
             trafficMonthLoading: !isPreview && model.trafficMonthLoading.contains(project.id),
             trafficMonthError: isPreview ? nil : model.trafficMonthErrors[project.id],
-            canSeeMonth: model.pro.isPro || model.settings.demoMode
+            canSeeMonth: model.pro.isPro || model.settings.demoMode,
+            rolling: collapsed && project.card.trend && project.posthog != nil && !model.isLocked(project) && model.foldedRolling
         )
         .equatable()
         .marksSeen(.project(project.id), marked: change != nil, clock: fade)
@@ -70,6 +72,7 @@ struct CardContent: View, Equatable {
     let trafficMonthLoading: Bool
     let trafficMonthError: String?
     let canSeeMonth: Bool
+    var rolling = false
 
     @State private var trafficMetric: TrafficMetric = .uv
     @State private var trafficRange: TrafficRange = .today
@@ -83,6 +86,7 @@ struct CardContent: View, Equatable {
             && lhs.isPreview == rhs.isPreview
             && lhs.selected == rhs.selected
             && lhs.collapsed == rhs.collapsed
+            && lhs.rolling == rhs.rolling
             && lhs.snapshot == rhs.snapshot
             && lhs.loading == rhs.loading
             && lhs.change == rhs.change
@@ -108,7 +112,10 @@ struct CardContent: View, Equatable {
 
     private func computeWhys(for layout: CardLayout) -> [Metric: AskSuggestions.Suggestion] {
         guard !isPreview, ask != nil, !locked, !loading else { return [:] }
-        let read = (collapsed ? project.foldedMetrics : layout.metrics).filter { snapshot?.staleNote(for: $0, in: project) == nil }
+        let read = (collapsed ? project.foldedMetrics : layout.metrics).filter {
+            !(rolling && ($0.usesRollingDay(in: project) || $0 == .totalUsers))
+                && snapshot?.staleNote(for: $0, in: project) == nil
+        }
         return Dictionary(
             AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.map { ($0.metric, $0.suggestion) },
             uniquingKeysWith: { first, _ in first }
@@ -298,14 +305,14 @@ struct CardContent: View, Equatable {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
-            if let zone = project.dayZoneLabel {
+            if let zone = rolling ? String(localized: "24h") : project.dayZoneLabel {
                 Text(zone)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
-                    .accessibilityLabel(Text("按 \(zone) 计日"))
+                    .accessibilityLabel(rolling ? Text("近 24 小时") : Text("按 \(zone) 计日"))
             }
             Spacer(minLength: 8)
             stateLabel
@@ -689,14 +696,15 @@ struct CardContent: View, Equatable {
     }
 
     private func stat(_ metric: Metric, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
-        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
-        let rise = mark?[metric]
-        let reference = referenceText(metric, compact: true)
+        let reading = rolling ? RollingReading(metric, project: project, snapshot: snapshot) : nil
+        let text = reading?.text ?? metric.text(snapshot?[metric], currency: project.revenueCurrency)
+        let rise = reading == nil ? mark?[metric] : nil
+        let reference = reading == nil ? referenceText(metric, compact: true) : reading?.reference
         let stale = staleMark(metric)
         return VStack(alignment: .leading, spacing: 3) {
             // The rise sits beside the name: the number takes the column's whole width.
             HStack(spacing: 4) {
-                Text(metric.title(in: project))
+                Text(reading?.title ?? metric.title(in: project))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)

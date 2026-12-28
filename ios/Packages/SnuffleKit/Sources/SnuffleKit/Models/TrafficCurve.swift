@@ -117,6 +117,8 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
     /// Project-wide bundles (users' surfaces only, following the project's counting).
     public var today: TrafficBundle
     public var last24Hours: TrafficBundle
+    /// Missing in snapshots saved before the folded range switch.
+    public var rollingDay: RollingDay?
     public var week: TrafficBundle
     /// Per-surface bundles keyed by `ProjectSurface.id`.
     public var surfacesToday: [String: TrafficBundle]
@@ -144,6 +146,7 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
         hoursToday: Int,
         today: TrafficBundle = .empty,
         last24Hours: TrafficBundle = .empty,
+        rollingDay: RollingDay? = nil,
         week: TrafficBundle = .empty,
         surfacesToday: [String: TrafficBundle] = [:],
         surfaces24Hours: [String: TrafficBundle] = [:],
@@ -154,6 +157,7 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
         self.hoursToday = max(1, min(24, hoursToday))
         self.today = today
         self.last24Hours = last24Hours
+        self.rollingDay = rollingDay
         self.week = week
         self.surfacesToday = surfacesToday
         self.surfaces24Hours = surfaces24Hours

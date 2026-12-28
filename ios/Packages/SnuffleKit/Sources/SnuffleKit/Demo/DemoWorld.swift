@@ -367,6 +367,15 @@ public struct DemoWorld: Codable, Sendable, Equatable {
                 snapshot.values.merge(months.values) { $1 }
                 snapshot.previous.merge(months.previous) { $1 }
             }
+            if project.revenueConnector == .posthog {
+                let rest = max(0, 1 - fraction)
+                let revenue = RollingPair(days[0].revenue + days[1].revenue * rest,
+                                          previous: days[1].revenue * (1 - rest) + days[2].revenue * rest)
+                let orders = days.map { $0.orders ?? 0 }
+                snapshot.traffic?.rollingDay?.revenue = revenue
+                snapshot.traffic?.rollingDay?.orders = RollingPair(orders[0] + (orders[1] * rest).rounded(),
+                    previous: (orders[1] * (1 - rest) + orders[2] * rest).rounded())
+            }
             snapshot.revenueSource = project.revenueConnector
         }
         if project.revenueCat != nil {
@@ -503,11 +512,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             surfacesWeek[surface.id] = sb.week
         }
 
+        let range = totalBundles.rolling
+        func pair(_ series: TrafficSeries) -> RollingPair {
+            RollingPair(Double(series.total), previous: series.previousTotal.map(Double.init))
+        }
+        let growth: Int
+        if project.metrics.newUsers == .firstSeen {
+            growth = range.newUsers.total
+        } else {
+            let today = (snapshot[.totalUsers] ?? 0) - (snapshot.previous[.totalUsers] ?? 0)
+            let yesterday = Double(dailyNew14.dropLast().last ?? 0) * 1.3
+            growth = Int((today + yesterday * Double(24 - hoursToday) / 24).rounded())
+        }
         return TrafficSnapshot(
             hourStart: hourStart,
             hoursToday: hoursToday,
             today: totalBundles.today,
-            last24Hours: totalBundles.rolling,
+            last24Hours: range,
+            rollingDay: RollingDay(active: pair(range.uv), visits: pair(range.pv), newUsers: pair(range.newUsers), firstUsers: growth),
             week: totalBundles.week,
             surfacesToday: surfacesToday,
             surfaces24Hours: surfaces24Hours,
