@@ -245,11 +245,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   and may change (`Connector.sendsToModel`, `writes`).
   The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
   Its 12 个月 and 全部 count by the month (`RevenueMonths`): every month back to the first sale (no further than
-  2015), read only while one of them is shown and again after an hour, one project at a time. RevenueCat reads four
+  2015), read while one of them is shown, one project at a time. They expire after an hour, or earlier for RevenueCat
+  when sales change or a UTC month starts. RevenueCat reads four
   monthly charts split like the days (country, plan, kind, store), PostHog one query by country and product, Stripe
   every payment and refund (50 pages per endpoint at most, past which the read fails rather than undercount). Months
   list no orders and set 12 months against the 12 before only when there was money before them. Cards and widgets can
-  show 近 12 个月收入 and 累计收入 (`Metric.revenueYear`, `revenueTotal`): hourly numbers from one unsplit monthly read.
+  show 近 12 个月收入 and 累计收入 (`Metric.revenueYear`, `revenueTotal`): one unsplit monthly read per hour.
+  For RevenueCat the card keeps completed months and replaces the current UTC month from the daily chart on each
+  refresh. Opening the monthly breakdown also shares its newer totals with the card for that project. Changing
+  RevenueCat projects or crossing a UTC month boundary requires a new baseline.
   The 收入 tab requests details (`RevenueDetail`) for its eligible projects. The Snuffle chart picker in 问问
   requests only the selected project. Both share one serial queue and reuse fresh data. Reads follow changes
   to totals, day boundaries and the connected source, with an hourly refresh for subscriptions. The details

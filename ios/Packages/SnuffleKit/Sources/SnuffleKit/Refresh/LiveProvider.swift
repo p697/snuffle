@@ -48,6 +48,8 @@ public struct LiveProvider: DataProvider {
         /// The days of each surface that follows a dashboard chart, by surface id.
         case surfaceBoards([String: [Int]])
         case revenueSource(ConnectorID)
+        case revenueCatMonths(RevenueMonths)
+        case revenueCatMonthToDate(Double)
         case timeZone(String)
         case currency(String)
         case userTally(UserTally)
@@ -64,13 +66,18 @@ public struct LiveProvider: DataProvider {
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
         let readHourly = current?.needsHourlyRead(wanted, at: clock.now) ?? wanted.contains(where: \.isHourly)
+        // Older caches have totals but no closed-month baseline. Fetch it once, including after a UTC month change.
+        let history = project.revenueCat.flatMap { link in
+            current?.revenueCatHistory.flatMap { $0.matches(link, at: clock.now) ? $0 : nil }
+        }
+        let readHistory = project.metrics.revenue == .revenueCat ? history == nil : readHourly
         let lookUp = project.googlePlay == nil ? [] : Review.toLookUp(kept, now: clock.now)
         let publicReviews = previous?.needsPublicReviewsRead(at: clock.now) ?? true
         // A card that just started showing each surface's month, or a row newly split by system, reads it now rather
         // than at the next hour.
         let readMonth = readHourly || (project.card.perSurface == .activeMonth && !Self.hasMonths(current, for: project))
-        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, readMonth: readMonth, reviews: project.hasStore, publicReviews: publicReviews, lookUp: lookUp, tally: current?.userTally)
-        var result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: readHourly)
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, readHistory: readHistory, readMonth: readMonth, reviews: project.hasStore, publicReviews: publicReviews, lookUp: lookUp, tally: current?.userTally)
+        var result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: readHourly, history: history)
         if counted.metrics.surfaces != project.metrics.surfaces { result.surfaces = counted.metrics.surfaces }
         if project.appStore?.connectionId == nil, result.reviews[.appStore] != nil { result.snapshot.publicReviewsReadAt = clock.now }
         return result
@@ -91,7 +98,7 @@ public struct LiveProvider: DataProvider {
         guard !wanted.isEmpty else { return try await readings(metrics, of: project) }
         async let numbers = try? readings(metrics, of: project)
         let tally = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0.userTally : nil }
-        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readHistory: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
         let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
         let values = result.snapshot.values.filter { wanted.contains($0.key) }.merging(await numbers ?? [:]) { $1 }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
@@ -188,7 +195,7 @@ public struct LiveProvider: DataProvider {
     /// Reads every source the wanted metrics need, at once; each fails on its own. `publicReviews`: the App Store's
     /// reviews are read without a key too (hourly, `ProjectSnapshot.needsPublicReviewsRead`). `lookUp` are older Google
     /// Play reviews to look up again by id. Returns the project as counted: with its surfaces when this read found them.
-    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, readMonth: Bool, reviews: Bool, publicReviews: Bool, lookUp: [Review], tally: UserTally?) async -> ([Part], Project) {
+    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, readHistory: Bool, readMonth: Bool, reviews: Bool, publicReviews: Bool, lookUp: [Review], tally: UserTally?) async -> ([Part], Project) {
         // Run PostHog (including one-time surface detection) concurrently with Stripe, RevenueCat and the stores.
         async let posthogOutcome: ([Part], Project) = {
             guard let link = project.posthog else { return ([], project) }
@@ -218,10 +225,11 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
-            if readHourly, !wanted.isDisjoint(with: Metric.history), let connector = project.revenueConnector {
+            if readHistory, !wanted.isDisjoint(with: Metric.history), let connector = project.revenueConnector {
                 group.addTask {
                     do {
                         guard let months = try await self.revenueMonths(for: project, splits: false, now: clock.now) else { return [] }
+                        if connector == .revenueCat { return [.revenueCatMonths(months)] }
                         return [.values(months.values), .previous(months.previous)]
                     } catch {
                         return [.failure(Self.failure(connector, error)), .hourlyFailed]
@@ -236,7 +244,9 @@ public struct LiveProvider: DataProvider {
                             let from = clock.now.addingTimeInterval(-Double(SalesWindows.lookbackDays - 1) * 86_400)
                             let byDay = try await client.dailySales(projectId: link.projectId, from: RevenueCatClient.utcDate(from), to: RevenueCatClient.utcDate(clock.now))
                             let windows = RevenueCatClient.windows(byDay, today: clock.now)
-                            return [.values(windows.values), .previous(windows.previous), .revenueSource(.revenueCat)]
+                            let month = RevenueMonths.key(clock.now, in: .gmt)
+                            let current = byDay.keys.filter { $0.hasPrefix(month) }.sorted().reduce(0.0) { $0 + (byDay[$1]?.revenue ?? 0) }
+                            return [.values(windows.values), .previous(windows.previous), .revenueSource(.revenueCat), .revenueCatMonthToDate(current)]
                         } catch {
                             return [.failure(Self.failure(.revenueCat, error))]
                         }
@@ -464,11 +474,13 @@ public struct LiveProvider: DataProvider {
         }
     }
 
-    private static func assemble(_ parts: [Part], project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool) -> RefreshResult {
+    private static func assemble(_ parts: [Part], project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, history: RevenueCatHistory? = nil) -> RefreshResult {
         var snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: clock.now, dayStart: clock.todayStart)
+        snapshot.countedAs = project.metrics.inEffect
         var reviews: [ConnectorID: [Review]] = [:]
         var deletedReviews: Set<String> = []
         var hourlyFailed = false
+        var currentMonth: Double?
         var zone: String?
         var currency: String?
         var firstSeen: PostHogParsing.FirstSeen?
@@ -485,6 +497,8 @@ public struct LiveProvider: DataProvider {
             case .surfaceDays(let surfaces): snapshot.surfaces = surfaces; surfacesRead = true
             case .surfaceMonth(let read): months = read
             case .surfaceBoards(let read): boards = read
+            case .revenueCatMonths(let months): snapshot.applyRevenueCatMonths(months, for: project)
+            case .revenueCatMonthToDate(let amount): currentMonth = amount
             case .revenueSource(let platform): snapshot.revenueSource = platform
             case .timeZone(let identifier): zone = identifier
             case .currency(let code): currency = code
@@ -545,6 +559,10 @@ public struct LiveProvider: DataProvider {
                 snapshot.surfaces.append(SurfaceNumbers(id: id, daily: [], week: 0, board: days))
             }
         }
+        // Use the same open month even on the refresh that renews the historical chart.
+        if let history = snapshot.revenueCatHistory ?? history, let currentMonth, project.metrics.revenue == .revenueCat {
+            snapshot.apply(history, currentMonth: currentMonth)
+        }
         if readHourly && !hourlyFailed {
             snapshot.hourlyReadAt = clock.now
             snapshot.hourlyRead = wanted.filter(\.isHourly)
@@ -553,7 +571,6 @@ public struct LiveProvider: DataProvider {
         // `fillingGaps` keeps the last count when no store answered at all.
         if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().count { $0.isRecentlyUnanswered(at: clock.now) }) }
         snapshot.failures.sort { $0.connector.rawValue < $1.connector.rawValue }
-        snapshot.countedAs = project.metrics.inEffect
         return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, posthogCurrency: currency)
     }
 
