@@ -218,6 +218,36 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertEqual(model.refreshCountToday, completedRounds + 2)
     }
 
+    /// A refresh of the person's own products is kept, whatever came back; the demo's never is.
+    func testOnlyLiveRefreshesAreLogged() async throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        // No sources, so nothing is asked of the network.
+        let project = Project(name: "Logged", tint: .coral)
+        defer {
+            model.update { $0.demoMode = false }
+            model.delete(project: project)
+            model.update { $0.demoMode = previousMode }
+        }
+        let start = Date().addingTimeInterval(-1)
+        func logged() -> [RefreshRecord] {
+            SharedContainer.flushWrites()
+            return SharedContainer.refreshLog.records(from: start, to: .distantFuture)
+        }
+        model.update { $0.demoMode = true }
+        await model.refreshAll()
+        XCTAssertEqual(logged(), [])
+
+        model.update { $0.demoMode = false }
+        model.save(project: project)
+        await model.refreshAll()
+        let record = try XCTUnwrap(logged().last)
+        XCTAssertEqual(logged().count, 1)
+        XCTAssertEqual(record.place, .app)
+        XCTAssertEqual(record.number, SharedContainer.catMemory.load()?.refreshes)
+        XCTAssertTrue(record.projects.contains { $0.id == project.id })
+    }
+
     private func waitForLift(_ project: UUID, in model: AppModel) async {
         let deadline = ContinuousClock.now + .seconds(4)
         while model.stage(project) != .loading && ContinuousClock.now < deadline {
