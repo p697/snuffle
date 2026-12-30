@@ -271,7 +271,12 @@ public enum Format {
 
     /// "12月21日–27日", "Dec 21 – 27": the days from `start` to `end`, both counted.
     public static func days(from start: Date, to end: Date) -> String {
-        (start..<max(start, end)).formatted(Date.IntervalFormatStyle(locale: latin()).month(.abbreviated).day())
+        // Across New Year the system adds both years, which a week needs no more than any other.
+        guard Calendar.current.isDate(start, equalTo: end, toGranularity: .year) else {
+            let style = Date.FormatStyle(locale: latin()).month(.abbreviated).day()
+            return start.formatted(style) + " – " + end.formatted(style)
+        }
+        return (start..<max(start, end)).formatted(Date.IntervalFormatStyle(locale: latin()).month(.abbreviated).day())
     }
 
     /// When a number stopped: "20:05" today, with the day in front on another day.

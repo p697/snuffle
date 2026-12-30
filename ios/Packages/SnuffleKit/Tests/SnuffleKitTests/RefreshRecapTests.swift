@@ -106,6 +106,12 @@ struct RefreshRecapTests {
         #expect(RefreshHistory.weekStart(at("30 12:00"), calendar: american) == day(27))
     }
 
+    @Test func aWeekAcrossNewYearNamesNoYear() {
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28))!
+        let text = Format.days(from: start, to: Calendar.current.date(byAdding: .day, value: 6, to: start)!)
+        #expect(!text.contains("202") && text.contains("28") && text.contains("3"))
+    }
+
     @Test func demoDaysAreAlwaysTheSame() {
         let now = at("30 12:00")
         let records = DemoRefreshes.records(now: now, calendar: calendar)
