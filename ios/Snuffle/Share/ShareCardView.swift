@@ -24,11 +24,21 @@ struct ShareCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 24)
-                .padding(.top, 22)
-                .frame(height: Self.headerHeight, alignment: .topLeading)
-            panel
+            switch content.body {
+            case .receipt(let recap, let title, let lines, let total):
+                ReceiptPoster(recap: recap, title: title, date: Format.dayAndWeekday(recap.date), lines: lines, total: total,
+                              onPaper: onPaper, headerHeight: Self.headerHeight) { catWidth, line in perch(line, catWidth: catWidth, depth: 8) }
+                    .frame(height: Self.headerHeight + Self.panelHeight, alignment: .top)
+            case .barcodes(let recap):
+                BarcodePoster(recap: recap, dark: background == .ink, onPaper: onPaper, headerHeight: Self.headerHeight) { catWidth, line in perch(line, catWidth: catWidth, depth: 0.75) }
+                    .frame(height: Self.headerHeight + Self.panelHeight, alignment: .top)
+            default:
+                header
+                    .padding(.horizontal, 24)
+                    .padding(.top, 22)
+                    .frame(height: Self.headerHeight, alignment: .topLeading)
+                panel
+            }
             footer
                 .padding(.horizontal, 22)
                 .frame(height: Self.footerHeight)
@@ -54,7 +64,7 @@ struct ShareCardView: View {
     private var featuredProject: Project? {
         switch content.body {
         case .numbers(let boards, .big, _): boards.first?.project
-        case .numbers, .answer: nil
+        case .numbers, .answer, .receipt, .barcodes: nil
         default: content.projects.first
         }
     }
@@ -94,6 +104,8 @@ struct ShareCardView: View {
         case .sales, .order: String(localized: "开单了")
         case .review: String(localized: "收到好评")
         case .answer: String(localized: "问 Snuffle")
+        // Drawn by their own posters.
+        case .receipt, .barcodes: ""
         }
     }
 
@@ -138,6 +150,15 @@ struct ShareCardView: View {
                 .offset(y: -76 * CatPaws.flatDrop)
                 .padding(.trailing, 27)
         }
+    }
+
+    /// `line` with the cat looking over it.
+    private func perch(_ line: AnyView, catWidth: CGFloat, depth: CGFloat) -> AnyView {
+        AnyView(line
+            .background(alignment: .topTrailing) { CatStill(pose: pose, wear: content.wear, look: content.look, width: catWidth).catEndsBelowEdge(depth).padding(.trailing, 18) }
+            .overlay(alignment: .topTrailing) {
+                CatPaws(out: true, width: catWidth, coat: content.look.coat).offset(y: -catWidth * CatPaws.flatDrop).padding(.trailing, 18)
+            })
     }
 
     private var pose: CatPose {
@@ -192,6 +213,7 @@ struct ShareCardView: View {
             ReviewQuote(rating: rating, title: title, text: body, place: place)
         case .answer(let turn, let selections):
             AnswerQuote(turn: turn, selections: selections)
+        case .receipt, .barcodes: EmptyView()
         }
     }
 
@@ -614,5 +636,122 @@ private struct AnswerQuote: View {
 
     private func edge(_ radius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line)
+    }
+}
+
+/// A day's refreshes: the receipt coming out of the slot, with the day's moments on it.
+private struct ReceiptPoster: View {
+    var recap: DayRecap
+    var title: String
+    var date: String
+    var lines: [ShareContent.ReceiptLine]
+    var total: String
+    var onPaper: Color
+    var headerHeight: CGFloat
+    /// Puts the cat on a line, given its width.
+    var perch: (CGFloat, AnyView) -> AnyView
+    @Environment(\.accent) private var accent
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: title).font(Typeface.title(26)).minimumScaleFactor(0.55)
+                Text(verbatim: date).font(.system(size: 12, weight: .semibold)).foregroundStyle(onPaper.opacity(0.72))
+            }
+            .lineLimit(1)
+            .foregroundStyle(onPaper)
+            .padding(.trailing, 100)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 24)
+            .frame(height: headerHeight - 6)
+            perch(88, AnyView(Capsule().fill(scheme == .dark ? accent : Palette.ink).frame(height: 11)))
+                .zIndex(1)
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines.indices, id: \.self) { line(lines[$0]) }
+                    Spacer(minLength: 0)
+                    ReceiptDashes().padding(.top, 5)
+                    HStack {
+                        Text("合计")
+                        Spacer(minLength: 10)
+                        Text(verbatim: total)
+                    }
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.vertical, 9)
+                    RecapBarcode(looks: recap.looks, span: .fit, quiet: Palette.mute.opacity(0.9), hit: Palette.ink, sale: Palette.ink)
+                        .frame(height: 38)
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 17)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+                .frame(maxHeight: .infinity)
+                .background(Palette.card)
+                TornEdge().fill(Palette.card).frame(height: 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, -5)
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private func line(_ line: ShareContent.ReceiptLine) -> some View {
+        HStack(spacing: 10) {
+            // As wide as the widest, so the words line up.
+            ZStack(alignment: .trailing) {
+                ForEach(lines.indices, id: \.self) { Text(verbatim: lines[$0].time).hidden().accessibilityHidden(true) }
+                Text(verbatim: line.time).foregroundStyle(Palette.mute)
+            }
+            .fontWeight(.medium)
+            Text(verbatim: line.label).fontWeight(.medium).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: line.value)
+                .fontWeight(.bold)
+                .foregroundStyle(line.best && scheme == .dark ? accent : Palette.ink)
+                .padding(.horizontal, line.best ? 3 : 0)
+                .background(alignment: .bottom) { if line.best, scheme == .light { Rectangle().fill(accent).frame(height: 9) } }
+                .layoutPriority(1)
+        }
+        .font(.system(size: 12, design: .monospaced))
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(minHeight: 27, maxHeight: 36)
+    }
+}
+
+/// A week's refreshes: how many, and a barcode a day.
+private struct BarcodePoster: View {
+    var recap: WeekRecap
+    var dark: Bool
+    var onPaper: Color
+    var headerHeight: CGFloat
+    var perch: (CGFloat, AnyView) -> AnyView
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text(verbatim: String(recap.count))
+                    .font(Typeface.number(78))
+                    .foregroundStyle(dark ? accent : onPaper)
+                    .fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: RecapText.refreshes(recap.count)).font(.system(size: 16, weight: .heavy))
+                    Text(verbatim: Format.days(from: recap.date, to: recap.days[6].date)).font(.system(size: 12, weight: .semibold)).opacity(0.72)
+                }
+                .foregroundStyle(onPaper)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                Spacer(minLength: 88)
+            }
+            .frame(height: headerHeight, alignment: .bottom)
+            perch(76, AnyView(Rectangle().fill(onPaper.opacity(0.24)).frame(height: 1.5)))
+            RecapWeekChart(week: recap, colors: RecapBarColors(accent: accent, dark: dark), rowHeight: 23, spacing: 5, scale: 0.78)
+                .padding(.top, 14)
+        }
+        .padding(.horizontal, 24)
     }
 }

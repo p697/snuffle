@@ -478,6 +478,8 @@ public enum SharedContainer {
     public static let awards = FileStore<AwardBook>(directory: directory, name: "awards.json")
     /// Every refresh of the person's own numbers, as they saw it (`RefreshRecord`).
     public static let refreshLog = RefreshLog(directory: directory.appending(path: "refresh-log"))
+    /// The demo's refreshes, kept apart so its made-up numbers never mix with the person's own.
+    public static let demoRefreshLog = RefreshLog(directory: directory.appending(path: "refresh-log-demo"))
     /// When Snuffle last asked for an App Store rating and the refresh streak toward the next (`ReviewPrompt`).
     public static let reviewPrompt = FileStore<ReviewPrompt>(directory: directory, name: "review-prompt.json")
 

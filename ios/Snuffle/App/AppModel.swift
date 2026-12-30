@@ -726,11 +726,11 @@ final class AppModel {
         cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
         var award: Award?
+        if !settings.demoMode { catMemory = SharedContainer.catMemory.recordRefresh(at: Date()) }
+        refreshLog.appendInBackground(RefreshRecord(
+            at: Date(), place: .app, trigger: run.trigger.rawValue, number: settings.demoMode ? 0 : catMemory.refreshes, projects: entries
+        ))
         if !settings.demoMode {
-            catMemory = SharedContainer.catMemory.recordRefresh(at: Date())
-            SharedContainer.refreshLog.appendInBackground(RefreshRecord(
-                at: Date(), place: .app, trigger: run.trigger.rawValue, number: catMemory.refreshes, projects: entries
-            ))
             updateCatDay()
             award = SharedContainer.awards.update { book in
                 for project in projects {
@@ -1029,6 +1029,9 @@ final class AppModel {
 
     /// The cat took the award to bring it (`CatPlay.bring`).
     func awardTaken() { arrivedAward = nil }
+
+    /// Where refreshes are written down: the demo's apart from the person's own.
+    var refreshLog: RefreshLog { settings.demoMode ? SharedContainer.demoRefreshLog : SharedContainer.refreshLog }
 
     var canReplayOverview: Bool { !isRefreshing && !cache.overviewMarks.isEmpty }
 
@@ -2110,7 +2113,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         SharedContainer.hidesDemoMarks = Self.storeShots
         if arguments.contains("-resetState") {
-            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url, SharedContainer.refreshLog.directory] {
+            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url, SharedContainer.refreshLog.directory, SharedContainer.demoRefreshLog.directory] {
                 try? FileManager.default.removeItem(at: store)
             }
             folded.removeAll()
@@ -2121,7 +2124,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
             UserDefaults.standard.removeObject(forKey: PersonCard.viewKey)
-            for key in ShareSheet.Keys.all + [ProjectCard.listKey, ScreenshotOffer.Patience.key, CatNudgeCoordinator.defaultStorageKey, CatNudgeCoordinator.legacyStorageKey] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ShareSheet.Keys.all + [RecapWeekNews.key, ProjectCard.listKey, ScreenshotOffer.Patience.key, CatNudgeCoordinator.defaultStorageKey, CatNudgeCoordinator.legacyStorageKey] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()
             workspace = Workspace()

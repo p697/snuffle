@@ -101,8 +101,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Year's Day (Lunar New Year too with a Chinese first language), from what it remembers (`CatMemory`: only a date
   and a count). Every finished refresh of the person's own numbers, from the app or the widget, is also written down
   as they saw it (`RefreshLog`, a file per month in the app group: the time, what each project had and how it moved);
-  deleting a project takes its numbers out. Nothing shows it yet; it never leaves the phone. The widgets draw the
-  same head (`CatFace`) in their top corner, still, as the last refresh left it (`WidgetCatMood`), and a task's notification carries a picture of it peeking up;
+  deleting a project takes its numbers out. It never leaves the phone. `Recap/` reads it back (`RefreshHistory`) from
+  the overview's status line: the day as a till receipt, the week as barcodes, both with a card for the share panel;
+  a dot on the status line says last week's is done. The free version looks back 7 days. The demo's refreshes go to a
+  log of their own, after two weeks of made-up ones (`DemoRefreshes`). The widgets draw the same head (`CatFace`) in their top corner, still, as the last refresh left it (`WidgetCatMood`), and a task's notification carries a picture of it peeking up;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`, but only a dashboard that counts people on every surface:

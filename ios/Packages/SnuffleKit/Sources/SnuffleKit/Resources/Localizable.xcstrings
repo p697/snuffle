@@ -18659,31 +18659,31 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La semana pasada"
+            "value" : "Semana pasada"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La semana pasada"
+            "value" : "Semana pasada"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La semaine dernière"
+            "value" : "Semaine dernière"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "पिछले हफ़्ते"
+            "value" : "पिछला हफ़्ता"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La settimana scorsa"
+            "value" : "Settimana scorsa"
           }
         },
         "ja" : {

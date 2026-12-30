@@ -51,6 +51,15 @@ struct PeekingCat: View {
     }
 }
 
+extension View {
+    /// Cuts a cat looking over an edge off `depth` below the edge's top, for an edge with nothing under it to hide the chin.
+    func catEndsBelowEdge(_ depth: CGFloat) -> some View {
+        mask(alignment: .top) {
+            Rectangle().frame(height: 300).padding(.horizontal, -60).offset(y: depth - 300)
+        }
+    }
+}
+
 /// "…" in a speech bubble: the cat found nothing to report.
 private struct NothingBubble: View {
     var width: CGFloat

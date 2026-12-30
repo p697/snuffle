@@ -107,6 +107,30 @@ final class ShareCardTests: XCTestCase {
         add(poster)
     }
 
+    /// The day's receipt and the week's barcodes, on every paper, with and without amounts.
+    func testRefreshPostersSaveAt1080By1350() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let history = RefreshHistory(DemoRefreshes.records(now: .now, today: true, calendar: .recap), calendar: .recap)
+        let week = history.week(Calendar.recap.date(byAdding: .day, value: -7, to: .now)!)
+        let day = week.days[3]
+        for masked in [false, true] {
+            let text = RecapText(model)
+            let receipt = ShareContent.Body.receipt(day, title: text.title(day, today: false), lines: text.lines(day, masked: masked), total: text.total(day, masked: masked))
+            for body in [receipt, .barcodes(week)] {
+                for background in ShareBackground.allCases {
+                    let image = try XCTUnwrap(ShareCardView.image(ShareContent(body: body, refreshes: 0, date: day.date), background: background, accent: AppSettings.Accent.lemon.color))
+                    XCTAssertEqual(image.size.width * image.scale, 1080)
+                    XCTAssertEqual(image.size.height * image.scale, 1350)
+                    let poster = XCTAttachment(image: image)
+                    poster.name = "recap-\(body == receipt ? "day" : "week")-\(background.rawValue)\(masked ? "-masked" : "")"
+                    poster.lifetime = .keepAlways
+                    add(poster)
+                }
+            }
+        }
+        XCTAssertFalse(RecapText(model).total(day, masked: true).contains("$"))
+    }
+
     private func answer(paragraphs: Int) -> ShareContent {
         var turn = AskTurn(question: "Q")
         turn.status = .done

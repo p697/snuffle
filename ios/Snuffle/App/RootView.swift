@@ -362,6 +362,7 @@ private struct RootSheetHost: ViewModifier {
             }
             .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
             .sheet(item: $sheets.share) { request in ShareSheet(request: request) }
+            .sheet(item: $sheets.recap) { request in RecapSheet(request: request) }
             .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
                 tasks.listShown = shown
                 if !shown { tasks.editing = nil }
@@ -498,6 +499,7 @@ private struct CatNudgeWatcher: View {
             || screenshotShown
             || sheets.paywall != nil
             || sheets.share != nil
+            || sheets.recap != nil
             || sheets.sources != nil
             || sheets.signIn != nil
             || play.phase != .idle
@@ -741,6 +743,8 @@ final class RootSheets {
     var reviewsToAnswer: ReviewsRequest?
     /// The share panel (战报卡).
     var share: ShareRequest?
+    /// The day's receipt and the week's barcodes (`RecapSheet`).
+    var recap: RecapRequest?
     /// Global search expanded at the top of 总览; hides the floating tab bar while open.
     var homeSearching = false
     var deskProject: UUID?
