@@ -663,6 +663,7 @@ final class AppModel {
         var failedProjects = 0
         var quietProjects = 0
         var met = false
+        var entries: [RefreshRecord.ProjectEntry] = []
         guard !projects.isEmpty, !Task.isCancelled else { return }
         let meetings = settings.demoMode ? [] : Set(projects.indices.filter { cache.snapshots[projects[$0].id] == nil })
         for await action in RefreshRun.reveals(batch.events, count: projects.count, meetings: meetings) {
@@ -681,8 +682,10 @@ final class AppModel {
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
             // A project read for the first time has nothing new: all of it is.
-            if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
+            let arrived = previous == nil ? [] : (cache.reviews[project.id] ?? []).filter { !known.contains($0.id) }
+            newReviews.formUnion(arrived.map(\.id))
             let overview = SnapshotChange.overview(for: project, from: previous, to: snapshot)
+            entries.append(RefreshRecord.ProjectEntry(project, snapshot: snapshot, change: overview, newReviews: arrived))
             overviewMarks[project.id] = overview
             let change = overview?.increases ?? .none
             stages[project.id] = nil
@@ -725,6 +728,9 @@ final class AppModel {
         var award: Award?
         if !settings.demoMode {
             catMemory = SharedContainer.catMemory.recordRefresh(at: Date())
+            SharedContainer.refreshLog.appendInBackground(RefreshRecord(
+                at: Date(), place: .app, trigger: run.trigger.rawValue, number: catMemory.refreshes, projects: entries
+            ))
             updateCatDay()
             award = SharedContainer.awards.update { book in
                 for project in projects {
@@ -1937,6 +1943,7 @@ final class AppModel {
         changeLog.forget(project: project.id)
         Self.changeStore.saveInBackground(changeLog)
         SharedContainer.removeProjectIcons(project.id)
+        SharedContainer.refreshLog.forgetInBackground(project: project.id)
         overviewMarks[project.id] = nil
         cache.overviewMarks[project.id] = nil
         revenueChangedAt[project.id] = nil
@@ -2103,7 +2110,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         SharedContainer.hidesDemoMarks = Self.storeShots
         if arguments.contains("-resetState") {
-            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url] {
+            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url, SharedContainer.refreshLog.directory] {
                 try? FileManager.default.removeItem(at: store)
             }
             folded.removeAll()

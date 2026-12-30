@@ -369,7 +369,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     }
 }
 
-private enum FileStoreIO {
+enum FileStoreIO {
     static let encoder = JSONEncoder()
     static let decoder = JSONDecoder()
     static let createdDirectories = Mutex<Set<URL>>([])
@@ -476,6 +476,8 @@ public enum SharedContainer {
     public static let catMemory = FileStore<CatMemory>(directory: directory, name: "cat-memory.json")
     /// The cat's awards and what it has seen of each product to give the next (`AwardBook`).
     public static let awards = FileStore<AwardBook>(directory: directory, name: "awards.json")
+    /// Every refresh of the person's own numbers, as they saw it (`RefreshRecord`).
+    public static let refreshLog = RefreshLog(directory: directory.appending(path: "refresh-log"))
     /// When Snuffle last asked for an App Store rating and the refresh streak toward the next (`ReviewPrompt`).
     public static let reviewPrompt = FileStore<ReviewPrompt>(directory: directory, name: "review-prompt.json")
 

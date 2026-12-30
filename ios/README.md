@@ -99,8 +99,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   days without a refresh it is found asleep (two z's) and wakes with a stretch, a yawn and a slow blink before it
   sniffs. It wears a hat on the anniversary of the first refresh and on New
   Year's Day (Lunar New Year too with a Chinese first language), from what it remembers (`CatMemory`: only a date
-  and a count). The widgets draw the same head (`CatFace`) in their top corner, still, as the last refresh left it
-  (`WidgetCatMood`), and a task's notification carries a picture of it peeking up;
+  and a count). Every finished refresh of the person's own numbers, from the app or the widget, is also written down
+  as they saw it (`RefreshLog`, a file per month in the app group: the time, what each project had and how it moved);
+  deleting a project takes its numbers out. Nothing shows it yet; it never leaves the phone. The widgets draw the
+  same head (`CatFace`) in their top corner, still, as the last refresh left it (`WidgetCatMood`), and a task's notification carries a picture of it peeking up;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`, but only a dashboard that counts people on every surface:
