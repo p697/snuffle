@@ -70,14 +70,19 @@ struct RefreshAllIntent: AppIntent {
             ProjectRead(project: project, metrics: MetricsInUse.forProject(project, widgets: widgets), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
         }
         var marks: [UUID: SnapshotChange] = [:]
+        var entries: [RefreshRecord.ProjectEntry] = []
         let batch = provider.refreshBatch(reads, personal: connections, readings: cache.readings, now: Date())
         defer { batch.cancel() }
         for await event in batch.events {
             guard case .ready(let index, let result) = event else { continue }
             let project = included[index]
             let before = cache.snapshots[project.id]
+            let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = cache.land(result, for: project)
-            marks[project.id] = SnapshotChange.overview(for: project, from: before, to: snapshot)
+            let mark = SnapshotChange.overview(for: project, from: before, to: snapshot)
+            marks[project.id] = mark
+            let arrived = before == nil ? [] : (cache.reviews[project.id] ?? []).filter { !known.contains($0.id) }
+            entries.append(RefreshRecord.ProjectEntry(project, snapshot: snapshot, change: mark, newReviews: arrived))
             found[project.id] = result.surfaces
         }
         if let personal = batch.personal {
@@ -90,6 +95,10 @@ struct RefreshAllIntent: AppIntent {
         store.save(cache)
         if !settings.demoMode {
             let memory = SharedContainer.catMemory.recordRefresh(at: Date())
+            // Written before the intent ends: the widget's process may be gone right after.
+            SharedContainer.refreshLog.append(RefreshRecord(
+                at: Date(), place: .widget, trigger: "manual", number: memory.refreshes, projects: entries
+            ))
             // Kept for the cat to bring at the next refresh in the app.
             SharedContainer.awards.update { book in
                 for project in included {
