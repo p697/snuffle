@@ -14,7 +14,9 @@ struct ShareSheet: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var direction
     @Environment(\.adaptive) private var adaptive
-    @AppStorage(Keys.background) private var background = ShareBackground.accent
+    @AppStorage(Keys.background) private var usualBackground = ShareBackground.accent
+    /// A week's barcodes are drawn for ink, so they keep a paper of their own.
+    @AppStorage(Keys.weekBackground) private var weekBackground = ShareBackground.ink
     @AppStorage(Keys.masked) private var masked = false
     @AppStorage(Keys.style) private var lastStyle = ShareStyle.big
     @State private var period = SharePeriod.today
@@ -30,9 +32,12 @@ struct ShareSheet: View {
 
     /// The choices kept for next time.
     enum Keys {
-        static let background = "shareBackground", masked = "shareMasked", style = "shareStyle"
-        static let all = [background, masked, style]
+        static let background = "shareBackground", weekBackground = "shareWeekBackground", masked = "shareMasked", style = "shareStyle"
+        static let all = [background, weekBackground, masked, style]
     }
+
+    private var isWeek: Bool { if case .refreshWeek = request.moment { true } else { false } }
+    private var background: ShareBackground { isWeek ? weekBackground : usualBackground }
 
     struct Saved: Equatable {
         let id = UUID()
@@ -231,7 +236,9 @@ struct ShareSheet: View {
         return Button {
             if background != paper {
                 model.feedback.select()
-                withAnimation(.snappy(duration: 0.22)) { background = paper }
+                withAnimation(.snappy(duration: 0.22)) {
+                    if isWeek { weekBackground = paper } else { usualBackground = paper }
+                }
             }
         } label: {
             Circle()
@@ -461,6 +468,14 @@ struct ShareComposer {
             return wrap(.review(found, rating: review.rating, title: review.title, body: review.body, place: place))
         case .answer(let turn, let selections):
             return wrap(.answer(turn, selections: selections))
+        case .refreshDay(let recap):
+            let text = RecapText(model)
+            let today = Calendar.current.isDate(recap.date, inSameDayAs: now)
+            var card = wrap(.receipt(recap, title: text.title(recap, today: today), lines: text.lines(recap, masked: masked), total: text.total(recap, masked: masked)))
+            card.date = recap.date
+            return card
+        case .refreshWeek(let recap):
+            return wrap(.barcodes(recap))
         }
     }
 }

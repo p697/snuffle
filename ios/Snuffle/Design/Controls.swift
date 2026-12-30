@@ -208,6 +208,7 @@ private extension EnvironmentValues {
 struct ChoiceBar<Value: Hashable>: View {
     var options: [(value: Value, label: LocalizedStringKey)]
     @Binding var selection: Value
+    var track = Palette.track
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model: AppModel?
@@ -243,7 +244,7 @@ struct ChoiceBar<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .background(Palette.track, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(track, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.28, bounce: 0.12), value: selection)
     }
 }

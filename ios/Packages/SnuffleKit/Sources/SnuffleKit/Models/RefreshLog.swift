@@ -66,6 +66,16 @@ public struct RefreshRecord: Codable, Sendable, Equatable {
             values = outcome == .quiet ? [:] : Self.byId(snapshot.values.filter { kept.contains($0.key) })
         }
 
+        init(id: UUID, outcome: Outcome, day: Date, values: [String: Double] = [:], changes: [String: Double] = [:], reviews: [NewReview] = []) {
+            self.id = id
+            self.outcome = outcome
+            self.day = day
+            self.values = values
+            self.changes = changes
+            self.reviews = reviews
+            failed = []
+        }
+
         private static func byId(_ numbers: [Metric: Double]) -> [String: Double] {
             Dictionary(uniqueKeysWithValues: numbers.map { ($0.key.id, $0.value) })
         }
@@ -157,9 +167,23 @@ public struct RefreshLog: Sendable {
     public func records(from start: Date, to end: Date) -> [RefreshRecord] {
         let first = Self.name(for: start), last = Self.name(for: end)
         return files().filter { $0.lastPathComponent >= first && $0.lastPathComponent <= last }
-            .flatMap { Self.lines(of: $0).compactMap { try? Self.decoder.decode(RefreshRecord.self, from: $0) } }
+            .flatMap { file in
+                Self.lines(of: file).compactMap { line in
+                    // Most of a month's lines are other days': the time comes first in a line, so they are passed over.
+                    if let at = Self.time(of: line), at < start || at >= end { return nil }
+                    return try? Self.decoder.decode(RefreshRecord.self, from: line)
+                }
+            }
             .filter { $0.at >= start && $0.at < end }
             .sorted { $0.at < $1.at }
+    }
+
+    /// When the first refresh kept was; nil with none.
+    public var first: Date? {
+        for file in files() {
+            if let at = Self.lines(of: file).lazy.compactMap({ Self.time(of: $0) }).min() { return at }
+        }
+        return nil
     }
 
     /// Takes a deleted project's numbers out of every refresh; the refreshes themselves still happened.
@@ -197,6 +221,14 @@ public struct RefreshLog: Sendable {
 
     private static func lines(of file: URL) -> [Data] {
         ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n")).map { Data($0) }
+    }
+
+    /// The time at the start of a line, `{"at":1798603896,`.
+    private static func time(of line: Data) -> Date? {
+        let key = Data(#"{"at":"#.utf8)
+        guard line.starts(with: key) else { return nil }
+        let digits = line.dropFirst(key.count).prefix { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+        return Double(String(decoding: digits, as: UTF8.self)).map(Date.init(timeIntervalSince1970:))
     }
 
     /// "2026-12.jsonl"

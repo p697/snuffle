@@ -380,7 +380,10 @@ private struct HomeToDoRow: View {
 /// Keep refresh status changes local so the list and its to-dos do not rebuild when the title rolls over.
 private struct HomeHeader: View {
     @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
+    @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var weekNews = RecapWeekNews()
     var todos: [ToDo]
     var hasSources: Bool
     var openSearch: () -> Void
@@ -417,19 +420,27 @@ private struct HomeHeader: View {
                 .overlay(alignment: .leading) {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         let text = status(now: context.date)
-                        if model.canReplayOverview {
+                        if !model.isRefreshing, model.lastRefresh != nil {
                             Button {
                                 model.feedback.tap()
-                                model.replayOverview()
+                                sheets.recap = RecapRequest(lastWeek: weekNews.ready)
+                                weekNews.seen()
                             } label: {
                                 statusText(text, arrow: true)
+                                    .overlay(alignment: .topTrailing) {
+                                        if weekNews.ready {
+                                            Circle().fill(accent).stroke(Palette.ink, lineWidth: 1)
+                                                .frame(width: 7, height: 7).offset(x: 8, y: -2)
+                                        }
+                                    }
                                     .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                             }
                             .padding(.vertical, -13)
-                            .buttonStyle(ReplayButtonStyle())
+                            .buttonStyle(StatusButtonStyle())
                             .accessibilityLabel(Text(verbatim: text))
-                            .accessibilityHint("重播上次刷新的变化")
+                            .accessibilityValue(weekNews.ready ? Text("上周的条码好了") : Text(verbatim: ""))
+                            .accessibilityHint("看今天的小票")
                             .accessibilityIdentifier("refreshStatus")
                         } else {
                             statusText(text)
@@ -491,6 +502,7 @@ private struct HomeHeader: View {
             .accessibilityIdentifier("homeMore")
         }
         .padding(.horizontal, 4)
+        .task(id: model.lastRefresh) { await weekNews.look(in: model) }
     }
 
     private func foldedOption(_ title: LocalizedStringKey, rolling: Bool) -> some View {
@@ -504,8 +516,8 @@ private struct HomeHeader: View {
         HStack(spacing: 4) {
             Text(verbatim: text).lineLimit(1)
             if arrow {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 9, weight: .bold))
                     .accessibilityHidden(true)
             }
         }
@@ -532,7 +544,7 @@ private struct HomeHeader: View {
     }
 }
 
-private struct ReplayButtonStyle: ButtonStyle {
+private struct StatusButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {

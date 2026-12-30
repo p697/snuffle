@@ -314,6 +314,14 @@ enum Analytics {
         capture("desk_opened")
     }
 
+    /// The day's receipt or the week's barcodes came up: the current one, or an earlier one. Never a number on it.
+    static func recapViewed(week: Bool, earlier: Bool, entry: RecapEntry) {
+        capture("recap_viewed", ["period": week ? "week" : "day", "earlier": earlier, "entry": entry.rawValue])
+    }
+
+    /// `status`: the overview's status line; `week_ready`: the same, with last week's dot; `inside`: from the other page.
+    enum RecapEntry: String { case status, weekReady = "week_ready", inside }
+
     static func overviewRefreshReplayed() {
         capture("overview_refresh_replayed")
     }

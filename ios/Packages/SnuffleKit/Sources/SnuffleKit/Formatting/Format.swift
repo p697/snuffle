@@ -254,6 +254,31 @@ public enum Format {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(latin()))
     }
 
+    /// The same on another place's clock.
+    public static func clock(_ date: Date, in zone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: latin(), timeZone: zone))
+    }
+
+    /// "12月27日 周日", "Sun, Dec 27".
+    public static func dayAndWeekday(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: latin()).month(.abbreviated).day().weekday(.abbreviated))
+    }
+
+    /// "周日", "Sun".
+    public static func weekdayName(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: latin()).weekday(.abbreviated))
+    }
+
+    /// "12月21日–27日", "Dec 21 – 27": the days from `start` to `end`, both counted.
+    public static func days(from start: Date, to end: Date) -> String {
+        // Across New Year the system adds both years, which a week needs no more than any other.
+        guard Calendar.current.isDate(start, equalTo: end, toGranularity: .year) else {
+            let style = Date.FormatStyle(locale: latin()).month(.abbreviated).day()
+            return start.formatted(style) + " – " + end.formatted(style)
+        }
+        return (start..<max(start, end)).formatted(Date.IntervalFormatStyle(locale: latin()).month(.abbreviated).day())
+    }
+
     /// When a number stopped: "20:05" today, with the day in front on another day.
     public static func moment(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
         guard !calendar.isDate(date, inSameDayAs: now) else { return clock(date) }

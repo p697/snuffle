@@ -608,22 +608,104 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testReplayRestoresFadedMarksAfterRelaunch() {
-        let app = launch(["-scenario", "quiet"])
+        let app = launch()
         refresh(app)
         refresh(app)
         app.terminate()
-        let reopened = makeApp(["-demo", "-scenario", "quiet"])
+        let reopened = makeApp(["-demo"])
         reopened.launch()
         let status = reopened.buttons["refreshStatus"]
-        let quiet = reopened.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'")).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 8))
-        XCTAssertFalse(quiet.exists)
+        // The chips say what moved for a while, then fade out of the card's label.
+        let card = reopened.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let faded = card.label
         for _ in 0..<2 {
             status.tap()
-            XCTAssertTrue(quiet.waitForExistence(timeout: 4))
-            XCTAssertTrue(quiet.waitForNonExistence(timeout: 12))
+            let look = reopened.buttons["recapLook"].firstMatch
+            XCTAssertTrue(look.waitForExistence(timeout: 5))
+            look.tap()
+            let replay = reopened.buttons["recapReplay"]
+            XCTAssertTrue(replay.waitForExistence(timeout: 4))
+            replay.tap()
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", faded), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 6), .completed)
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", faded), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 14), .completed)
             XCTAssertTrue(status.label.contains("第 2 次"))
-            XCTAssertEqual(reopened.buttons["refreshButton"].label, "刷新全部项目")
+        }
+    }
+
+    /// The status line opens the day's receipt with what was just refreshed; the week beside it leads back to a day,
+    /// and both go out as a picture.
+    func testRefreshReceiptAndWeek() {
+        let app = launch()
+        refresh(app)
+        refresh(app)
+        refreshStatus(app).tap()
+        let count = app.descendants(matching: .any)["recapCount"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertTrue(count.label.hasPrefix("2"), count.label)
+        let look = app.buttons["recapLook"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        look.tap()
+        XCTAssertTrue(app.staticTexts["第 2 次刷新"].waitForExistence(timeout: 3))
+        attach(app, name: "recap-day")
+        app.buttons["recapBack"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '昨天'")).firstMatch.waitForExistence(timeout: 3)
+            || app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '昨天'")).firstMatch.exists)
+        XCTAssertFalse(count.label.hasPrefix("2 "), count.label)
+        attach(app, name: "recap-yesterday")
+        app.buttons["recapShare"].tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+        attach(app, name: "recap-day-share")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForNonExistence(timeout: 5))
+
+        app.buttons["按周"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["recapWeekCount"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["recapBack"].tap()
+        let day = app.buttons["recapWeekDay"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "recapWeekDay").count, 7)
+        attach(app, name: "recap-week")
+        app.buttons["recapShare"].tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+        attach(app, name: "recap-week-share")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForNonExistence(timeout: 5))
+        day.tap()
+        XCTAssertTrue(look.waitForExistence(timeout: 5))
+        app.buttons["recapClose"].tap()
+        XCTAssertTrue(look.waitForNonExistence(timeout: 5))
+    }
+
+    /// A full day and a full week in a long language and in a right-to-left one.
+    func testRecapFullDayInOtherLanguages() {
+        for (language, week) in [("de", "Woche"), ("ar", "أسبوع")] {
+            let app = makeApp(["-resetState", "-demo", "-sampleRefreshes"], language: language)
+            app.launch()
+            let button = app.buttons["refreshButton"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            button.tap()
+            let status = app.buttons["refreshStatus"]
+            XCTAssertTrue(status.waitForExistence(timeout: 25))
+            status.tap()
+            XCTAssertTrue(app.buttons["recapLook"].firstMatch.waitForExistence(timeout: 5))
+            attach(app, name: "\(language)-recap-day")
+            app.buttons["recapShare"].tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+            attach(app, name: "\(language)-recap-day-share")
+            app.buttons["shareClose"].tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForNonExistence(timeout: 5))
+            app.buttons[week].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["recapWeekCount"].firstMatch.waitForExistence(timeout: 5))
+            app.buttons["recapBack"].tap()
+            attach(app, name: "\(language)-recap-week")
+            app.buttons["recapShare"].tap()
+            XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+            attach(app, name: "\(language)-recap-week-share")
+            app.terminate()
         }
     }
 

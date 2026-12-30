@@ -17,6 +17,10 @@ enum ShareMoment: Hashable {
     case review(Review)
     /// A question to 问问 and its whole answer, figures included.
     case answer(AskTurn, selections: [String: AskChartSelection] = [:])
+    /// A day's refreshes as a receipt.
+    case refreshDay(DayRecap)
+    /// A week's refreshes as barcodes.
+    case refreshWeek(WeekRecap)
 
     /// The moment's name for analytics.
     var name: String {
@@ -28,6 +32,8 @@ enum ShareMoment: Hashable {
         case .order: "order"
         case .review: "review"
         case .answer: "answer"
+        case .refreshDay: "refresh_day"
+        case .refreshWeek: "refresh_week"
         }
     }
 
@@ -44,6 +50,7 @@ enum ShareMoment: Hashable {
         switch self {
         case .today, .week, .sales, .order: true
         case .award(let award): award.kind.isMoney
+        case .refreshDay(let recap): recap.sales > 0
         default: false
         }
     }
@@ -72,6 +79,8 @@ enum ShareEntry: String {
     case screenshot
     /// The milestone celebration.
     case milestone
+    /// The day's receipt or the week's barcodes.
+    case recap
 }
 
 struct ShareRequest: Identifiable, Equatable {
@@ -201,6 +210,17 @@ struct ShareContent: Equatable {
         case review(Project, rating: Int, title: String?, body: String, place: String?)
         /// The whole answer, as long as it is: the card grows to fit it (`grows`).
         case answer(AskTurn, selections: [String: AskChartSelection] = [:])
+        /// A day's refreshes: its moments, what they add up to, and its barcode.
+        case receipt(DayRecap, title: String, lines: [ReceiptLine], total: String)
+        case barcodes(WeekRecap)
+    }
+
+    /// A moment of the day on its receipt.
+    struct ReceiptLine: Equatable {
+        var time: String
+        var label: String
+        var value: String
+        var best = false
     }
 
     var body: Body
@@ -223,6 +243,8 @@ struct ShareContent: Equatable {
             if boards.contains(where: { $0.mood == .up }) { return .up }
             return boards.allSatisfy { $0.mood == .down } && !boards.isEmpty ? .down : .flat
         case .sales, .order, .milestone, .award, .review, .answer: return .up
+        case .receipt(let recap, _, _, _): return recap.hits > 0 ? .up : .flat
+        case .barcodes(let recap): return recap.hits > 0 ? .up : .flat
         }
     }
 
@@ -231,7 +253,7 @@ struct ShareContent: Equatable {
         switch body {
         case .numbers(let boards, _, _): boards.map(\.project)
         case .milestone(let project, _), .award(let project, _, _, _), .sales(let project, _, _), .order(let project, _, _, _), .review(let project, _, _, _, _): [project]
-        case .answer: []
+        case .answer, .receipt, .barcodes: []
         }
     }
 }
