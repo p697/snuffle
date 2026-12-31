@@ -33,11 +33,12 @@ final class ProStoreTests: XCTestCase {
         XCTAssertEqual(yearly.displayPrice, "$29.99")
         XCTAssertEqual(yearly.subscription?.introductoryOffer?.paymentMode, .freeTrial)
         XCTAssertEqual(store.product(ProStore.monthly)?.displayPrice, "$2.99")
-        XCTAssertEqual(store.product(ProStore.lifetime)?.displayPrice, "$49.90")
+        XCTAssertNil(store.product(ProStore.lifetime))
         XCTAssertEqual(store.trialDays, 7, "the trial length comes from the product, not the UI")
         XCTAssertTrue(store.trialEligible)
         XCTAssertEqual(store.availableTrialDays, 7)
         XCTAssertEqual(store.monthlyEquivalent(of: yearly), "$2.50")
+        XCTAssertEqual(store.yearlySavings, Format.percent(1 - 29.99 / (12 * 2.99)))
 
         let outcome = try await store.purchase(yearly)
         XCTAssertEqual(outcome, .purchased)
@@ -142,10 +143,9 @@ final class ProStoreTests: XCTestCase {
     func testLifetimePurchaseIsPro() async throws {
         let store = ProStore()
         await store.loadProducts()
-        let lifetime = try XCTUnwrap(store.product(ProStore.lifetime))
-        let outcome = try await store.purchase(lifetime)
-        XCTAssertEqual(outcome, .purchased)
-        XCTAssertEqual(ProStore.planName(lifetime.id), "lifetime")
+        _ = try await session.buyProduct(identifier: ProStore.lifetime, options: [])
+        await store.refreshEntitlements()
+        XCTAssertEqual(ProStore.planName(ProStore.lifetime), "lifetime")
         XCTAssertTrue(store.isPro)
         XCTAssertEqual(store.activeProductId, ProStore.lifetime)
         XCTAssertNotNil(store.entitlement, "问问's server reads Pro from the signed transaction")
@@ -168,7 +168,7 @@ final class ProStoreTests: XCTestCase {
         XCTAssertEqual(store.subscriptionId, ProStore.monthly)
         XCTAssertTrue(store.subscriptionRenews)
 
-        _ = try await store.purchase(try XCTUnwrap(store.product(ProStore.lifetime)))
+        _ = try await session.buyProduct(identifier: ProStore.lifetime, options: [])
         try session.forceRenewalOfSubscription(productIdentifier: ProStore.monthly)
         try? await Task.sleep(for: .milliseconds(500))
         await store.refreshEntitlements()
@@ -183,7 +183,7 @@ final class ProStoreTests: XCTestCase {
     func testPackIsLeftForTheServerToRedeem() async throws {
         let store = ProStore()
         await store.loadProducts()
-        XCTAssertEqual(store.product(ProStore.askPack)?.displayPrice, "$0.99")
+        XCTAssertEqual(store.product(ProStore.askPack)?.displayPrice, "$1.99")
         let (outcome, id) = try await store.purchasePack()
         XCTAssertEqual(outcome, .purchased)
         var unfinished: [StoreKit.Transaction] = []

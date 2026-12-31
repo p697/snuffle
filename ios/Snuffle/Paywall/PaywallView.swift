@@ -2,10 +2,7 @@ import SnuffleKit
 import StoreKit
 import SwiftUI
 
-/// Snuffle Pro. Refreshing stays free; Pro adds several times the free 问问 allowance, more scheduled tasks
-/// (questions among them), unlimited projects, 30-day history and widgets. A poster of these in giant figures, the one
-/// that brought the person here first and inverted, over a panel with the plans.
-/// A subscriber sees their plan marked as current, can switch to lifetime and manages the subscription from here.
+/// Show the triggering benefit before the subscription options. Existing owners manage their plan here.
 struct PaywallView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -15,12 +12,9 @@ struct PaywallView: View {
     @Environment(\.adaptive) private var adaptive
     /// The cat plays on the panel here, so home shows none while this is up.
     @Environment(CatDirector.self) private var director: CatDirector?
-    /// Until the person picks one: yearly, or lifetime for a subscriber.
     @State private var picked: String?
     @State private var manage = false
-    /// Set when lifetime was bought over a subscription that still renews: Apple's sheet to cancel it opens, and the
-    /// paywall closes after it.
-    @State private var closeAfterManage = false
+    @State private var comparing = false
     @State private var buying = false
     @State private var restoring = false
     @State private var message: String?
@@ -29,10 +23,6 @@ struct PaywallView: View {
     private let focus: ProPerk?
     private let reason: PaywallReason
     private let didUpgrade: (() -> Void)?
-
-    /// Room above the panel for the cat's head once it is out; sized so the compact cat's ears sit cleanly
-    /// below the last perk row on short screens such as iPhone Duo's outer display.
-    private var catHeadroom: CGFloat { adaptive.isShortHeight ? 66 : 84 }
 
     init(reason: PaywallReason, didUpgrade: (() -> Void)? = nil) {
         self.reason = reason
@@ -46,46 +36,32 @@ struct PaywallView: View {
     private var usesSplitLayout: Bool { adaptive.usesDualPane && (sheetWidth == 0 ? adaptive.contentWidth : sheetWidth) >= 740 }
 
     var body: some View {
-        Group {
-            if usesSplitLayout {
-                HStack(spacing: max(20, adaptive.paneGap)) {
-                    VStack(spacing: 0) {
-                        header(showsClose: false)
-                        GeometryReader { geometry in
-                            poster(height: geometry.size.height)
+        VStack(spacing: 0) {
+            header
+            GeometryReader { space in
+                ScrollView {
+                    if usesSplitLayout {
+                        HStack(spacing: max(24, adaptive.paneGap)) {
+                            poster
+                            panel(floatingCard: true).padding(.top, 84)
                         }
-                        .padding(.top, 12)
-                        .padding(.bottom, 20)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    VStack(spacing: 0) {
-                        HStack {
-                            Spacer()
-                            closeButton
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: space.size.height)
+                    } else {
+                        VStack(spacing: 0) {
+                            poster.padding(.horizontal, 24).frame(maxWidth: 520)
+                            Spacer(minLength: adaptive.isShortHeight ? 62 : 82)
+                            panel(floatingCard: false)
                         }
-                        .foregroundStyle(colors.ink)
-                        .padding(.top, 16)
-                        .padding(.trailing, 24)
-
-                        Spacer(minLength: 62)
-                        panel(floatingCard: true)
-                            .frame(maxWidth: 420)
-                        Spacer(minLength: 20)
+                        .frame(minHeight: space.size.height)
                     }
-                    .padding(.trailing, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            } else {
-                VStack(spacing: 0) {
-                    header(showsClose: true)
-                    GeometryReader { geometry in
-                        poster(height: geometry.size.height)
-                    }
-                    .padding(.top, adaptive.isShortHeight ? 4 : 8)
-                    .padding(.bottom, catHeadroom)
-                    panel(floatingCard: false)
-                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .background(alignment: .bottom) {
+            if !usesSplitLayout {
+                Palette.paper.frame(height: 1).ignoresSafeArea(edges: .bottom)
             }
         }
         .background(colors.fill.ignoresSafeArea())
@@ -103,8 +79,32 @@ struct PaywallView: View {
             }
         }
         .manageSubscriptionsSheet(isPresented: $manage)
-        .onChange(of: manage) { _, open in
-            if !open, closeAfterManage { dismiss() }
+        .sheet(isPresented: $comparing) {
+            ScrollView {
+                VStack(spacing: 12) {
+                    HStack {
+                        Text("比较全部权益").font(.headline)
+                        Spacer()
+                        Button { comparing = false } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .accessibilityLabel("关闭")
+                            .accessibilityIdentifier("closeComparison")
+                    }
+                    ForEach(ProPerk.ordered(first: focus), id: \.self) { perk in
+                        Divider()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(perk.spoken(ask.proTerms)).bold()
+                            Text(perk.note(ask.proTerms)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("compare-\(perk.rawValue)")
+                    }
+                    Text("刷新永远免费。上面这些，开了 Pro 就有。").font(.footnote)
+                }
+                .padding(24)
+                .frame(maxWidth: 520)
+            }
+            .disableVerticalToolbarIfAvailable()
         }
         .task {
             if model.pro.products.isEmpty { await model.pro.loadProducts() }
@@ -117,7 +117,7 @@ struct PaywallView: View {
 
     // MARK: Poster
 
-    private func header(showsClose: Bool) -> some View {
+    private var header: some View {
         HStack(spacing: 8) {
             Circle()
                 .fill(colors.ink)
@@ -128,7 +128,7 @@ struct PaywallView: View {
                 .font(.system(size: 17, weight: .heavy))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            if showsClose { closeButton }
+            closeButton
         }
         .foregroundStyle(colors.ink)
         .frame(minHeight: 44)
@@ -151,143 +151,175 @@ struct PaywallView: View {
         .accessibilityIdentifier("closePaywall")
     }
 
-    /// One ruled row per perk, their figures as large as the height allows.
-    private func poster(height: CGFloat) -> some View {
-        let perks = ProPerk.ordered(first: focus)
-        let perRow = max(24, (height - 2) / CGFloat(perks.count))
-        let tight = perRow < 42
-        let size = min(96, max(22, perRow - (tight ? 8 : perRow < 56 ? 12 : 18)))
-        return VStack(spacing: 0) {
-            ForEach(perks, id: \.self) { perk in
-                row(perk, size: size, tight: tight)
-                    .frame(maxHeight: tight ? perRow : nil)
+    private var poster: some View {
+        VStack(alignment: .leading, spacing: adaptive.isShortHeight ? 8 : 14) {
+            Text(focus?.spoken(ask.proTerms) ?? String(localized: "每天早上，少翻几个后台"))
+                .font(.system(size: adaptive.isShortHeight ? 25 : 31, weight: .black))
+                .accessibilityIdentifier("perk-\(focus?.rawValue ?? "general")")
+                .accessibilityAddTraits(focus == nil ? [] : .isSelected)
+            if let focus {
+                Text(focus.note(ask.proTerms)).font(.subheadline)
             }
-            Rectangle().fill(colors.ink).frame(height: 2)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label(exampleTitle, systemImage: exampleIcon)
+                    Spacer()
+                    Text("示例").foregroundStyle(Palette.ink2)
+                }
+                .font(.system(size: 13, weight: .bold))
+                Divider()
+                example
+            }
+            .padding(15)
+            .foregroundStyle(Palette.ink)
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.ink, lineWidth: 1.5))
+            .shadow(color: Palette.ink, radius: 0, y: 4)
+            .rotationEffect(.degrees(-1.5))
         }
-        .padding(.horizontal, 24)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(colors.ink)
+        .padding(.top, adaptive.isShortHeight ? 4 : 12)
     }
 
-    private func row(_ perk: ProPerk, size: CGFloat, tight: Bool) -> some View {
-        let focused = perk == focus
-        let terms = ask.proTerms
-        return HStack(alignment: .bottom, spacing: 12) {
-            Group {
-                if let figure = perk.figure(terms) {
-                    Text(figure).font(Typeface.number(size))
-                } else {
-                    Image(systemName: "infinity").font(.system(size: size * 0.74, weight: .black))
+    private var exampleIcon: String {
+        switch focus {
+        case .ask: "bubble.left"
+        case .projects: "square.stack"
+        case .history: "chart.xyaxis.line"
+        case .widgets: "square.grid.2x2"
+        case .cat: "pawprint"
+        default: "clock"
+        }
+    }
+
+    private var exampleTitle: String {
+        switch focus {
+        case .ask: String(localized: "问问")
+        case .projects: String(localized: "项目不限")
+        case .history: String(localized: "30 天走势")
+        case .widgets: String(localized: "小组件")
+        case .cat: "Snuffle Pro"
+        case .tasks: String(localized: "每天")
+        case nil: String(localized: "8 点早报")
+        }
+    }
+
+    @ViewBuilder private var example: some View {
+        switch focus {
+        case .projects:
+            HStack {
+                ForEach(["Orbit", "Mori", "Pico"], id: \.self) { name in
+                    Text(verbatim: name).bold().frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .background(accent.opacity(0.25), in: Capsule())
                 }
             }
-            .fixedSize()
-            // The line box of a figure this large is mostly air; the row only keeps the digits' height.
-            .frame(height: size * 0.84)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: tight ? 0 : 1) {
-                Text(perk.label)
-                    .font(.system(size: tight ? 12.5 : min(19, max(13.5, size * 0.2)), weight: .heavy))
-                Text(perk.note(terms))
-                    .font(.system(size: tight ? 10.5 : size < 42 ? 11.5 : 13, weight: .semibold))
+        case .ask, .tasks:
+            Text("收入为什么变了？").font(.headline)
+            Text("每天 8 点给我发早报").font(.subheadline)
+        case .cat:
+            HStack {
+                ForEach([Color.orange, Color.gray, Color.brown], id: \.self) { color in
+                    Image(systemName: "cat.fill").font(.largeTitle).foregroundStyle(color).frame(maxWidth: .infinity)
+                }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.bottom, tight ? 1 : size * 0.06)
+        default:
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("收入").font(.caption.bold())
+                    Text(verbatim: Format.money(1286)).font(Typeface.number(24))
+                }
+                Spacer()
+                Path { path in
+                    for (i, y) in [32, 22, 29, 14, 20, 7, 12, 2].enumerated() {
+                        let point = CGPoint(x: i * 12, y: y)
+                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                .stroke(Palette.ink, style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+                .frame(width: 85, height: 36)
+            }
         }
-        // Small or short screens shrink the figures; the rows tighten with them.
-        .padding(.vertical, tight ? 2 : size < 44 ? 3 : size < 60 ? 4 : 8)
-        .padding(.horizontal, focused ? 12 : 0)
-        .foregroundStyle(focused ? colors.fill : colors.ink)
-        .background(focused ? colors.ink : .clear, ignoresSafeAreaEdges: [])
-        .padding(.horizontal, focused ? -12 : 0)
-        .overlay(alignment: .top) { Rectangle().fill(colors.ink).frame(height: 2) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(perk.spoken(terms))，\(perk.note(terms))", comment: "VoiceOver label of a Pro perk: what Pro gives, then what the free version gives."))
-        .accessibilityIdentifier("perk-\(perk.rawValue)")
-        .accessibilityAddTraits(focused ? .isSelected : [])
     }
 
-    // MARK: Panel
-
-    /// The plan this person is on, marked on its card and not sold again.
     private var current: String? { model.pro.activeProductId }
     private var isLifetime: Bool { current == ProStore.lifetime }
 
-    private var selected: String { isLifetime ? ProStore.lifetime : (picked ?? (current == nil ? ProStore.yearly : ProStore.lifetime)) }
+    private var selected: String {
+        if let picked, model.pro.product(picked) != nil { return picked }
+        return model.pro.product(ProStore.yearly) == nil && model.pro.product(ProStore.monthly) != nil
+            ? ProStore.monthly : ProStore.yearly
+    }
 
     private func panel(floatingCard: Bool) -> some View {
-        let short = adaptive.isShortHeight && !floatingCard
-        return VStack(spacing: 0) {
-            if current == nil {
-                Text("刷新永远免费。上面这些，开了 Pro 就有。")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Palette.ink2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, short ? 14 : 22)
+        let short = adaptive.isShortHeight
+        return VStack(spacing: short ? 5 : 9) {
+            VStack(alignment: .leading, spacing: short ? 5 : 9) {
+                Label("项目不限，查看 30 天走势", systemImage: "checkmark")
+                Label("\(AskQuota.multiple(ask.proTerms.multiple)) 倍问问额度，可接自己的模型", systemImage: "checkmark")
+                Label("\(ask.proTerms.proTasks) 个定时任务，支持定时提问", systemImage: "checkmark")
+                Button { comparing = true } label: {
+                    Text("比较全部权益").underline().font(.footnote).frame(minHeight: 36)
+                }
+                .accessibilityIdentifier("comparePlans")
+                .foregroundStyle(Palette.ink2)
             }
-            plans
-            purchaseButton.padding(.top, short ? 10 : 14)
-            footnote.padding(.top, short ? 6 : 8)
+            .font(.system(size: short ? 14 : 15, weight: .semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isLifetime {
+                Text("已买断").bold()
+                footnote
+            } else if let current {
+                plan(current, title: current == ProStore.yearly ? String(localized: "按年") : String(localized: "按月"))
+            } else {
+                plan(ProStore.yearly, title: String(localized: "按年"))
+                plan(ProStore.monthly, title: String(localized: "按月"))
+                purchaseButton
+                footnote
+            }
             links
         }
+        .foregroundStyle(Palette.ink)
         .readableWidth(520, active: !floatingCard && adaptive.isRegularWidth)
         .padding(.horizontal, 20)
-        .padding(.top, short ? 20 : 30)
-        .padding(.bottom, floatingCard ? 12 : 4)
+        .padding(.top, short ? 17 : 23)
+        .padding(.bottom, 8)
         .catPanel(cat, compact: short, floatingCard: floatingCard)
     }
 
-    private var plans: some View {
-        HStack(spacing: 8) {
-            plan(ProStore.monthly, title: String(localized: "按月"), unit: String(localized: "每月"))
-            plan(ProStore.yearly, title: String(localized: "按年"), unit: model.pro.product(ProStore.yearly).map { String(localized: "每月约 \(model.pro.monthlyEquivalent(of: $0))") } ?? String(localized: "每年"), badge: model.pro.availableTrialDays.map { String(localized: "先免费 \($0) 天") })
-            plan(ProStore.lifetime, title: String(localized: "买断"), unit: String(localized: "一次付清"))
-        }
-    }
-
-    private func plan(_ id: String, title: String, unit: String, badge: String? = nil) -> some View {
-        let isSelected = selected == id
-        let isCurrent = current == id
-        let short = adaptive.isShortHeight && !usesSplitLayout
-        let badge = isCurrent ? String(localized: "当前", comment: "Badge on the paywall's card of the plan the person is subscribed to.") : badge
+    private func plan(_ id: String, title: String) -> some View {
+        let active = id == (current ?? selected)
+        let product = model.pro.product(id)
         return Button {
-            guard selected != id else { return }
             picked = id
             message = nil
             model.feedback.select()
         } label: {
-            VStack(spacing: short ? 2 : 4) {
-                Text(title).font(.system(size: 13, weight: .bold))
-                Text(model.pro.product(id)?.displayPrice ?? "—")
-                    .font(Typeface.number(short ? 24 : 28))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(unit).font(.system(size: 11.5)).foregroundStyle(Palette.ink2).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 10) {
+                Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                Text(title).bold()
+                if current == id {
+                    Text("当前").font(.caption.bold())
+                } else if id == ProStore.yearly, let savings = model.pro.yearlySavings {
+                    Text("省 \(savings)").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 4)
+                        .background(accent, in: Capsule()).foregroundStyle(Palette.onAccent)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(product?.displayPrice ?? "—").font(Typeface.number(21))
+                    if id == ProStore.yearly, let product {
+                        Text("每月约 \(model.pro.monthlyEquivalent(of: product))").font(.caption).foregroundStyle(Palette.ink2)
+                    }
+                }
             }
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: short ? 76 : 92)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isSelected ? Palette.ink : Palette.line, lineWidth: isSelected ? 2 : 1))
-            .animation(.snappy(duration: 0.22), value: isSelected)
+            .lineLimit(1).minimumScaleFactor(0.72)
+            .padding(.horizontal, 14)
+            .frame(minHeight: adaptive.isShortHeight ? 47 : 57)
+            .background(active ? accent.opacity(0.16) : Palette.card, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(active ? Palette.ink : Palette.line, lineWidth: active ? 2 : 1))
         }
         .buttonStyle(CardPressStyle())
-        .disabled(isCurrent || isLifetime)
-        // Outside the button, so the badge stays sharp on the dimmed current plan.
-        .overlay(alignment: .top) {
-            if let badge {
-                Text(badge)
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(colors.fill)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 2)
-                    .background(colors.ink, in: Capsule())
-                    .offset(y: -10)
-            }
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .disabled(current != nil || product == nil || buying || restoring)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("plan-\(id)")
     }
 
@@ -315,7 +347,7 @@ struct PaywallView: View {
             if let days = model.pro.availableTrialDays { return String(localized: "免费试用 \(days) 天") }
             return String(localized: "订阅 · \(product.displayPrice)/年")
         case ProStore.monthly: return String(localized: "订阅 · \(product.displayPrice)/月")
-        default: return String(localized: "买断 · \(product.displayPrice)")
+        default: return ""
         }
     }
 
@@ -366,7 +398,7 @@ struct PaywallView: View {
         case ProStore.monthly:
             return String(localized: "\(product.displayPrice)/月，自动续期，到期前 24 小时取消就不再续费。")
         default:
-            return String(localized: "只付一次 \(product.displayPrice)，一直能用，不会续费。")
+            return ""
         }
     }
 
@@ -404,7 +436,7 @@ struct PaywallView: View {
     }
 
     private func buy() async {
-        guard let product = selectedProduct else { return }
+        guard current == nil, !buying, let product = selectedProduct else { return }
         buying = true
         message = nil
         defer { buying = false }
@@ -416,12 +448,7 @@ struct PaywallView: View {
             guard outcome == .purchased else { return }
             if !wasPro, model.pro.isPro, !Task.isCancelled { didUpgrade?() }
             await celebrate()
-            if product.id == ProStore.lifetime, model.pro.subscriptionRenews {
-                closeAfterManage = true
-                manage = true
-            } else {
-                dismiss()
-            }
+            dismiss()
         } catch {
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: .failed)
             model.reviews.setback()
@@ -468,7 +495,7 @@ struct ProTerms: Equatable {
     var proTasks: Int
 }
 
-/// What Pro adds, one poster row each.
+/// What Pro adds, ordered by the feature that opened the sheet.
 enum ProPerk: String, CaseIterable {
     case ask, tasks, projects, history, widgets, cat
 
@@ -490,30 +517,6 @@ enum ProPerk: String, CaseIterable {
         return [first] + allCases.filter { $0 != first }
     }
 
-    /// The giant figure; unlimited projects draw the infinity symbol instead.
-    func figure(_ terms: ProTerms) -> String? {
-        switch self {
-        case .ask: "×" + AskQuota.multiple(terms.multiple)
-        case .tasks: String(terms.proTasks)
-        case .projects: nil
-        case .history: "30"
-        // The widget families in SnuffleWidgets.swift: three on the home screen (small, medium, large), two on the lock screen.
-        case .widgets: "5"
-        case .cat: "20+"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .ask: String(localized: "问问额度", comment: "Paywall row after a big ×10: ten times the free allowance of questions to the AI.")
-        case .tasks: String(localized: "个定时任务", comment: "Paywall row after a big 10: ten scheduled tasks (a morning brief, a question to the AI on a schedule, reminders).")
-        case .projects: String(localized: "个项目", comment: "Paywall row after an infinity sign: unlimited projects.")
-        case .history: String(localized: "天走势", comment: "Paywall row after a big 30: 30 days of history charts.")
-        case .widgets: String(localized: "款小组件", comment: "Paywall row after a big 4: four widgets.")
-        case .cat: String(localized: "种猫猫与装扮", comment: "Paywall row after a big 20+: twenty-plus cat breeds, coats, rare eye colours and accessories.")
-        }
-    }
-
     /// What the free version gives instead.
     func note(_ terms: ProTerms) -> String {
         switch self {
@@ -528,7 +531,7 @@ enum ProPerk: String, CaseIterable {
 
     func spoken(_ terms: ProTerms) -> String {
         switch self {
-        case .ask: label
+        case .ask: String(localized: "问问额度")
         case .tasks: String(localized: "\(terms.proTasks) 个定时任务")
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
