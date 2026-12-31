@@ -264,7 +264,9 @@ struct PaywallView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var current: String? { model.pro.activeProductId }
+    // A verified purchase changes the store before the success animation finishes.
+    // Keep the checkout geometry stable until the sheet dismisses.
+    private var current: String? { buying ? nil : model.pro.activeProductId }
     private var isLifetime: Bool { current == ProStore.lifetime }
 
     private var selected: String {
@@ -421,7 +423,7 @@ struct PaywallView: View {
 
     private var links: some View {
         HStack(spacing: 12) {
-            if model.pro.subscriptionId != nil {
+            if !buying, model.pro.subscriptionId != nil {
                 Button { manage = true } label: {
                     Text("管理订阅").frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -454,7 +456,7 @@ struct PaywallView: View {
     }
 
     private func buy() async {
-        guard current == nil, !buying, let product = selectedProduct else { return }
+        guard model.pro.activeProductId == nil, !buying, !restoring, let product = selectedProduct else { return }
         buying = true
         message = nil
         defer { buying = false }
