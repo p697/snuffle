@@ -3307,12 +3307,20 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(waitUntil(10) { purchase.isEnabled })
         purchase.tap()
         XCTAssertTrue(app.buttons["closePaywall"].waitForNonExistence(timeout: 15))
-        XCTAssertTrue(waitUntil(5) { app.buttons["askQuickScope"].isHittable })
+        XCTAssertTrue(waitUntil(5) { field.isEnabled })
         XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == "ai.snuffle.pro.monthly" }.count, 1)
         XCTAssertFalse(app.descendants(matching: .any)["askInputChip"].exists, "the purchase leaves the scope unchanged")
-        app.buttons["askQuickScope"].tap()
+        // The native menu can report no accessibility hit point even when visible.
+        // Tap the on-screen center and require the real menu, selection and composer to work.
+        let scope = app.buttons["askQuickScope"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 5))
+        let frame = scope.frame
+        XCTAssertTrue(app.frame.contains(frame) && !frame.isEmpty)
+        attach(app, name: "paywall-return")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         tapMenuItem(app, "Quiet Atlas")
         XCTAssertTrue(app.staticTexts["Quiet Atlas"].waitForExistence(timeout: 5))
+        attach(app, name: "paywall-unlocked")
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.buttons["askBack"].exists)
     }
