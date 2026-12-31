@@ -478,7 +478,7 @@ struct AskSuggestionList: View {
     private var projects: [Project] { ask.projects(for: scope) }
 
     var body: some View {
-        let shown = AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: panel ? 5 : 3) { $0.title(in: $1) }
+        let shown = model.settings.demoMode && scope == nil ? SampleAnalysis.suggestions : AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: panel ? 5 : 3) { $0.title(in: $1) }
         if !shown.isEmpty {
             suggestionsSection(shown)
         }
@@ -488,7 +488,7 @@ struct AskSuggestionList: View {
         let unavailable = ask.isOut && ask.consented
         let notable = shown.contains(where: \.notable)
         return VStack(spacing: 8) {
-            Text(notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
+            Text(model.marksDemo && scope == nil ? String(localized: "免费体验") : notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
                 .font(panel ? Typeface.title(24) : .system(size: 12, weight: .bold))
                 .foregroundStyle(panel ? Palette.ink : Palette.mute)
                 .frame(maxWidth: .infinity, alignment: panel ? .leading : .center)

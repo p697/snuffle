@@ -476,6 +476,14 @@ describe("the cycle", () => {
 });
 
 describe("routes and valves", () => {
+  it("routes an approved sample like Ask without searches or a change of billing mode", async () => {
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    const id = nextId();
+    await asked(h, id, responsesRequest(), { feature: "sample_ask" });
+    expect(await run(id)).toMatchObject({ feature: "sample_ask", route: "*/ask", searches_max: 0, points: ANSWER_POINTS });
+    expect((await ask(h, id, responsesRequest())).status).not.toBe(200);
+  });
+
   it("prices every feature by its model's multiplier, read on every call, and keeps features to the plans that have them", async () => {
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
     const free = await ask(h, nextId(), responsesRequest(), { feature: "task_ask" });

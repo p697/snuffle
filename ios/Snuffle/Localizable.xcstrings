@@ -14044,6 +14044,118 @@
         }
       }
     },
+    "LUM-212 记录了同样的问题。3.2 升级时跳过了超过 200 MB 的笔记本，原文件还在。修复 #485 尚未合并。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصف LUM-212 المشكلة نفسها. تخطّى تحديث 3.2 دفاتر الملاحظات التي تتجاوز 200 ميغابايت. الملفات الأصلية ما زالت موجودة. لم يُدمج الإصلاح #485 بعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 beschreibt dasselbe Problem. Beim Update auf 3.2 wurden Notizbücher über 200 MB übersprungen. Die Originale sind noch da. Korrektur #485 wurde noch nicht integriert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 describes the same issue. The 3.2 update skipped notebooks over 200 MB. The originals are still there. Fix #485 hasn’t been merged yet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 registra el mismo problema. La versión 3.2 omitió libretas de más de 200 MB. Los originales siguen ahí. La corrección #485 aún no se ha integrado."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 registra el mismo problema. La versión 3.2 omitió libretas de más de 200 MB. Los originales siguen ahí. La corrección #485 aún no se ha integrado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 décrit le même problème. La version 3.2 a ignoré les carnets de plus de 200 Mo. Les originaux sont intacts. Le correctif #485 n’a pas encore été intégré."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 में यही समस्या दर्ज है। 3.2 अपडेट में 200 MB से बड़ी नोटबुक छूट गईं। मूल फ़ाइलें सुरक्षित हैं। सुधार #485 अभी मर्ज नहीं हुआ है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 descrive lo stesso problema. L’aggiornamento 3.2 ha saltato i taccuini oltre 200 MB. Gli originali sono intatti. La correzione #485 non è stata ancora integrata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 に同じ報告があります。3.2 への更新時に 200 MB を超えるノートがスキップされました。元のデータは残っています。修正 #485 はまだ未統合です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212에도 같은 문제가 있습니다. 3.2 업데이트 중 200 MB가 넘는 노트북을 건너뛰었지만 원본은 남아 있습니다. 수정 #485는 아직 병합되지 않았습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O LUM-212 descreve o mesmo problema. A versão 3.2 ignorou cadernos acima de 200 MB. Os originais continuam lá. A correção #485 ainda não foi integrada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O LUM-212 descreve o mesmo problema. A versão 3.2 ignorou blocos de notas com mais de 200 MB. Os originais estão intactos. A correção #485 ainda não foi integrada."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В LUM-212 описана та же проблема. Обновление 3.2 пропустило блокноты больше 200 МБ. Оригиналы сохранились. Исправление #485 ещё не принято."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 ระบุปัญหาเดียวกัน เวอร์ชัน 3.2 ข้ามสมุดบันทึกที่ใหญ่กว่า 200 MB ต้นฉบับยังอยู่ การแก้ไข #485 ยังไม่ได้รวมเข้าโค้ดหลัก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 aynı sorunu anlatıyor. 3.2 güncellemesi 200 MB üzerindeki defterleri atladı. Orijinaller duruyor. #485 henüz birleştirilmedi."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У LUM-212 описано ту саму проблему. Оновлення 3.2 пропустило блокноти понад 200 МБ. Оригінали збереглися. Виправлення #485 ще не інтегровано."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 ghi nhận cùng vấn đề. Bản 3.2 đã bỏ qua các sổ tay lớn hơn 200 MB. Bản gốc vẫn còn. Bản sửa #485 chưa được hợp nhất."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LUM-212 記錄了同樣的問題。3.2 升級時跳過了超過 200 MB 的筆記本，原始檔還在。修正 #485 尚未合併。"
+          }
+        }
+      }
+    },
     "Linear 单号" : {
       "localizations" : {
         "ar" : {
@@ -14152,6 +14264,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Linear 單號"
+          }
+        }
+      }
+    },
+    "Lumen Notes 的收入为什么变了？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لماذا تغيّرت إيرادات Lumen Notes؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warum hat sich der Umsatz von Lumen Notes verändert?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why did Lumen Notes revenue change?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Por qué cambiaron los ingresos de Lumen Notes?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Por qué cambiaron los ingresos de Lumen Notes?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourquoi les revenus de Lumen Notes ont-ils changé ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumen Notes की कमाई क्यों बदली?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perché sono cambiati i ricavi di Lumen Notes?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumen Notes の収益が変わった理由は？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumen Notes 수익이 왜 달라졌나요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por que a receita do Lumen Notes mudou?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porque mudou a receita do Lumen Notes?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Почему изменился доход Lumen Notes?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทำไมรายได้ของ Lumen Notes จึงเปลี่ยนไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumen Notes geliri neden değişti?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чому змінився дохід Lumen Notes?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vì sao doanh thu Lumen Notes thay đổi?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumen Notes 的收入為什麼變了？"
           }
         }
       }
@@ -24683,6 +24907,342 @@
         }
       }
     },
+    "仅允许这一次" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح مرة واحدة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal erlauben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow once"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir una vez"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir una vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser une fois"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक बार अनुमति दें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti una volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今回のみ許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번만 허용"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir uma vez"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir uma vez"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить один раз"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อนุญาตครั้งเดียว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir kez izin ver"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозволити один раз"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép một lần"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅允許這一次"
+          }
+        }
+      }
+    },
+    "仅在示例中显示，不会公开发布。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يظهر في الوضع التجريبي فقط ولن يُنشر للعامة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur in der Demo sichtbar. Es wird nichts veröffentlicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only visible in the demo. Nothing will be posted publicly."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se verá en la demo. No se publicará."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se verá en la demo. No se publicará."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible uniquement dans la démo. Rien ne sera publié."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सिर्फ़ डेमो में दिखेगा। सार्वजनिक रूप से पोस्ट नहीं होगा।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visibile solo nella demo. Non verrà pubblicato nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デモ内のみで表示され、公開されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데모에만 표시되며 공개되지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visível apenas na demonstração. Nada será publicado."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visível apenas na demonstração. Nada será publicado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видно только в деморежиме. Ответ не будет опубликован."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดงในโหมดสาธิตเท่านั้น ไม่เผยแพร่สู่สาธารณะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca demoda görünür. Yayımlanmaz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видно лише в деморежимі. Відповідь не буде опубліковано."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ hiển thị trong bản mẫu. Không đăng công khai."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在範例中顯示，不會公開發布。"
+          }
+        }
+      }
+    },
+    "仅将本次问题和示例数据经 snuffle.ai 发给 OpenAI 或 Anthropic，使用本期额度，不扣加油包。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن نرسل إلا هذا السؤال والبيانات التجريبية عبر snuffle.ai إلى OpenAI أو Anthropic. سنستخدم حصتك الحالية دون المساس بالرصيد الإضافي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur diese Frage und Beispieldaten gehen über snuffle.ai an OpenAI oder Anthropic. Verbraucht wird nur dein aktuelles Kontingent, kein Zusatzguthaben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this question and sample data go to OpenAI or Anthropic via snuffle.ai. This uses your current allowance, never top-ups."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se envían esta pregunta y datos de ejemplo a OpenAI o Anthropic a través de snuffle.ai. Se usa tu cuota actual, sin gastar recargas."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se envían esta pregunta y datos de ejemplo a OpenAI o Anthropic a través de snuffle.ai. Se usa tu cuota actual, sin gastar recargas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seules cette question et les données d’exemple seront envoyées à OpenAI ou Anthropic via snuffle.ai. Seul le quota actuel sera utilisé, sans toucher aux recharges."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सिर्फ़ यह सवाल और नमूना डेटा snuffle.ai के ज़रिए OpenAI या Anthropic को भेजे जाएँगे। मौजूदा कोटा इस्तेमाल होगा, टॉप-अप नहीं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo questa domanda e i dati di esempio vengono inviati a OpenAI o Anthropic tramite snuffle.ai. Si usa la quota attuale, senza consumare le ricariche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今回の質問とサンプルデータのみを snuffle.ai 経由で OpenAI または Anthropic に送ります。今期の利用枠を使い、追加購入分は使いません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 질문과 예시 데이터만 snuffle.ai를 통해 OpenAI 또는 Anthropic에 보냅니다. 이번 기간의 한도만 사용하며 충전분은 차감하지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só esta pergunta e os dados de exemplo serão enviados à OpenAI ou à Anthropic via snuffle.ai. Usaremos a cota atual, sem consumir recargas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só esta pergunta e os dados de exemplo serão enviados à OpenAI ou à Anthropic via snuffle.ai. É usada a quota atual, sem gastar carregamentos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Через snuffle.ai в OpenAI или Anthropic уйдут только этот вопрос и демоданные. Расходуется текущий лимит, купленные пакеты сохраняются."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งเฉพาะคำถามนี้และข้อมูลตัวอย่างผ่าน snuffle.ai ไปยัง OpenAI หรือ Anthropic ใช้โควตารอบนี้โดยไม่หักแพ็กเสริม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca bu soru ve örnek veriler snuffle.ai üzerinden OpenAI veya Anthropic’e gönderilir. Mevcut kota kullanılır, ek paketler harcanmaz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Через snuffle.ai до OpenAI або Anthropic потраплять лише це запитання й демодані. Використовується поточний ліміт без витрат із пакетів."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ câu hỏi này và dữ liệu mẫu được gửi qua snuffle.ai đến OpenAI hoặc Anthropic. Chỉ dùng hạn mức kỳ này, không trừ gói nạp thêm."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅將這次的問題和範例資料透過 snuffle.ai 傳給 OpenAI 或 Anthropic，使用本期額度，不扣加值包。"
+          }
+        }
+      }
+    },
     "仅异动" : {
       "localizations" : {
         "ar" : {
@@ -26551,6 +27111,230 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天發過 %@ 的人數"
+          }
+        }
+      }
+    },
+    "今天哪个产品收入最高？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أي منتج حقق أعلى إيرادات اليوم؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welches Produkt hat heute den höchsten Umsatz?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which product earned the most today?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué producto generó más ingresos hoy?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué producto generó más ingresos hoy?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quel produit a rapporté le plus aujourd’hui ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज किस उत्पाद ने सबसे ज़्यादा कमाया?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quale prodotto ha guadagnato di più oggi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日の収益が最も高いのは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 수익이 가장 높은 제품은?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual produto faturou mais hoje?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual foi o produto que mais faturou hoje?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какой продукт сегодня принёс больше всего денег?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "วันนี้ผลิตภัณฑ์ไหนมีรายได้สูงสุด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün en çok gelir getiren ürün hangisi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Який продукт сьогодні приніс найбільше доходу?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm nay sản phẩm nào có doanh thu cao nhất?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天哪個產品收入最高？"
+          }
+        }
+      }
+    },
+    "今天哪个产品新增最多？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أي منتج جذب أكبر عدد من المستخدمين الجدد اليوم؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welches Produkt hat heute die meisten neuen Nutzer?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which product gained the most users today?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué producto ganó más usuarios hoy?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué producto ganó más usuarios hoy?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quel produit a gagné le plus d’utilisateurs aujourd’hui ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज किस उत्पाद को सबसे ज़्यादा नए उपयोगकर्ता मिले?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quale prodotto ha più nuovi utenti oggi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日の新規ユーザーが最も多いのは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 신규 사용자가 가장 많은 제품은?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual produto ganhou mais usuários hoje?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual foi o produto com mais novos utilizadores hoje?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У какого продукта сегодня больше новых пользователей?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "วันนี้ผลิตภัณฑ์ไหนมีผู้ใช้ใหม่มากที่สุด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün en çok yeni kullanıcı kazanan ürün hangisi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У якого продукту сьогодні найбільше нових користувачів?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm nay sản phẩm nào có nhiều người dùng mới nhất?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天哪個產品新增最多使用者？"
           }
         }
       }
@@ -31484,6 +32268,118 @@
         }
       }
     },
+    "使用本期额度？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدام حصة هذه الدورة؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuelles Kontingent nutzen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use this cycle’s allowance?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar la cuota de este ciclo?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar la cuota de este ciclo?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser le quota de ce cycle ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस अवधि का कोटा इस्तेमाल करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usare la quota del ciclo attuale?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今期の利用枠を使いますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 기간의 한도를 사용할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar a cota deste ciclo?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar a quota deste ciclo?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать лимит этого периода?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้โควตารอบนี้ไหม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dönemin kotası kullanılsın mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Використати ліміт цього періоду?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng hạn mức kỳ này?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用本期額度？"
+          }
+        }
+      }
+    },
     "使用条款" : {
       "localizations" : {
         "ar" : {
@@ -33164,6 +34060,118 @@
         }
       }
     },
+    "先体验一下" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جرّب أولًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erst ausprobieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try it first"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar primero"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar primero"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayer d’abord"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पहले आज़माएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prova prima"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず試してみる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 체험하기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentar primeiro"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentar primeiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала попробовать"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลองใช้ก่อน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce dene"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спочатку спробувати"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử trước"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先體驗一下"
+          }
+        }
+      }
+    },
     "先用示例数据看看" : {
       "localizations" : {
         "ar" : {
@@ -33720,6 +34728,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "免登入查看公開評分與評論"
+          }
+        }
+      }
+    },
+    "免费体验" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جرّب مجانًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kostenlos ausprobieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try for free"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar gratis"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar gratis"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayer gratuitement"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मुफ़्त आज़माएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prova gratis"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料で体験"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무료 체험"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teste grátis"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentar grátis"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Попробовать бесплатно"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลองใช้ฟรี"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ücretsiz dene"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спробувати безплатно"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử miễn phí"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費體驗"
           }
         }
       }
@@ -43275,6 +44395,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前一天"
+          }
+        }
+      }
+    },
+    "前天" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أول أمس"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorgestern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two days ago"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteayer"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteayer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avant-hier"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दो दिन पहले"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’altro ieri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一昨日"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그저께"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteontem"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteontem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позавчера"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เมื่อวานซืน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki gün"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позавчора"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm kia"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前天"
           }
         }
       }
@@ -94985,6 +96217,118 @@
         }
       }
     },
+    "昨天 Pro 年费恢复原价，七折活动结束了（#482）。可以对照订单量，看看折扣对销量的影响。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انتهى أمس خصم 30٪ على اشتراك Pro السنوي (#482). قارن عدد الطلبات لمعرفة أثر الخصم على المبيعات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestern endete der Rabatt von 30 % auf das Pro-Jahresabo (#482). Ein Vergleich der Bestellzahlen zeigt, wie sich der Absatz verändert hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The 30% discount ended yesterday and Pro yearly returned to full price (#482). Compare order counts to see how sales changed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer terminó el descuento del 30 % del plan anual Pro (#482). Compara los pedidos para ver cómo cambiaron las ventas."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer terminó el descuento del 30 % del plan anual Pro (#482). Compara los pedidos para ver cómo cambiaron las ventas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La remise de 30 % sur l’abonnement annuel Pro a pris fin hier (#482). Comparez les commandes pour voir l’évolution des ventes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कल Pro के सालाना प्लान पर 30% की छूट खत्म हुई (#482)। बिक्री में बदलाव देखने के लिए ऑर्डर की संख्या की तुलना करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ieri è finito lo sconto del 30% sul piano annuale Pro (#482). Confronta gli ordini per vedere come sono cambiate le vendite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨日、30%オフのキャンペーンが終了し、Pro 年額プランが通常価格に戻りました（#482）。注文数を比較して影響を確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어제 30% 할인 행사가 끝나 Pro 연간 요금이 정상가로 돌아왔습니다(#482). 주문 수를 비교해 판매량 변화를 확인하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desconto de 30% no Pro anual terminou ontem (#482). Compare os pedidos para ver como as vendas mudaram."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O desconto de 30% no plano anual Pro terminou ontem (#482). Compare as encomendas para ver a evolução das vendas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вчера закончилась скидка 30% на годовой Pro (#482). Сравните количество заказов, чтобы оценить влияние на продажи."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่วนลด 30% สำหรับ Pro รายปีสิ้นสุดเมื่อวานนี้ (#482) ลองเทียบจำนวนคำสั่งซื้อเพื่อดูผลต่อยอดขาย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yıllık Pro için %30 indirim dün bitti (#482). Satışların nasıl değiştiğini görmek için sipariş sayılarını karşılaştır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Учора завершилася знижка 30% на річний Pro (#482). Порівняйте кількість замовлень, щоб оцінити зміни продажів."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ưu đãi giảm 30% cho gói Pro năm đã kết thúc hôm qua (#482). So sánh số đơn hàng để xem doanh số thay đổi ra sao."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天 Pro 年費恢復原價，七折活動結束了（#482）。可以對照訂單量，看看折扣對銷量的影響。"
+          }
+        }
+      }
+    },
     "昨天此时 %@" : {
       "localizations" : {
         "ar" : {
@@ -108003,6 +109347,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型服務商不認這個 Key"
+          }
+        }
+      }
+    },
+    "模拟发送" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محاكاة الإرسال"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senden simulieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulate send"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular envío"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular envío"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simuler l’envoi"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "भेजकर देखें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simula invio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信を試す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전송 체험"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular envio"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular envio"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пробная отправка"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "จำลองการส่ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göndermeyi dene"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пробне надсилання"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi thử"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模擬傳送"
           }
         }
       }
@@ -129008,6 +130464,230 @@
         }
       }
     },
+    "示例分析" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحليل تجريبي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispielanalyse"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample analysis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análisis de ejemplo"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análisis de ejemplo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyse d’exemple"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नमूना विश्लेषण"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analisi di esempio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプル分析"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예시 분석"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análise de exemplo"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análise de exemplo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пример анализа"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตัวอย่างการวิเคราะห์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek analiz"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приклад аналізу"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phân tích mẫu"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範例分析"
+          }
+        }
+      }
+    },
+    "示例分析免费，自由提问使用本期额度。购买会计入你的真实账户。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التحليلات التجريبية مجانية. تستهلك أسئلتك حصتك الحالية. تُضاف المشتريات إلى حسابك الحقيقي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispielanalysen sind kostenlos. Eigene Fragen nutzen dein aktuelles Kontingent. Käufe zählen für dein echtes Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample analyses are free. Custom questions use your current allowance. Purchases go to your real account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los análisis de ejemplo son gratis. Tus preguntas usan la cuota actual. Las compras se aplican a tu cuenta real."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los análisis de ejemplo son gratis. Tus preguntas usan la cuota actual. Las compras se aplican a tu cuenta real."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les exemples sont gratuits. Vos questions utilisent le quota actuel. Les achats sont crédités sur votre compte réel."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नमूना विश्लेषण मुफ़्त हैं। अपने सवालों के लिए मौजूदा कोटा इस्तेमाल होता है। खरीदारी आपके असली खाते में जुड़ती है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le analisi di esempio sono gratuite. Le tue domande usano la quota attuale. Gli acquisti vanno sul tuo account reale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプル分析は無料です。自由な質問には今期の利用枠を使います。購入は実際のアカウントに反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예시 분석은 무료입니다. 직접 입력한 질문은 이번 기간의 한도를 사용합니다. 구매는 실제 계정에 반영됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Análises de exemplo são grátis. Suas perguntas usam a cota atual. As compras vão para sua conta real."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As análises de exemplo são gratuitas. As suas perguntas usam a quota atual. As compras vão para a sua conta real."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Примеры анализа бесплатны. Свои вопросы расходуют текущий лимит. Покупки зачисляются на реальный счёт."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การวิเคราะห์ตัวอย่างฟรี คำถามของคุณใช้โควตารอบนี้ การซื้อจะเข้าบัญชีจริง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek analizler ücretsizdir. Kendi soruların mevcut kotayı kullanır. Satın alımlar gerçek hesabına eklenir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приклади аналізу безплатні. Власні запитання витрачають поточний ліміт. Покупки зараховуються на ваш справжній рахунок."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phân tích mẫu miễn phí. Câu hỏi riêng dùng hạn mức kỳ này. Giao dịch được ghi vào tài khoản thật."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範例分析免費，自由提問使用本期額度。購買會計入你的真實帳號。"
+          }
+        }
+      }
+    },
     "示例数据仅展示虚构的项目和数字，与你的账号互不影响。" : {
       "localizations" : {
         "ar" : {
@@ -129228,118 +130908,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "範例資料，結束範例後顯示你自己的專案。"
-          }
-        }
-      }
-    },
-    "示例问答不扣额度。购买会计入你的真实账户。" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا تستهلك الأسئلة التجريبية رصيدك. تُضاف المشتريات إلى حسابك الحقيقي."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beispielfragen verbrauchen kein Guthaben. Käufe gelten für dein echtes Konto."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sample questions are free. Purchases apply to your real account."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las preguntas de ejemplo no consumen saldo. Las compras se aplican a tu cuenta real."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las preguntas de ejemplo no consumen saldo. Las compras se aplican a tu cuenta real."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les questions d’exemple ne consomment pas de crédit. Les achats s’appliquent à votre compte réel."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "उदाहरण वाले सवाल आपका कोटा खर्च नहीं करते। खरीदारी आपके असली खाते पर लागू होती है।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le domande di esempio non consumano credito. Gli acquisti valgono per il tuo account reale."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルの質問は利用枠を消費しません。購入は実際のアカウントに反映されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "예시 질문은 한도를 소모하지 않아요. 구매는 실제 계정에 반영돼요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perguntas de exemplo não consomem saldo. As compras valem para sua conta real."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As perguntas de exemplo não gastam saldo. As compras aplicam-se à sua conta real."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Примеры вопросов не расходуют лимит. Покупки зачисляются на ваш реальный аккаунт."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "คำถามตัวอย่างไม่ใช้โควตา การซื้อจะมีผลกับบัญชีจริงของคุณ"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Örnek sorular kotanızı tüketmez. Satın alımlar gerçek hesabınıza yansır."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приклади запитань не витрачають ліміт. Покупки зараховуються на ваш справжній обліковий запис."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Câu hỏi mẫu không tốn hạn mức. Giao dịch mua áp dụng cho tài khoản thật của bạn."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "範例問答不扣額度。購買會計入你的實際帳戶。"
           }
         }
       }
@@ -140812,6 +142380,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訂單"
+          }
+        }
+      }
+    },
+    "订单量也变了吗？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تغيّر عدد الطلبات أيضًا؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hat sich auch die Bestellzahl geändert?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Did order volume change too?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿También cambió el número de pedidos?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿También cambió el número de pedidos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nombre de commandes a-t-il aussi changé ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "क्या ऑर्डर की संख्या भी बदली?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È cambiato anche il numero di ordini?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "注文数も変わった？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주문 수도 달라졌나요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O número de pedidos também mudou?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O número de encomendas também mudou?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Число заказов тоже изменилось?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "จำนวนคำสั่งซื้อเปลี่ยนไปด้วยไหม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sipariş sayısı da değişti mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кількість замовлень теж змінилася?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số đơn hàng cũng thay đổi à?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂單量也變了嗎？"
           }
         }
       }
@@ -157208,6 +158888,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這是第幾次續訂？"
+          }
+        }
+      }
+    },
+    "这条一星评论怎么回？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أردّ على هذا التقييم بنجمة واحدة؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie antworte ich auf diese Ein-Stern-Rezension?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How should I reply to this one-star review?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo respondo a esta reseña de una estrella?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo respondo a esta reseña de una estrella?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment répondre à cet avis à une étoile ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक स्टार वाली इस समीक्षा का क्या जवाब दूँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come rispondo a questa recensione da una stella?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この星1のレビューにどう返信する？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 별점 1점 리뷰에 어떻게 답할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como responder a esta avaliação de uma estrela?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como responder a esta avaliação de uma estrela?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как ответить на этот отзыв с одной звездой?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ควรตอบรีวิวหนึ่งดาวนี้อย่างไร"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu tek yıldızlı yorumu nasıl yanıtlayayım?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Як відповісти на цей відгук з однією зіркою?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nên trả lời đánh giá một sao này thế nào?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這則一星評論怎麼回？"
           }
         }
       }

@@ -340,6 +340,10 @@ export class Store {
     const { wallet, now } = input;
     const day = utcDay(now);
     const pool = poolOf(input.plan);
+    // Sample runs share the normal cycle and limits, but cannot start on a pack.
+    const available = (period: string, walletId: string) => input.feature === "sample_ask"
+      ? `(SELECT limit_points - used_points FROM periods WHERE id = ${period}) > 0`
+      : hasPoints(period, walletId);
     const statements: D1PreparedStatement[] = [];
     if (input.limit) statements.push(this.setLimit(wallet.periodId, input.limit.plan, input.limit.points));
     statements.push(
@@ -354,7 +358,7 @@ export class Store {
                            arm, model, effort, searches_max, conversation_id, day, build, calls, created_at, active_at, environment)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?18, ?21
           WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1)
-            AND ${hasPoints("?5", "?2")}
+            AND ${available("?5", "?2")}
             AND (SELECT count(*) FROM runs WHERE account_id = ?3 AND day = ?16) < ?19
             AND coalesce((SELECT cost_usd FROM spend WHERE day = ?16 AND pool = ?8), 0) < ?20
          RETURNING ${RUN_COLUMNS}`,
@@ -383,7 +387,7 @@ export class Store {
       ),
       // Read in the same transaction as the refused writes, so a refusal is explained by the state that caused it.
       this.db.prepare(
-        `SELECT r.account_id AS owner, ${hasPoints("?3", "?4")} AS has_points,
+        `SELECT r.account_id AS owner, ${available("?3", "?4")} AS has_points,
                 (SELECT count(*) FROM runs WHERE account_id = ?2 AND day = ?5) >= ?6 AS busy
            FROM (SELECT 1) LEFT JOIN runs r ON r.id = ?1`,
       ).bind(input.runId, input.accountId, wallet.periodId, wallet.walletId, day, input.dailyRuns),
@@ -413,7 +417,7 @@ export class Store {
                             estimated, ms, first_byte_ms, cost_usd, points, allowance, bonus, error)
          SELECT 'model', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?22, ?22 - b, b, ?23
-           FROM (SELECT ${fromBonus("?22", "?5", "?3")} AS b)
+           FROM (SELECT ${run.feature === "sample_ask" ? "0" : fromBonus("?22", "?5", "?3")} AS b)
           WHERE true
          ON CONFLICT DO NOTHING`,
       ).bind(

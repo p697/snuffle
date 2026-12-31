@@ -156,7 +156,7 @@ struct WelcomeView: View {
                 model.feedback.tap()
                 model.update { $0.demoMode = true }
             } label: {
-                Text("先用示例数据看看")
+                Text("先体验一下")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)

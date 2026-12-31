@@ -94,6 +94,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var topic: String?
     /// An answer prepared on the phone, such as a brief or the demo reply.
     var byRules: Bool?
+    var sampleAI: Bool?
 
     /// Older ordinary attachments could have been captured before the turn got its grants.
     /// Their source cannot be established after the fact, even if the workspace still looks alike.
@@ -395,6 +396,7 @@ final class AskStore {
         let destination: Data
         let request: Request
         var topic: String?
+        var sample = false
     }
 
     /// The own-key setup (Pro).
@@ -724,7 +726,7 @@ final class AskStore {
     }
 
     /// The own model questions go to now; nil for the official one.
-    var ownModel: (model: AskOwnModel, key: String)? { own.active(isPro: model.pro.isPro) }
+    var ownModel: (model: AskOwnModel, key: String)? { model.settings.demoMode ? nil : own.active(isPro: model.pro.isPro) }
 
     // MARK: Asking
 
@@ -737,7 +739,7 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn if the question was accepted.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry, topic: String? = nil) -> UUID? {
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry, topic: String? = nil, sampleApproved: Bool = false) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit,
               canAttach(attachments, in: conversationId) else { return nil }
@@ -757,13 +759,16 @@ final class AskStore {
             showToken += 1
             return nil
         }
-        guard canSend(withPhoto: !photos.isEmpty) else {
+        let sampleAI = demo && photos.isEmpty && attachments.isEmpty &&
+            [.typed, .followUp, .choice, .shortcut].contains(entry) && SampleAnalysis.match(text, scope: target) == nil
+        guard canSend(withPhoto: !photos.isEmpty), !sampleAI || sampleApproved else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(destination: destination, request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry), topic: topic)
+            waiting = Waiting(destination: destination, request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry), topic: topic, sample: demo)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
+        if sampleAI { turn.sampleAI = true }
         turn.topic = topic
         turn.attachments = attachments.isEmpty ? nil : attachments
         if !photos.isEmpty {
@@ -853,7 +858,7 @@ final class AskStore {
     func cancelWaiting() { waiting = nil }
 
     func acceptsDestination(of pending: Waiting) -> Bool {
-        guard pending.destination == destination else {
+        guard pending.sample == model.settings.demoMode, pending.destination == destination else {
             projectIssue = AskFailure(code: "state")
             return false
         }
@@ -862,9 +867,10 @@ final class AskStore {
 
     /// Close immediately. The sheet's onDismiss resumes this exact send once.
     func acceptConsent() -> Waiting? {
-        guard !model.settings.demoMode, let pending = waiting else { return nil }
+        guard let pending = waiting else { return nil }
         waiting = nil
         guard acceptsDestination(of: pending) else { return nil }
+        if pending.sample { return pending }
         UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         approvedDestination = destination
         Analytics.askConsented()
@@ -1031,7 +1037,7 @@ final class AskStore {
     func stop(_ turnId: UUID) {
         guard let (c, t) = locate(turnId), all[c].turns[t].isRunning else { return }
         let draft = runs.removeValue(forKey: turnId)?.close(cancel: true)
-        if !all[c].demo { release(all[c].turns[t].questionId) }
+        if !all[c].demo || all[c].turns[t].sampleAI == true { release(all[c].turns[t].questionId) }
         // Asked again, it starts over.
         thread(turnId).remove()
         update(turnId) {
@@ -1088,7 +1094,7 @@ final class AskStore {
 
     /// Asks a question that stopped or failed again: from its last finished step when it has one with the same
     /// model; otherwise from the start under a new id (the server took the old one).
-    func retry(_ turnId: UUID, automatic: Bool = false) {
+    func retry(_ turnId: UUID, automatic: Bool = false, sampleApproved: Bool = false) {
         guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode,
               [.failed, .stopped].contains(all[c].turns[t].status) else { return }
         if let failure = accessFailure(for: all[c].projectId) {
@@ -1099,6 +1105,10 @@ final class AskStore {
             return
         }
         let hasPhoto = (all[c].turns[t].photoCount ?? 0) > 0
+        if all[c].turns[t].sampleAI == true, !sampleApproved {
+            if !automatic, waiting == nil { waiting = Waiting(destination: destination, request: .retry(turnId), sample: true) }
+            return
+        }
         guard canSend(withPhoto: hasPhoto) else {
             if waiting == nil { waiting = Waiting(destination: destination, request: .retry(turnId)) }
             return
@@ -1172,7 +1182,7 @@ final class AskStore {
         // Running, or cut off in the background and waiting to go on: either is still running on the server.
         for turn in conversation.turns {
             if turn.isRunning || turn.failure == .interrupted {
-                if !conversation.demo { release(turn.questionId) }
+                if !conversation.demo || turn.sampleAI == true { release(turn.questionId) }
             }
             forget(turn.id)
         }
@@ -1215,13 +1225,7 @@ final class AskStore {
         guard let conversation = conversation(conversationId) else { return }
         runs.removeValue(forKey: turnId)?.close(cancel: true)
         if conversation.demo {
-            let answer = AskAnswer(answer: String(localized: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"))
-            finish(turnId, in: conversationId) { turn in
-                turn.answer = answer
-                turn.status = .done
-                turn.byRules = true
-            }
-            Analytics.askResolved(.answered, steps: 0, searches: 0, ownKey: false, fromTask: conversation.taskId != nil)
+            runSample(turnId, in: conversation)
             return
         }
         let inputs = inputs ?? AskInputs(self, scope: conversation.projectId)
@@ -1234,6 +1238,87 @@ final class AskStore {
         }
         save()
         stream.task = Task { await drive(turnId, conversationId, stream: stream, inputs: inputs, checkpoint: checkpoint) }
+    }
+
+    private func runSample(_ id: UUID, in conversation: AskConversation) {
+        guard let turn = conversation.turns.first(where: { $0.id == id }),
+              let provider = model.provider as? DemoProvider else {
+            finish(id, in: conversation.id) { $0.status = .failed; $0.failure = AskFailure(code: "state") }
+            return
+        }
+        let stream = AskStream(demo: true)
+        runs[id] = stream
+        save()
+        stream.task = Task {
+            let world = await provider.current
+            guard runs[id] === stream, model.settings.demoMode, !Task.isCancelled else { return }
+            let scope = conversation.projectId
+            do {
+                let answer: AskAnswer
+                if turn.sampleAI == true {
+                    answer = try await sampleAnswer(turn, conversation: conversation, world: world, stream: stream)
+                } else {
+                    let record = turn.attachments?.first?.record
+                    let review = record?.kind == .review && world.reviews.contains { $0.id == record?.id && $0.storeId == "d1" }
+                    let local = review ? SampleAnalysis.review : SampleAnalysis.match(turn.question, scope: scope)
+                    if let local {
+                        let result = local.result(world, scope: scope)
+                        answer = result.0
+                        update(id) { $0.steps = result.1 }
+                    } else {
+                        answer = AskAnswer(answer: String(localized: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"),
+                                           followUps: scope == nil ? SampleAnalysis.suggestions.map(\.text) : [])
+                    }
+                }
+                guard runs[id] === stream, model.settings.demoMode, !Task.isCancelled else { return }
+                finish(id, in: conversation.id) {
+                    $0.answer = answer
+                    $0.status = .done
+                    $0.byRules = turn.sampleAI != true
+                    for index in $0.steps.indices { $0.steps[index].done = true }
+                }
+                let count = self.conversation(conversation.id)?.turns.first { $0.id == id }?.steps.count ?? 0
+                Analytics.askResolved(.answered, steps: count, searches: 0, cards: answer.cards.count, ownKey: false, fromTask: conversation.taskId != nil)
+            } catch {
+                guard runs[id] === stream, !Task.isCancelled else { return }
+                let failure = error as? AskFailure ?? (error is URLError ? .offline : .model)
+                finish(id, in: conversation.id) { $0.status = .failed; $0.failure = failure }
+                Analytics.askResolved(.failed(failure.code), steps: 0, searches: 0, ownKey: false, fromTask: false)
+            }
+        }
+    }
+
+    /// One approved text only. Never reuse a live thread, memory, attachments or a personal key.
+    private func sampleAnswer(_ turn: AskTurn, conversation: AskConversation, world: DemoWorld, stream: AskStream) async throws -> AskAnswer {
+        let inputs = SampleInputs(world: world, scope: conversation.projectId)
+        guard !inputs.projects.isEmpty else { throw AskFailure(code: "project_removed") }
+        let entitlement = await model.pro.askEntitlement()
+        guard runs[turn.id] === stream, model.settings.demoMode, !Task.isCancelled else { throw CancellationError() }
+        let current = try await client.account(entitlement: entitlement, packs: [])
+        guard runs[turn.id] === stream, model.settings.demoMode, !Task.isCancelled else { throw CancellationError() }
+        remember(current, entitlement: entitlement)
+        guard current.credits.left > 0 else { throw AskFailure(code: "quota", resetsAt: current.resetsAt) }
+        var thread = AskThread(api: current.officialAPI ?? .responses, model: "official", question: turn.question,
+                               context: inputs.context, history: [], tools: inputs.tools,
+                               locale: Bundle.main.preferredLocalizations.first, timeZone: TimeZone.current.identifier)
+        let engine = AskEngine(send: { [weak self] api, request in
+            guard let self, self.model.settings.demoMode, self.runs[turn.id] === stream, !Task.isCancelled else { throw CancellationError() }
+            return self.client.model(runId: turn.questionId.uuidString.lowercased(), feature: "sample_ask",
+                                     conversationId: conversation.id.uuidString.lowercased(), entitlement: entitlement,
+                                     api: api, request: request) { [weak self] in self?.remember($0, entitlement: entitlement) }
+        }, run: { @MainActor call in
+            guard inputs.tools.contains(where: { $0.name == call.name }), !Task.isCancelled else {
+                return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+            }
+            return await inputs.provider.ask(call, projects: inputs.projects, cache: inputs.cache)
+        }, search: { _ in throw AskSearchLimit("unavailable") })
+        var answer = try await engine.answer(&thread) { event in
+            guard runs[turn.id] === stream, !Task.isCancelled else { return }
+            show(event, turnId: turn.id, stream: stream, projects: inputs.projects)
+        }
+        answer.remember = []
+        answer.forget = []
+        return answer
     }
 
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }

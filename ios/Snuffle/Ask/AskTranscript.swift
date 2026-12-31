@@ -1474,7 +1474,10 @@ private struct AskAnswerView: View {
         let preview = folded ? turn.reportSummary : nil
         let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
-            // Demo replies appear immediately and have no progress to show.
+            if model.marksDemo, turn.byRules == true, turn.fromTask != true {
+                Text("示例分析").font(.caption.bold()).foregroundStyle(Palette.ink2)
+                    .accessibilityIdentifier("sampleAnalysis")
+            }
             if turn.byRules != true || turn.seconds != nil {
                 AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
             }
@@ -1740,6 +1743,20 @@ private struct AskAnswerView: View {
                 sheets.openShare(.answer(turn, selections: page.selections), from: .answer)
             }
             .accessibilityIdentifier("askShare")
+            if model.marksDemo, ask.openId.flatMap({ ask.conversation($0) })?.turns.last?.id == turn.id {
+                Spacer(minLength: 8)
+                Button(model.workspace.projects.isEmpty ? "连接我的产品" : "退出示例模式") {
+                    model.update { $0.demoMode = false }
+                    if model.needsOnboarding {
+                        Analytics.addProjectOpened(.ask)
+                        sheets.connectSample = true
+                    }
+                }
+                .font(.subheadline.bold())
+                .foregroundStyle(Palette.ink)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("sampleConnect")
+            }
             if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))

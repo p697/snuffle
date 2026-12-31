@@ -25,7 +25,7 @@ struct ReviewCard: View {
     private var fading: Bool { model.markFade.isFaded(.review(review.id)) }
 
     private var draftToTranslate: String? {
-        guard case .translated = translator.status(review), !translator.isShowingOriginal(review) else { return nil }
+        guard !model.settings.demoMode, case .translated = translator.status(review), !translator.isShowingOriginal(review) else { return nil }
         return draft
     }
 
@@ -95,7 +95,7 @@ struct ReviewCard: View {
             }
             if let reply = review.reply {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(reply.pending ? "你的回复 · 审核中" : "你的回复")
+                    Text(reply.pending && !model.settings.demoMode ? "你的回复 · 审核中" : "你的回复")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(reply.pending ? Palette.ink2 : Palette.up)
                     Text(reply.text).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(3)
