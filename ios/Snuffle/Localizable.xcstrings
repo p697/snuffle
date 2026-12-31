@@ -14163,6 +14163,118 @@
         }
       }
     },
+    "OpenAI 或 Anthropic" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI أو Anthropic"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI oder Anthropic"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI or Anthropic"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI o Anthropic"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI o Anthropic"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI ou Anthropic"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI या Anthropic"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI o Anthropic"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI または Anthropic"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 또는 Anthropic"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI ou Anthropic"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI ou Anthropic"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI или Anthropic"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI หรือ Anthropic"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI veya Anthropic"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI або Anthropic"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI hoặc Anthropic"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 或 Anthropic"
+          }
+        }
+      }
+    },
     "PR · Issue · 评论" : {
       "localizations" : {
         "ar" : {
@@ -15839,6 +15951,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "RevenueCat 已連上"
+          }
+        }
+      }
+    },
+    "Snuffle 会把你的问题、相关数据和所选图片发给 %@。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يرسل Snuffle سؤالك والبيانات ذات الصلة والصور التي تختارها إلى %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle sendet deine Frage, relevante Daten und ausgewählte Bilder an %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle sends your question, relevant data and any images you select to %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle envía tu pregunta, los datos relevantes y las imágenes que elijas a %@."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle envía tu pregunta, los datos relevantes y las imágenes que elijas a %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle envoie votre question, les données utiles et les images choisies à %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle आपका सवाल, संबंधित डेटा और आपकी चुनी हुई तस्वीरें %@ को भेजता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle invia la tua domanda, i dati pertinenti e le immagini scelte a %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle は質問、関連データ、選択した画像を %@ に送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle은 질문, 관련 데이터, 선택한 이미지를 %@에 보냅니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Snuffle envia sua pergunta, os dados relevantes e as imagens selecionadas para %@."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Snuffle envia a sua pergunta, os dados relevantes e as imagens selecionadas para %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle отправит ваш вопрос, нужные данные и выбранные изображения в %@."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle จะส่งคำถาม ข้อมูลที่เกี่ยวข้อง และรูปที่คุณเลือกไปยัง %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle sorunuzu, ilgili verileri ve seçtiğiniz görselleri %@ ile paylaşır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle надішле ваше запитання, потрібні дані й вибрані зображення до %@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle gửi câu hỏi, dữ liệu liên quan và ảnh bạn chọn đến %@."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snuffle 會將你的問題、相關資料和所選圖片傳給 %@。"
           }
         }
       }
@@ -22802,118 +23026,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中位用時 %@"
-          }
-        }
-      }
-    },
-    "为了回答你的问题，Snuffle 会向 AI 服务商发送你的提问、相关上下文和你选择的图片。" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "للإجابة عن سؤالك، يشارك Snuffle رسالتك والسياق ذي الصلة والصور التي تختارها مع مزوّدي خدمات الذكاء الاصطناعي."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Um deine Frage zu beantworten, sendet Snuffle deine Nachricht, den relevanten Kontext und die von dir ausgewählten Bilder an seine KI-Anbieter."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To answer your question, Snuffle shares your message, relevant context and any images you select with its AI providers."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para responderte, Snuffle comparte tu mensaje, el contexto relevante y las imágenes que selecciones con sus proveedores de IA."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para responderte, Snuffle comparte tu mensaje, el contexto relevante y las imágenes que selecciones con sus proveedores de IA."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour vous répondre, Snuffle transmet votre message, le contexte pertinent et les images choisies à ses fournisseurs d’IA."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आपके सवाल का जवाब देने के लिए Snuffle आपका संदेश, संबंधित संदर्भ और आपकी चुनी हुई तस्वीरें AI सेवा प्रदाताओं को भेजता है।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per rispondere alla tua domanda, Snuffle condivide il messaggio, il contesto pertinente e le immagini selezionate con i suoi fornitori di IA."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "質問に答えるため、Snuffle はメッセージ、関連する文脈、選択した画像を AI 提供元に送信します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "질문에 답하기 위해 Snuffle은 메시지, 관련 맥락 및 선택한 이미지를 AI 제공업체에 보냅니다."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para responder à sua pergunta, o Snuffle compartilha a mensagem, o contexto relevante e as imagens selecionadas com os provedores de IA."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para responder à sua pergunta, o Snuffle partilha a mensagem, o contexto relevante e as imagens selecionadas com os fornecedores de IA."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы ответить на вопрос, Snuffle передаёт ваше сообщение, нужный контекст и выбранные изображения поставщикам ИИ."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "เพื่อตอบคำถามของคุณ Snuffle จะส่งข้อความ บริบทที่เกี่ยวข้อง และรูปภาพที่คุณเลือกไปยังผู้ให้บริการ AI"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Snuffle, sorunuzu yanıtlamak için mesajınızı, ilgili bağlamı ve seçtiğiniz görselleri yapay zekâ sağlayıcılarıyla paylaşır."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Щоб відповісти на запитання, Snuffle передає ваше повідомлення, потрібний контекст і вибрані зображення постачальникам ШІ."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Để trả lời câu hỏi, Snuffle gửi tin nhắn, ngữ cảnh liên quan và những ảnh bạn chọn đến nhà cung cấp AI."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "為了回答你的問題，Snuffle 會將你的提問、相關上下文和你選擇的圖片傳給 AI 服務商。"
           }
         }
       }

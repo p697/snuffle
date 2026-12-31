@@ -3762,6 +3762,21 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    func testAskConsentProviderLayouts() {
+        for language in ["en", "de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-tab", "ask",
+                               "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            app.buttons["askSuggestion-0"].tap()
+            let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'OpenAI' AND label CONTAINS 'Anthropic'")).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 8), language)
+            XCTAssertTrue(app.buttons["askConsent"].isHittable, language)
+            XCTAssertTrue(app.buttons["askConsentDecline"].isHittable, language)
+            attach(app, name: "ask-ai-consent-" + language)
+            app.terminate()
+        }
+    }
+
     func testAskWaitsForConsent() {
         let app = launchLive(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
@@ -3771,7 +3786,11 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(allow.exists)
         suggestion.tap()
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Snuffle 会把你的问题、相关数据和所选图片发给 OpenAI 或 Anthropic。"].exists)
         attach(app, name: "ask-ai-consent")
+        app.buttons["数据与服务商"].tap()
+        XCTAssertTrue(app.buttons["收起详情"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-ai-details")
         app.buttons["askConsentDecline"].tap()
         XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
         suggestion.tap()
