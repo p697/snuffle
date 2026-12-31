@@ -1218,17 +1218,27 @@ private struct AskConsentSheet: View {
     @State private var details = false
     @State private var height: CGFloat = 320
 
+    private var ownRecipient: String? {
+        guard let model = ask.ownModel?.model else { return nil }
+        if model.provider == .custom, let host = model.baseURL?.host() { return host }
+        return model.provider.name
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("允许向 AI 分享数据？").font(.title2.bold())
-                Text("为了回答你的问题，Snuffle 会向 AI 服务商发送你的提问、相关上下文和你选择的图片。")
-                Text("AI 可能出错。").foregroundStyle(Palette.ink2)
+                if let recipient = ownRecipient {
+                    Text("Snuffle 会把你的问题、相关数据和所选图片发给 \(recipient)。")
+                } else {
+                    Text("问问使用 OpenAI 或 Anthropic 的模型。提问时，我们会将回答所需的内容（你的问题、相关数据和所选图片）发送给相应服务商。")
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 18) { links }
                     VStack(alignment: .leading) { links }
                 }
                 if details {
+                    Text("AI 可能出错。").foregroundStyle(Palette.ink2)
                     Text(ask.ownModel == nil ? String(localized: "问题、附上的照片和回答所需的数据会经 snuffle.ai 发给 OpenAI 或 Anthropic。你连接的账号和密钥留在本机。") : String(localized: "问题、附上的照片和回答所需的数据会从这台 iPhone 直接发给你设置的模型。"))
                         .font(.subheadline)
                 }
@@ -1249,6 +1259,7 @@ private struct AskConsentSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .disableVerticalToolbarIfAvailable()
         .presentationDetents([.height(height)])
         .presentationBackground(Palette.paper)
         .presentationDragIndicator(.hidden)
