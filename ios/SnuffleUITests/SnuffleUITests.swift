@@ -946,8 +946,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["publishReply"].tap()
         XCTAssertTrue(app.buttons["publishReply"].waitForNonExistence(timeout: 5))
         // An answered review leaves the to-answer list; it shows its reply under 全部.
-        XCTAssertTrue(app.buttons["全部"].waitForExistence(timeout: 5))
-        app.buttons["全部"].tap()
+        let reviews = app.buttons.matching(NSPredicate(format: "label == '全部' AND identifier != 'revenuePeriod'")).firstMatch
+        XCTAssertTrue(reviews.waitForExistence(timeout: 5))
+        reviews.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '你的回复'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "reviews-replied")
         app.buttons["tab-money"].tap()
