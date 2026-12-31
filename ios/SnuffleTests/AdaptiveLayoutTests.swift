@@ -5,6 +5,25 @@ import XCTest
 
 @MainActor
 final class AdaptiveLayoutTests: XCTestCase {
+    func testPaywallFitsBothInnerDisplayWidths() throws {
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let ask = AskStore(model: model)
+        for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let wide = size.width > size.height
+            let metrics = AdaptiveMetrics.resolve(
+                horizontalSizeClass: .regular, verticalSizeClass: .regular, windowSize: size,
+                safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: wide ? 84 : 0),
+                verticalToolbarEdge: wide ? .trailing : nil, hingePartiallyOpen: wide
+            )
+            let wall = PaywallView(reason: .projects).environment(model).environment(ask)
+                .environment(\.adaptive, metrics)
+            let proposal = CGSize(width: metrics.contentWidth, height: size.height)
+            let fit = UIHostingController(rootView: wall).sizeThatFits(in: proposal)
+            XCTAssertLessThanOrEqual(fit.width, proposal.width.rounded(.up))
+            XCTAssertEqual(fit.height, proposal.height, accuracy: 1)
+        }
+    }
+
     func testFoldedRowAndReportingPickerFitInnerDisplays() throws {
         let project = DemoWorld.projects[0]
         let snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,

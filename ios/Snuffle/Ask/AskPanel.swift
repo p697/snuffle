@@ -251,7 +251,7 @@ private struct AskPanelPage: View {
         ask.offersTestPacks && ask.balance?.testPacks?.left == 0 ? String(localized: "这个月的测试加油包领完了") : nil
     }
 
-    /// "买加油包 · +50% · $0.99": what a pack adds to this plan's allowance, and its price.
+    /// "买加油包 · +50% · $1.99": what a pack adds to this plan's allowance, and its price.
     private func packTitle(_ account: AskAccount) -> String {
         let adds = "+" + AskQuota.share(account.pack)
         if ask.offersTestPacks { return String(localized: "领测试加油包 · \(adds)") }

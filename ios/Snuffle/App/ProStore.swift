@@ -3,14 +3,14 @@ import SnuffleKit
 import StoreKit
 import WidgetKit
 
-/// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and lifetime; and packs of 问问 questions.
+/// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and legacy lifetime entitlements; and packs of 问问 questions.
 @MainActor
 @Observable
 final class ProStore {
     static let monthly = "ai.snuffle.pro.monthly"
     static let yearly = "ai.snuffle.pro.yearly"
     static let lifetime = "ai.snuffle.pro.lifetime"
-    static let productIds = [monthly, yearly, lifetime]
+    static let productIds = [monthly, yearly]
     /// A consumable pack of questions for 问问. Its transaction stays unfinished until the server has credited it
     /// (`AskStore.refreshAccount`).
     static let askPack = "ai.snuffle.ask.pack"
@@ -102,6 +102,14 @@ final class ProStore {
         (product.price / 12).formatted(product.priceFormatStyle)
     }
 
+    var yearlySavings: String? {
+        guard let month = product(Self.monthly), let year = product(Self.yearly),
+              month.priceFormatStyle.currencyCode == year.priceFormatStyle.currencyCode,
+              month.price > 0, year.price < month.price * 12 else { return nil }
+        let fraction = 1 - NSDecimalNumber(decimal: year.price / (month.price * 12)).doubleValue
+        return Format.percent(fraction)
+    }
+
     nonisolated static func days(in period: Product.SubscriptionPeriod) -> Int {
         switch period.unit {
         case .day: period.value
@@ -138,12 +146,20 @@ final class ProStore {
 
     /// How the purchase sheet ended. Only `.purchased` unlocks Pro; an unverified transaction counts as failed.
     func purchase(_ product: Product) async throws -> Analytics.PurchaseOutcome {
+        guard Self.productIds.contains(product.id) else { return .failed }
         let result = try await product.purchase()
         switch result {
         case .success(let verification):
             guard case .verified(let transaction) = verification else { return .failed }
             await transaction.finish()
+            // Local StoreKit can confirm a purchase before its entitlement becomes visible.
+            // Give the verified receipt time to appear without unlocking from the product alone.
+            let deadline = ContinuousClock.now + .seconds(3)
             await refreshEntitlements()
+            while activeProductId == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                await refreshEntitlements()
+            }
             onPurchasesChanged?()
             return .purchased
         case .pending:
@@ -237,7 +253,7 @@ final class ProStore {
         var subscription: (transaction: Transaction, jws: String)?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
-                  Self.productIds.contains(transaction.productID),
+                  Self.productIds.contains(transaction.productID) || transaction.productID == Self.lifetime,
                   transaction.revocationDate == nil else { continue }
             if transaction.productID == Self.lifetime {
                 lifetime = result.jwsRepresentation

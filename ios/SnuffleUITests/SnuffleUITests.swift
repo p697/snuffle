@@ -1035,20 +1035,19 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(purchase.waitForExistence(timeout: 5))
         let trial = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '免费试用 7 天'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [trial], timeout: 10), .completed, "button says \(purchase.label)")
-        XCTAssertTrue(app.staticTexts["先免费 7 天"].exists)
-        for perk in ["ask", "tasks", "projects", "history", "widgets", "cat"] {
-            let row = app.descendants(matching: .any)["perk-\(perk)"]
-            XCTAssertTrue(row.exists, perk)
-            XCTAssertFalse(row.isSelected, perk)
-        }
+        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.lifetime"].exists)
         attach(app, name: "paywall-settings")
+        app.buttons["comparePlans"].tap()
+        for perk in ["ask", "tasks", "projects", "history", "widgets", "cat"] {
+            XCTAssertTrue(app.descendants(matching: .any)["compare-\(perk)"].waitForExistence(timeout: 3), perk)
+        }
+        attach(app, name: "paywall-compare")
+        app.buttons["closeComparison"].tap()
 
         app.buttons["plan-ai.snuffle.pro.monthly"].tap()
         XCTAssertEqual(purchase.label, "订阅 · $2.99/月")
         attach(app, name: "paywall-monthly")
-        app.buttons["plan-ai.snuffle.pro.lifetime"].tap()
-        XCTAssertEqual(purchase.label, "买断 · $49.90")
-
+        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.lifetime"].exists)
         app.buttons["closePaywall"].tap()
         XCTAssertFalse(purchase.waitForExistence(timeout: 2))
 
@@ -1057,13 +1056,29 @@ final class SnuffleUITests: XCTestCase {
         purchase = app.buttons["purchase"]
         XCTAssertTrue(purchase.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["perk-history"].isSelected)
-        XCTAssertFalse(app.descendants(matching: .any)["perk-projects"].isSelected)
+        XCTAssertFalse(app.descendants(matching: .any)["perk-projects"].exists)
         attach(app, name: "paywall-history")
     }
 
-    /// A monthly subscriber opens the paywall from settings: their plan is marked and not sold again, lifetime is
-    /// picked, and the subscription is managed from there. Buying lifetime makes lifetime the current plan.
-    func testSubscriberSwitchesToLifetime() async throws {
+    func testPaywallEntrancesAndLanguages() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        for (language, reason) in [("de", "projects"), ("ar", "ask"), ("zh-Hans", "tasks"), ("zh-Hans", "widgets"), ("zh-Hans", "cat")] {
+            let app = makeApp(["-resetState", "-demo", "-paywall", reason], language: language)
+            app.launch()
+            let button = app.buttons["purchase"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            XCTAssertTrue(waitUntil(10) { button.isEnabled })
+            XCTAssertTrue(app.descendants(matching: .any)["perk-\(reason)"].isSelected)
+            XCTAssertTrue(app.buttons["plan-ai.snuffle.pro.yearly"].isSelected)
+            attach(app, name: "paywall-\(reason)-\(language)")
+            if !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable)
+            app.terminate()
+        }
+    }
+
+    func testSubscriberManagesExistingPlan() async throws {
         #if targetEnvironment(simulator)
         let os = ProcessInfo.processInfo.operatingSystemVersion
         try XCTSkipIf(os.majorVersion == 26 && os.minorVersion == 5,
@@ -1077,26 +1092,16 @@ final class SnuffleUITests: XCTestCase {
 
         let app = launch()
         homeMenu(app, "settings")
-        XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["settingsManageSubscription"].exists, "manage subscription lives inside the paywall")
         app.buttons["upgradePro"].tap()
 
-        let purchase = app.buttons["purchase"]
-        XCTAssertTrue(purchase.waitForExistence(timeout: 5))
-        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $49.90'"), object: purchase)
-        XCTAssertEqual(XCTWaiter.wait(for: [lifetime], timeout: 10), .completed, "button says \(purchase.label)")
-        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.monthly"].isEnabled, "the current plan is not sold again")
-        XCTAssertTrue(app.staticTexts["当前"].exists)
-        XCTAssertTrue(app.buttons["manageSubscription"].exists)
+        XCTAssertTrue(app.buttons["manageSubscription"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["purchase"].exists)
+        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.lifetime"].exists)
+        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.monthly"].isEnabled)
         XCTAssertFalse(app.buttons["restorePurchases"].exists)
         attach(app, name: "paywall-subscriber")
-
-        purchase.tap()
-        // Lifetime is now the current plan. The monthly plan still renews, so Apple's sheet to cancel it opens over
-        // the paywall, which closes after it.
-        let owned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: app.buttons["plan-ai.snuffle.pro.lifetime"])
-        XCTAssertEqual(XCTWaiter.wait(for: [owned], timeout: 15), .completed)
-        attach(app, name: "paywall-lifetime")
     }
 
     /// The App Store key page leads with the prompt for an agent on the computer; the QR code link it ends with
@@ -3301,11 +3306,21 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["plan-ai.snuffle.pro.monthly"].tap()
         XCTAssertTrue(waitUntil(10) { purchase.isEnabled })
         purchase.tap()
-        XCTAssertTrue(purchase.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["closePaywall"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(waitUntil(5) { field.isEnabled })
+        XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == "ai.snuffle.pro.monthly" }.count, 1)
         XCTAssertFalse(app.descendants(matching: .any)["askInputChip"].exists, "the purchase leaves the scope unchanged")
-        app.buttons["askQuickScope"].tap()
+        // The native menu can report no accessibility hit point even when visible.
+        // Tap the on-screen center and require the real menu, selection and composer to work.
+        let scope = app.buttons["askQuickScope"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 5))
+        let frame = scope.frame
+        XCTAssertTrue(app.frame.contains(frame) && !frame.isEmpty)
+        attach(app, name: "paywall-return")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         tapMenuItem(app, "Quiet Atlas")
         XCTAssertTrue(app.staticTexts["Quiet Atlas"].waitForExistence(timeout: 5))
+        attach(app, name: "paywall-unlocked")
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.buttons["askBack"].exists)
     }

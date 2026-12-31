@@ -18,7 +18,7 @@
       "type": "NonConsumable"
     },
     {
-      "displayPrice": "0.99",
+      "displayPrice": "1.99",
       "familyShareable": false,
       "internalID": "6744000004",
       "localizations": [
@@ -29,7 +29,7 @@
         }
       ],
       "productID": "ai.snuffle.ask.pack",
-      "referenceName": "Ask Pack 20",
+      "referenceName": "Ask Pack",
       "type": "Consumable"
     }
   ],
@@ -52,7 +52,7 @@
           "codeOffers": [],
           "displayPrice": "2.99",
           "familyShareable": false,
-          "groupNumber": 2,
+          "groupNumber": 1,
           "internalID": "6744000001",
           "introductoryOffer": null,
           "localizations": [
