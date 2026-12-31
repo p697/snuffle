@@ -14163,118 +14163,6 @@
         }
       }
     },
-    "OpenAI 或 Anthropic" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI أو Anthropic"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI oder Anthropic"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI or Anthropic"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI o Anthropic"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI o Anthropic"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI ou Anthropic"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI या Anthropic"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI o Anthropic"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI または Anthropic"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI 또는 Anthropic"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI ou Anthropic"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI ou Anthropic"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI или Anthropic"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI หรือ Anthropic"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI veya Anthropic"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI або Anthropic"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI hoặc Anthropic"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI 或 Anthropic"
-          }
-        }
-      }
-    },
     "PR · Issue · 评论" : {
       "localizations" : {
         "ar" : {
@@ -166975,6 +166863,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "問問你的資料…"
+          }
+        }
+      }
+    },
+    "问问使用 OpenAI 或 Anthropic 的模型。提问时，我们会将回答所需的内容（你的问题、相关数据和所选图片）发送给相应服务商。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تستخدم ميزة «الأسئلة» نماذج من OpenAI أو Anthropic. عندما تسأل، نرسل إلى مقدّم الخدمة المعني ما يلزم للإجابة (سؤالك والبيانات ذات الصلة والصور التي تختارها)."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fragen nutzt Modelle von OpenAI oder Anthropic. Wenn du fragst, senden wir dem jeweiligen Anbieter, was er für die Antwort braucht (deine Frage, relevante Daten und ausgewählte Bilder)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask uses models from OpenAI or Anthropic. When you ask, we send the provider what’s needed to answer (your question, relevant data and any images you select)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntas utiliza modelos de OpenAI o Anthropic. Cuando preguntas, enviamos al proveedor correspondiente lo necesario para responder (tu pregunta, los datos relevantes y las imágenes que elijas)."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntas usa modelos de OpenAI o Anthropic. Cuando preguntas, enviamos al proveedor correspondiente lo necesario para responder (tu pregunta, los datos relevantes y las imágenes que elijas)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questions utilise des modèles d’OpenAI ou d’Anthropic. Quand vous posez une question, nous envoyons au fournisseur concerné les éléments nécessaires à la réponse (votre question, les données utiles et les images choisies)."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सवाल-जवाब में OpenAI या Anthropic के मॉडल इस्तेमाल होते हैं। जब आप पूछते हैं, तो हम जवाब देने के लिए ज़रूरी जानकारी (आपका सवाल, संबंधित डेटा और चुनी हुई तस्वीरें) संबंधित सेवा प्रदाता को भेजते हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domande usa modelli di OpenAI o Anthropic. Quando fai una domanda, inviamo al relativo fornitore ciò che serve per rispondere (la tua domanda, i dati pertinenti e le immagini scelte)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「質問」では OpenAI または Anthropic のモデルを使用します。質問すると、回答に必要な内容（質問、関連データ、選択した画像）を該当するサービス提供元に送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문 기능은 OpenAI 또는 Anthropic의 모델을 사용해요. 질문하면 답변에 필요한 내용(질문, 관련 데이터, 선택한 이미지)을 해당 서비스 제공업체에 보내요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perguntas usa modelos da OpenAI ou da Anthropic. Quando você pergunta, enviamos ao provedor correspondente o necessário para responder (sua pergunta, os dados relevantes e as imagens selecionadas)."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A funcionalidade Perguntas usa modelos da OpenAI ou da Anthropic. Quando faz uma pergunta, enviamos ao respetivo fornecedor o necessário para responder (a sua pergunta, os dados relevantes e as imagens selecionadas)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В разделе «Вопросы» используются модели OpenAI или Anthropic. Когда вы задаёте вопрос, мы отправляем соответствующему провайдеру всё необходимое для ответа (ваш вопрос, нужные данные и выбранные изображения)."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ถามตอบใช้โมเดลของ OpenAI หรือ Anthropic เมื่อคุณถาม เราจะส่งสิ่งที่จำเป็นในการตอบ (คำถาม ข้อมูลที่เกี่ยวข้อง และรูปที่คุณเลือก) ให้ผู้ให้บริการรายนั้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorular, OpenAI veya Anthropic modellerini kullanır. Soru sorduğunuzda yanıt için gerekenleri (sorunuz, ilgili veriler ve seçtiğiniz görseller) ilgili sağlayıcıya göndeririz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У розділі «Запитання» використовуються моделі OpenAI або Anthropic. Коли ви запитуєте, ми надсилаємо відповідному постачальнику все необхідне для відповіді (ваше запитання, потрібні дані й вибрані зображення)."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi đáp dùng mô hình của OpenAI hoặc Anthropic. Khi bạn hỏi, chúng tôi gửi nội dung cần thiết để trả lời (câu hỏi, dữ liệu liên quan và ảnh bạn chọn) cho nhà cung cấp tương ứng."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問問使用 OpenAI 或 Anthropic 的模型。提問時，我們會將回答所需的內容（你的問題、相關資料和所選圖片）傳送給相應的服務商。"
           }
         }
       }

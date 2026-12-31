@@ -1218,8 +1218,8 @@ private struct AskConsentSheet: View {
     @State private var details = false
     @State private var height: CGFloat = 320
 
-    private var recipient: String {
-        guard let model = ask.ownModel?.model else { return String(localized: "OpenAI 或 Anthropic") }
+    private var ownRecipient: String? {
+        guard let model = ask.ownModel?.model else { return nil }
         if model.provider == .custom, let host = model.baseURL?.host() { return host }
         return model.provider.name
     }
@@ -1228,7 +1228,11 @@ private struct AskConsentSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("允许向 AI 分享数据？").font(.title2.bold())
-                Text("Snuffle 会把你的问题、相关数据和所选图片发给 \(recipient)。")
+                if let recipient = ownRecipient {
+                    Text("Snuffle 会把你的问题、相关数据和所选图片发给 \(recipient)。")
+                } else {
+                    Text("问问使用 OpenAI 或 Anthropic 的模型。提问时，我们会将回答所需的内容（你的问题、相关数据和所选图片）发送给相应服务商。")
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 18) { links }
                     VStack(alignment: .leading) { links }
@@ -1255,6 +1259,7 @@ private struct AskConsentSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .disableVerticalToolbarIfAvailable()
         .presentationDetents([.height(height)])
         .presentationBackground(Palette.paper)
         .presentationDragIndicator(.hidden)

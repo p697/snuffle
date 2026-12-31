@@ -3786,7 +3786,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(allow.exists)
         suggestion.tap()
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Snuffle 会把你的问题、相关数据和所选图片发给 OpenAI 或 Anthropic。"].exists)
+        XCTAssertTrue(app.staticTexts["问问使用 OpenAI 或 Anthropic 的模型。提问时，我们会将回答所需的内容（你的问题、相关数据和所选图片）发送给相应服务商。"].exists)
         attach(app, name: "ask-ai-consent")
         app.buttons["数据与服务商"].tap()
         XCTAssertTrue(app.buttons["收起详情"].waitForExistence(timeout: 5))
