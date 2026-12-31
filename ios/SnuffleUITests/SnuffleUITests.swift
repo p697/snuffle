@@ -1056,7 +1056,7 @@ final class SnuffleUITests: XCTestCase {
         purchase = app.buttons["purchase"]
         XCTAssertTrue(purchase.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["perk-history"].isSelected)
-        XCTAssertFalse(app.descendants(matching: .any)["perk-projects"].isSelected)
+        XCTAssertFalse(app.descendants(matching: .any)["perk-projects"].exists)
         attach(app, name: "paywall-history")
     }
 
@@ -1092,7 +1092,7 @@ final class SnuffleUITests: XCTestCase {
 
         let app = launch()
         homeMenu(app, "settings")
-        XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["settingsManageSubscription"].exists, "manage subscription lives inside the paywall")
         app.buttons["upgradePro"].tap()
 

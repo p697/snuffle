@@ -152,7 +152,14 @@ final class ProStore {
         case .success(let verification):
             guard case .verified(let transaction) = verification else { return .failed }
             await transaction.finish()
+            // Local StoreKit can confirm a purchase before its entitlement becomes visible.
+            // Give the verified receipt time to appear without unlocking from the product alone.
+            let deadline = ContinuousClock.now + .seconds(3)
             await refreshEntitlements()
+            while activeProductId == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                await refreshEntitlements()
+            }
             onPurchasesChanged?()
             return .purchased
         case .pending:

@@ -143,7 +143,9 @@ final class ProStoreTests: XCTestCase {
     func testLifetimePurchaseIsPro() async throws {
         let store = ProStore()
         await store.loadProducts()
-        _ = try await session.buyProduct(identifier: ProStore.lifetime, options: [])
+        let legacy = try await session.buyProduct(identifier: ProStore.lifetime, options: [])
+        let visible = try await Self.waitForTestPurchase(legacy)
+        XCTAssertTrue(visible)
         await store.refreshEntitlements()
         XCTAssertEqual(ProStore.planName(ProStore.lifetime), "lifetime")
         XCTAssertTrue(store.isPro)

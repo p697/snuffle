@@ -49,8 +49,10 @@ struct PaywallView: View {
                         .frame(minHeight: space.size.height)
                     } else {
                         VStack(spacing: 0) {
+                            Spacer(minLength: 0)
                             poster.padding(.horizontal, 24).frame(maxWidth: 520)
-                            Spacer(minLength: adaptive.isShortHeight ? 62 : 82)
+                                .padding(.bottom, adaptive.isShortHeight ? 62 : 82)
+                            Spacer(minLength: 0)
                             panel(floatingCard: false)
                         }
                         .frame(minHeight: space.size.height)
@@ -59,12 +61,8 @@ struct PaywallView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .background(alignment: .bottom) {
-            if !usesSplitLayout {
-                Palette.paper.frame(height: 1).ignoresSafeArea(edges: .bottom)
-            }
-        }
-        .background(colors.fill.ignoresSafeArea())
+        .background(colors.fill.ignoresSafeArea(edges: [.top, .horizontal]))
+        .background((usesSplitLayout ? colors.fill : Palette.paper).ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sheetWidth = $0 }
         .disableVerticalToolbarIfAvailable()
         .presentationDragIndicator(.visible)
@@ -174,7 +172,7 @@ struct PaywallView: View {
             .foregroundStyle(Palette.ink)
             .background(Palette.paper, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.ink, lineWidth: 1.5))
-            .shadow(color: Palette.ink, radius: 0, y: 4)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Palette.ink).offset(y: 4))
             .rotationEffect(.degrees(-1.5))
         }
         .foregroundStyle(colors.ink)
@@ -198,7 +196,7 @@ struct PaywallView: View {
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
         case .widgets: String(localized: "小组件")
-        case .cat: "Snuffle Pro"
+        case .cat: String(localized: "猫猫的样子")
         case .tasks: String(localized: "每天")
         case nil: String(localized: "8 点早报")
         }
@@ -213,16 +211,32 @@ struct PaywallView: View {
                         .background(accent.opacity(0.25), in: Capsule())
                 }
             }
-        case .ask, .tasks:
+        case .ask:
             Text("收入为什么变了？").font(.headline)
-            Text("每天 8 点给我发早报").font(.subheadline)
+            HStack {
+                Text("新增")
+                Text(verbatim: "+" + Format.percent(0.18)).bold()
+                Spacer()
+                Text("收入")
+                Text(verbatim: "+" + Format.percent(0.24)).bold()
+            }
+            .font(.subheadline)
+        case .tasks:
+            Label("每天 8 点给我发早报", systemImage: "sunrise.fill").font(.headline)
+            Label("收入为什么变了？", systemImage: "bubble.left").font(.subheadline)
         case .cat:
             HStack {
                 ForEach([Color.orange, Color.gray, Color.brown], id: \.self) { color in
                     Image(systemName: "cat.fill").font(.largeTitle).foregroundStyle(color).frame(maxWidth: .infinity)
                 }
             }
-        default:
+        case nil:
+            HStack(spacing: 8) {
+                metric(String(localized: "收入"), Format.money(1286))
+                metric(String(localized: "新增"), Format.number(42))
+                metric(String(localized: "评论"), Format.number(3))
+            }
+        case .widgets, .history:
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("收入").font(.caption.bold())
@@ -239,6 +253,15 @@ struct PaywallView: View {
                 .frame(width: 85, height: 36)
             }
         }
+    }
+
+    private func metric(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name).font(.caption.bold()).foregroundStyle(Palette.ink2)
+            Text(verbatim: value).font(Typeface.number(25))
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var current: String? { model.pro.activeProductId }
@@ -342,13 +365,11 @@ struct PaywallView: View {
     private var callToAction: String {
         if isLifetime { return String(localized: "已买断") }
         guard let product = selectedProduct else { return model.pro.loadError == nil ? String(localized: "正在获取价格…") : String(localized: "继续") }
-        switch selected {
-        case ProStore.yearly:
+        if selected == ProStore.yearly {
             if let days = model.pro.availableTrialDays { return String(localized: "免费试用 \(days) 天") }
             return String(localized: "订阅 · \(product.displayPrice)/年")
-        case ProStore.monthly: return String(localized: "订阅 · \(product.displayPrice)/月")
-        default: return ""
         }
+        return String(localized: "订阅 · \(product.displayPrice)/月")
     }
 
     /// What the selected plan costs and when, right under the button. Errors take its place.
@@ -389,21 +410,17 @@ struct PaywallView: View {
     }
 
     private func terms(for product: Product) -> String {
-        switch selected {
-        case ProStore.yearly:
+        if selected == ProStore.yearly {
             if let days = model.pro.availableTrialDays {
                 return String(localized: "今天不扣费，\(days) 天试用结束前 24 小时取消就不花钱。之后 \(product.displayPrice)/年，自动续期。")
             }
             return String(localized: "\(product.displayPrice)/年，自动续期，到期前 24 小时取消就不再续费。")
-        case ProStore.monthly:
-            return String(localized: "\(product.displayPrice)/月，自动续期，到期前 24 小时取消就不再续费。")
-        default:
-            return ""
         }
+        return String(localized: "\(product.displayPrice)/月，自动续期，到期前 24 小时取消就不再续费。")
     }
 
     private var links: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 12) {
             if model.pro.subscriptionId != nil {
                 Button { manage = true } label: {
                     Text("管理订阅").frame(minHeight: 44).contentShape(Rectangle())
@@ -431,6 +448,7 @@ struct PaywallView: View {
             }
         }
         .font(.system(size: 12, weight: .semibold))
+        .lineLimit(1).minimumScaleFactor(0.72)
         .foregroundStyle(Palette.ink2)
         .frame(maxWidth: .infinity)
     }
