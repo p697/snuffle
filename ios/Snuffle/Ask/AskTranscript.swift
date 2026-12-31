@@ -90,6 +90,8 @@ struct AskTranscript: View {
 
     var body: some View {
         let firstQuestion = conversation.turns.count == 1
+        // Local analyses can finish before the first measurement. Keep their explanation above the chart in view.
+        let sampleStart = firstQuestion && conversation.demo && last?.byRules == true && last?.fromTask != true
         let report = last?.status == .done && last?.answer?.summaryParagraphs != nil
         ScrollView {
             // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
@@ -148,7 +150,7 @@ struct AskTranscript: View {
         // Opens at the newest: its question at the top when its answer is short, the answer's end when it is long.
         // SwiftUI goes back to this anchor at every change of the content's size until the position is first set,
         // pulling the conversation down as an answer comes in: the first measure of the room it is seen in sets it.
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(sampleStart ? .top : .bottom, for: .initialOffset)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         // The input floats over the end of the content (its room is padding inside it), and scrolling to the bottom
@@ -188,10 +190,11 @@ struct AskTranscript: View {
         // going: an end that was in view stays in view, and one being scrolled to is still gone to. As the conversation
         // first opens, at its end, this sets the position.
         .onChange(of: visible) {
-            guard !isLanding, phase != .interacting, endInView || phase == .animating else { return }
+            guard !sampleStart, !isLanding, phase != .interacting, endInView || phase == .animating else { return }
             withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in
+            if sampleStart, phase == .idle { position.scrollTo(edge: .top) }
             if status == .running { arriving = last?.id }
         }
         .sensoryFeedback(trigger: last?.status) { old, new in

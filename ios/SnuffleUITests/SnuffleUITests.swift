@@ -3816,7 +3816,8 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "sample-comparison")
         if !connect.isHittable { app.swipeUp() }
         connect.tap()
-        XCTAssertTrue(app.buttons["connect-posthog"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 8))
+        attach(app, name: "sample-connect")
     }
 
     func testApprovedSampleQuestionUsesIsolatedRelay() async throws {

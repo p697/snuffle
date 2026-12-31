@@ -65,8 +65,9 @@ enum SampleAnalysis: CaseIterable {
             let card = AskCard(label: String(localized: "昨天") + " · " + title, value: points.last?.value ?? 0,
                                format: money ? "money" : "count", currency: money ? "USD" : nil,
                                previous: points.dropLast().last?.value, previousLabel: String(localized: "前天"), source: "posthog", callId: step.id)
-            let text = money ? String(localized: "昨天 Pro 年费恢复原价，七折活动结束了（#482）。可以对照订单量，看看折扣对销量的影响。")
-                : points.suffix(2).map { $0.label + " · " + Format.number(Int($0.value)) }.joined(separator: " → ")
+            let comparison = points.suffix(2).map { money ? Format.money($0.value) : Format.number(Int($0.value)) }.joined(separator: " → ")
+            let text = money ? comparison + "\n\n" + String(localized: "昨天 Pro 年费恢复原价，七折活动结束了（#482）。可以对照订单量，看看折扣对销量的影响。")
+                : title + " · " + comparison
             let questions = money ? [Self.orders, .review] : next
             return (AskAnswer(answer: text, cards: [card], charts: [step.id], followUps: questions.map(\.question)), [step])
         }

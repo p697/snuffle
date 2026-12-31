@@ -648,11 +648,13 @@ final class AppModel {
         let refreshStarted = ContinuousClock.now
 
         if let demo {
-            let first = firstSampleRefresh
+            let scenario = await demo.current.scenario
+            guard self.demo === demo, !Task.isCancelled else { return }
+            let offerSale = firstSampleRefresh && scenario == .natural
             firstSampleRefresh = false
-            if first, await demo.current.scenario == .natural { await demo.setScenario(.sale) }
+            if offerSale { await demo.setScenario(.sale) }
             await demo.advance()
-            if first, await demo.current.scenario == .sale { await demo.setScenario(.natural) }
+            if offerSale { await demo.setScenario(.natural) }
         }
         guard !Task.isCancelled else { return }
         let batch = read(projects)
@@ -2100,9 +2102,10 @@ final class AppModel {
         if empty {
             for result in await provider.seed() {
                 guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
-                let listings = await provider.listings(for: project, previous: nil)
                 guard demo === provider else { return }
                 cache.land(result, for: project)
+                let listings = await provider.listings(for: project, previous: nil)
+                guard demo === provider else { return }
                 cache.land(listings, for: project)
             }
         }

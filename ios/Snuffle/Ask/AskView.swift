@@ -1210,7 +1210,7 @@ struct AskInput: View {
 
 }
 
-/// First send only. Declining leaves the draft in the composer.
+/// First live send or one custom sample question. Declining leaves the draft in the composer.
 private struct AskConsentSheet: View {
     var sample: Bool
     var accept: () -> Void
