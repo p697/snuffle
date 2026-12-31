@@ -379,6 +379,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 - `SnuffleWidgets/` — home (`systemSmall`, `systemMedium`, `systemLarge`) and lock screen widgets with an in-widget
   refresh button. They also build `Snuffle/Design/CatGeometry.swift` and `CatFace.swift`, so the cat in their corner
   is the app's own.
+- In sample mode, questions stay local and never grant AI consent. The bolt on Ask home and in a sample
+  conversation opens the real allowance and StoreKit purchases. Only this explicit billing flow may read
+  the account without AI consent. A top-up is credited when the relay acknowledges its transaction ID.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
 - `marketing/app-store/logos/snuffle.png` is the full-resolution icon master and the poster logo. From the repository

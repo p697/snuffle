@@ -3104,7 +3104,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["askAll"].tap()
         app.buttons["askRecent-0"].tap()
         XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["askQuota"].exists, "settings are on the home, the allowance in the input")
+        XCTAssertTrue(app.buttons["askQuota"].exists, "A demo question must not hide the top-up entry")
         app.buttons["askBack"].tap()
         XCTAssertTrue(app.buttons["askQuota"].waitForExistence(timeout: 5))
         app.buttons["tab-today"].tap()
@@ -3608,6 +3608,98 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "project-ask-section")
         other.tap()
         XCTAssertTrue(app.buttons["tab-ask"].isSelected)
+    }
+
+    /// A clean install follows the review instructions. Only the billing endpoint is available.
+    func testDemoTopUpBeforeAIConsent() async throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let queue = DispatchQueue(label: "demo-billing-test")
+        let ready = expectation(description: "Billing listener ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            Self.respondToBilling(connection)
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = makeApp(["-resetState", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
+        app.launch()
+        app.buttons["tryDemo"].tap()
+        app.buttons["tab-ask"].tap()
+        let bolt = app.buttons["askQuota"]
+        XCTAssertTrue(bolt.waitForExistence(timeout: 5))
+        attach(app, name: "demo-ask-entry")
+        app.buttons["askSuggestion-0"].tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askConsent"].exists)
+        bolt.tap()
+        let pack = app.buttons["askBuyPack"]
+        XCTAssertTrue(pack.waitForExistence(timeout: 15))
+        XCTAssertTrue(pack.isEnabled && pack.isHittable)
+        XCTAssertFalse(app.buttons["askRevokeConsent"].exists)
+        attach(app, name: "demo-top-up")
+        pack.tap()
+        XCTAssertTrue(app.staticTexts["已加上"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["加油包（不过期）"].exists)
+        XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == "ai.snuffle.ask.pack" }.count, 1)
+        attach(app, name: "demo-credited")
+    }
+
+    /// Echo the local StoreKit test transaction ID in the account response, like the relay after verification.
+    nonisolated private static func respondToBilling(_ connection: NWConnection, buffer: Data = Data()) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { chunk, _, done, error in
+            guard let chunk, error == nil, buffer.count < 131072 else { connection.cancel(); return }
+            let data = buffer + chunk
+            guard let split = data.range(of: Data("\r\n\r\n".utf8)),
+                  let body = try? JSONSerialization.jsonObject(with: data[split.upperBound...]) as? [String: Any],
+                  let packs = body["packs"] as? [String] else {
+                if done { connection.cancel() } else { respondToBilling(connection, buffer: data) }
+                return
+            }
+            XCTAssertTrue(data.starts(with: "POST /api/v1/ask/account ".utf8))
+            XCTAssertTrue(Set(body.keys).isSubset(of: ["appTransaction", "dayStart", "entitlement", "packs"]))
+            let ids = packs.compactMap { jws -> String? in
+                let parts = jws.split(separator: ".")
+                guard parts.count >= 2 else { return nil }
+                var encoded = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                while !encoded.count.isMultiple(of: 4) { encoded += "=" }
+                guard let bytes = Data(base64Encoded: encoded),
+                      let payload = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      let id = payload["transactionId"] else { return nil }
+                return String(describing: id)
+            }
+            let reply: [String: Any] = [
+                "plan": "free", "state": "ok", "proMultiple": 10, "features": [String: String](),
+                "tasks": 0, "byok": false, "resetsAt": "2099-01-01T00:00:00Z", "redeemed": ids,
+                "credits": ["left": 200, "allowance": 200, "today": 0, "bonus": ids.count * 500, "pack": 500]
+            ]
+            guard let json = try? JSONSerialization.data(withJSONObject: reply) else { connection.cancel(); return }
+            let header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(header.utf8) + json, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    func testDemoTopUpLayouts() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        for language in ["en", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-askQuotaFixture", "ok", "-tab", "ask",
+                               "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            app.buttons["askQuota"].tap()
+            let pack = app.buttons["askBuyPack"]
+            XCTAssertTrue(pack.waitForExistence(timeout: 10))
+            if !pack.isHittable { app.swipeUp() }
+            XCTAssertTrue(pack.isHittable, language)
+            attach(app, name: "demo-top-up-" + language)
+            app.terminate()
+        }
     }
 
     func testDemoAskAnswersLocallyAndKeepsLiveConsentSeparate() async throws {

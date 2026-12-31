@@ -2005,9 +2005,12 @@ final class AskStore {
 
     /// Reads what is left to ask with, redeeming any pack bought and not yet credited. At most every 30 seconds
     /// unless `force`.
-    func refreshAccount(force: Bool = false) async {
-        guard consented else { return }
-        if !force, let accountRead, Date.now.timeIntervalSince(accountRead) < 30 { return }
+    @discardableResult
+    func refreshAccount(force: Bool = false, fromPanel: Bool = false) async -> Set<String> {
+        // Opening the demo allowance explicitly requests StoreKit billing only. Never grant AI consent.
+        var allowed: Bool { consented || (fromPanel && model.settings.demoMode) }
+        guard allowed else { return [] }
+        if !force, let accountRead, Date.now.timeIntervalSince(accountRead) < 30 { return [] }
         let started = Date.now
         accountRead = started
         var packs: [(transaction: StoreKit.Transaction, jws: String)] = []
@@ -2018,7 +2021,7 @@ final class AskStore {
         do {
             let entitlement = await model.pro.askEntitlement(refresh: true)
             try Task.checkCancellation()
-            guard consented else { return }
+            guard allowed else { return [] }
             let account = try await client.account(entitlement: entitlement, packs: packs.map(\.jws))
             if accountRead == started { remember(account, entitlement: entitlement) }
             if account.testPacks != nil, !testBuild { testBuild = await ProStore.isTestBuild() }
@@ -2026,20 +2029,32 @@ final class AskStore {
             for pack in packs where redeemed.contains(String(pack.transaction.id)) {
                 await pack.transaction.finish()
             }
+            return redeemed
         } catch {
-            guard accountRead == started else { return }
-            if Task.isCancelled { accountRead = nil; return }
+            guard accountRead == started else { return [] }
+            if Task.isCancelled { accountRead = nil; return [] }
             accountFailure = (error as? AskFailure) ?? .offline
+            return []
         }
     }
 
     /// Buys a pack; it is credited on the next account read.
-    func buyPack() async -> Analytics.PurchaseOutcome {
-        let outcome = (try? await model.pro.purchasePack()) ?? .failed
+    enum PackResult { case credited, processing, pending, cancelled, failed }
+
+    func buyPack() async -> PackResult {
+        let (outcome, id) = (try? await model.pro.purchasePack()) ?? (.failed, nil)
         Analytics.purchaseResolved(productId: ProStore.askPack, reason: .ask, trial: false, outcome: outcome)
-        if outcome == .failed { model.reviews.setback() }
-        if outcome == .purchased { await refreshAccount(force: true) }
-        return outcome
+        switch outcome {
+        case .failed:
+            model.reviews.setback()
+            return .failed
+        case .pending: return .pending
+        case .cancelled: return .cancelled
+        case .purchased:
+            let redeemed = await refreshAccount(force: true, fromPanel: true)
+            guard let id, redeemed.contains(String(id)) else { return .processing }
+            return .credited
+        }
     }
 
     /// Takes a free test pack in place of buying one. On failure (this month's are gone, or offline) the account is
@@ -2051,7 +2066,7 @@ final class AskStore {
             accountRead = .now
             return true
         } catch {
-            await refreshAccount(force: true)
+            await refreshAccount(force: true, fromPanel: true)
             return false
         }
     }

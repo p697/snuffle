@@ -433,6 +433,14 @@ struct AskView: View {
             }
             title(of: conversation)
                 .frame(maxWidth: .infinity)
+            if conversation.demo {
+                RoundIconButton(systemName: "bolt.fill", label: String(localized: "问问设置")) {
+                    focused = false
+                    Analytics.askSettingsOpened(.demoChat)
+                    settingsShown = true
+                }
+                .accessibilityIdentifier("askQuota")
+            }
             RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
                 focusOnHomeArrival = true
                 ask.goHome()

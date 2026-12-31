@@ -417,6 +417,7 @@ enum Analytics {
     }
 
     enum AskSettingsEntry: String {
+        case demoChat = "demo_chat"
         case home, settings
         /// The pack button on the low or out notice over the input.
         case notice

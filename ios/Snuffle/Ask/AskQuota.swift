@@ -64,7 +64,8 @@ struct AskQuotaButton: View {
 
     var body: some View {
         let provider = ask.ownModel?.model.provider
-        let account = ask.consented ? ask.balance : nil
+        let demo = ask.model.settings.demoMode
+        let account = (ask.consented || demo) ? ask.balance : nil
         Button(action: open) {
             if let provider {
                 Label(provider.name, systemImage: "key")
@@ -76,7 +77,7 @@ struct AskQuotaButton: View {
             } else if let account {
                 AskQuotaBadge(account: account)
             } else {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: demo ? "bolt.fill" : "slider.horizontal.3")
                     .font(.navIcon)
                     .frame(width: 44, height: 44)
                     .glassBackground(in: Circle())
