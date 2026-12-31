@@ -3810,8 +3810,10 @@ final class SnuffleUITests: XCTestCase {
         publish.tap()
         XCTAssertTrue(publish.waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Thanks!'")).firstMatch.waitForExistence(timeout: 5))
-        app.buttons["askNew"].tap()
-        app.buttons["askSuggestion-2"].tap()
+        app.buttons["askBack"].tap()
+        let compare = app.buttons["askSuggestion-2"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 8))
+        tapOnceSettled(compare)
         let connect = app.buttons["sampleConnect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 8))
         attach(app, name: "sample-comparison")
