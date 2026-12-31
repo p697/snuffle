@@ -34,17 +34,20 @@ export const isPaused = (paused: string, feature: string) =>
 
 export async function handleModel(caller: Caller, body: Uint8Array, config: Config, deps: Deps): Promise<Response> {
   const request = parseModel(parseJson(body));
-  if (!(FEATURES as readonly string[]).includes(request.feature)) throw new ApiError("invalid", `no feature ${request.feature}`);
+  const sample = request.feature === "sample_ask";
+  const policyFeature = sample ? "ask" : request.feature;
+  if (!(FEATURES as readonly string[]).includes(policyFeature)) throw new ApiError("invalid", `no feature ${request.feature}`);
   const asker = await identify(request, caller, deps);
   const wallet = await openWallet(asker, request, config, deps, request.runId);
   const { state, policy } = wallet;
   const existing = state.run;
   if (existing && existing.account_id !== asker.accountId) throw new ApiError("state", "this run is another account's");
+  if (existing && (existing.feature === "sample_ask") !== sample) throw new ApiError("state", "sample mode changed");
   let route: Route | null = null;
   if (!existing) {
     if (state.blocked) throw new ApiError("blocked", "this account cannot start new runs");
-    if (isPaused(config.paused, request.feature)) throw new ApiError("paused", "this feature is paused");
-    route = routeFor(policy, asker.plan, request.feature, state.walletId);
+    if (isPaused(config.paused, policyFeature)) throw new ApiError("paused", "this feature is paused");
+    route = routeFor(policy, asker.plan, policyFeature, state.walletId);
     if (!route) throw new ApiError("plan", `${request.feature} is not part of this plan`);
   }
   const modelId = existing ? existing.model : route!.arm.model;
@@ -67,7 +70,7 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
     limit: wallet.changed ? { plan: asker.plan, points: wallet.limit } : null,
     plan: asker.plan,
     feature: request.feature,
-    route: { key: route?.key ?? "", arm: route?.arm.name ?? "", model: modelId, effort, searches: route?.arm.searches ?? 0 },
+    route: { key: route?.key ?? "", arm: route?.arm.name ?? "", model: modelId, effort, searches: sample ? 0 : route?.arm.searches ?? 0 },
     conversationId: request.conversationId,
     build: caller.build,
     now: deps.now(),

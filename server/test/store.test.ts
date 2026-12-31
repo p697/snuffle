@@ -118,6 +118,18 @@ describe("cycles", () => {
 });
 
 describe("credits", () => {
+  it("keeps packs intact even when a sample run crosses the cycle limit", async () => {
+    const wallet = await open(t0, { limit: 10 });
+    await store.redeemPacks(alice, alice, [pack("4000000000000001")], 20, t0);
+    const sample = { feature: "sample_ask" };
+    const claimed = await claim(wallet, sample);
+    if (typeof claimed === "string") throw new Error(claimed);
+    await store.recordCall(claimed.run, record(1), t0, { status: "answered" });
+    expect(await open()).toMatchObject({ used: 20, bonus: 20 });
+    expect(await claim(wallet, sample)).toBe("quota");
+    expect(await claim(wallet)).toMatchObject({ call: 1 });
+  });
+
   it("come from the cycle, then the bonus; only past both does the cycle run over", async () => {
     const wallet = await open(t0, { limit: 30 });
     await store.redeemPacks(alice, alice, [pack("4000000000000001")], 20, t0);

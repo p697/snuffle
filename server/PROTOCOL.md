@@ -80,7 +80,8 @@ multipliers can change without the person doing sums.
   models and valves in the admin, not in the rules, and apply to the next call.
 - Each plan has an allowance per cycle of `cycleDays` days (30 to start), counted from the account's first use, not
   calendar months. A cycle's unused credits do not carry over.
-- Credits come from the cycle first, then from the bonus (packs and the owner's grants, which never expire). A run
+- A `sample_ask` request uses the ordinary `ask` route and pricing, with zero searches. Only cycle credits can start or pay for it, even when its last call crosses the limit. A run cannot switch between sample and live billing.
+- Other credits come from the cycle first, then from the bonus (packs and the owner's grants, which never expire). A run
   already under way finishes even past the limit; a new run needs credits left.
 - A run that fails on our side (the provider failed or its stream broke) gets everything it was charged back. A run
   the person stops, or leaves without a model call for 10 minutes, keeps what it used.

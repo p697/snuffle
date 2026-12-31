@@ -944,10 +944,11 @@ final class SnuffleUITests: XCTestCase {
         field.typeText("Thanks for the review!")
         attach(app, name: "reply")
         app.buttons["publishReply"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '发布到'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["publishReply"].waitForNonExistence(timeout: 5))
         // An answered review leaves the to-answer list; it shows its reply under 全部.
-        XCTAssertTrue(app.buttons["全部"].waitForExistence(timeout: 5))
-        app.buttons["全部"].tap()
+        let reviews = app.buttons.matching(NSPredicate(format: "label == '全部' AND identifier != 'revenuePeriod'")).firstMatch
+        XCTAssertTrue(reviews.waitForExistence(timeout: 5))
+        reviews.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '你的回复'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "reviews-replied")
         app.buttons["tab-money"].tap()
@@ -3540,13 +3541,14 @@ final class SnuffleUITests: XCTestCase {
         let input = app.textFields["askInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
-        input.typeText("新增最近怎么样？")
+        input.typeText("今天哪个产品新增最多？")
         app.buttons["askSend"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["askAnswer"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["askQuestionFold"].exists)
         input.tap()
         input.typeText(String(repeating: "新增用户为什么下降了？是商店排名掉了，还是投放停了？", count: 8))
         app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
         let fold = app.buttons["askQuestionFold"]
         XCTAssertTrue(fold.waitForExistence(timeout: 10))
         XCTAssertEqual(fold.label, "展开")
@@ -3667,16 +3669,26 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// Echo the local StoreKit test transaction ID in the account response, like the relay after verification.
-    nonisolated private static func respondToBilling(_ connection: NWConnection, buffer: Data = Data()) {
+    nonisolated private static func respondToBilling(_ connection: NWConnection, sample: Bool = false, buffer: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { chunk, _, done, error in
-            guard let chunk, error == nil, buffer.count < 131072 else { connection.cancel(); return }
+            guard let chunk, error == nil, buffer.count < 1048576 else { connection.cancel(); return }
             let data = buffer + chunk
             guard let split = data.range(of: Data("\r\n\r\n".utf8)),
-                  let body = try? JSONSerialization.jsonObject(with: data[split.upperBound...]) as? [String: Any],
-                  let packs = body["packs"] as? [String] else {
-                if done { connection.cancel() } else { respondToBilling(connection, buffer: data) }
+                  let body = try? JSONSerialization.jsonObject(with: data[split.upperBound...]) as? [String: Any] else {
+                if done { connection.cancel() } else { respondToBilling(connection, sample: sample, buffer: data) }
                 return
             }
+            if sample, data.starts(with: "POST /api/v1/ask/model ".utf8) {
+                XCTAssertEqual(body["feature"] as? String, "sample_ask")
+                let request = String(decoding: data[split.upperBound...], as: UTF8.self)
+                XCTAssertTrue(request.contains("Custom sample question") && request.contains("Lumen Notes"))
+                let event = #"{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"answer\":\"Sample relay answer\"}"}]}]}}"#
+                let payload = "event: response.completed\ndata: \(event)\n\nevent: snuffle.done\ndata: {}\n\n"
+                let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: \(payload.utf8.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data((header + payload).utf8), completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+            guard let packs = body["packs"] as? [String] else { connection.cancel(); XCTFail("Unexpected endpoint"); return }
             XCTAssertTrue(data.starts(with: "POST /api/v1/ask/account ".utf8))
             XCTAssertTrue(Set(body.keys).isSubset(of: ["appTransaction", "dayStart", "entitlement", "packs"]))
             let ids = packs.compactMap { jws -> String? in
@@ -3736,20 +3748,25 @@ final class SnuffleUITests: XCTestCase {
         let app = launch(["-sampleWorkspace", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
         app.buttons["tab-ask"].tap()
         app.buttons["askSuggestion-0"].tap()
-        let answer = app.textViews["你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"]
-        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        let answer = app.staticTexts["sampleAnalysis"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["askConsent"].exists)
         XCTAssertFalse(app.buttons["askRateDown"].exists)
-        XCTAssertFalse(app.staticTexts["正在回答…"].exists)
+        attach(app, name: "ask-demo-local")
+        let more = app.buttons["订单量也变了吗？"]
+        if !more.isHittable { app.swipeUp() }
+        more.tap()
+        XCTAssertTrue(app.textViews["订单量也变了吗？"].waitForExistence(timeout: 5))
         let input = askField(in: app)
-        input.tap()
+        tapOnceSettled(input)
         input.typeText("Follow-up question")
         app.buttons["askSend"].tap()
-        XCTAssertTrue(app.textViews["Follow-up question"].waitForExistence(timeout: 5))
-        let replies = app.textViews.matching(NSPredicate(format: "label == %@", "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"))
-        let twoReplies = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: replies)
-        XCTAssertEqual(XCTWaiter.wait(for: [twoReplies], timeout: 5), .completed)
-        attach(app, name: "ask-demo-local")
+        XCTAssertTrue(app.buttons["askConsentDecline"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-demo-consent")
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "Follow-up question")
+        app.buttons["askBack"].tap()
         app.buttons["tab-today"].tap()
         app.buttons["leaveDemo"].tap()
         app.buttons["tab-ask"].tap()
@@ -3761,20 +3778,90 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testDemoAskReplyInGermanAndArabic() {
-        let replies = [
-            ("de", "Du siehst gerade Beispieldaten. Sobald du dein eigenes Projekt verbindest, kann ich dessen Daten für dich abfragen."),
-            ("ar", "البيانات التي تراها الآن تجريبية. بعد ربط مشروعك، يمكنني مساعدتك في البحث في بياناته.")
-        ]
-        for (language, reply) in replies {
+        for language in ["de", "ar"] {
             let app = makeApp(["-resetState", "-demo", "-askConsented", "-askQuotaFixture", "out",
                                "-tab", "ask", "-askServer", "http://127.0.0.1:1"], language: language)
             app.launch()
             app.buttons["askSuggestion-0"].tap()
-            XCTAssertTrue(app.textViews[reply].waitForExistence(timeout: 5), language)
+            XCTAssertTrue(app.staticTexts["sampleAnalysis"].waitForExistence(timeout: 8), language)
             XCTAssertFalse(app.buttons["askConsent"].exists)
             attach(app, name: "ask-demo-" + language)
             app.terminate()
         }
+    }
+
+    func testSampleReviewAndComparison() {
+        let app = launch(["-tab", "ask", "-askServer", "http://127.0.0.1:1"])
+        XCTAssertTrue(app.buttons["askSuggestion-1"].waitForExistence(timeout: 8))
+        attach(app, name: "sample-questions")
+        app.buttons["askSuggestion-1"].tap()
+        let reply = app.buttons["reply-d1"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        attach(app, name: "sample-review")
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        let editor = app.textViews["replyText"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue((editor.value as? String)?.contains("notebooks") == true)
+        editor.typeText(" Thanks!")
+        let publish = app.buttons["publishReply"]
+        XCTAssertEqual(publish.label, "模拟发送")
+        attach(app, name: "sample-editor")
+        publish.tap()
+        XCTAssertTrue(publish.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Thanks!'")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["askBack"].tap()
+        let compare = app.buttons["askSuggestion-2"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 8))
+        tapOnceSettled(compare)
+        let connect = app.buttons["sampleConnect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 8))
+        attach(app, name: "sample-comparison")
+        if !connect.isHittable { app.swipeUp() }
+        connect.tap()
+        XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 8))
+        attach(app, name: "sample-connect")
+    }
+
+    func testApprovedSampleQuestionUsesIsolatedRelay() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let queue = DispatchQueue(label: "sample-model-test")
+        let ready = expectation(description: "Sample listener ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            Self.respondToBilling(connection, sample: true)
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = launch(["-tab", "ask", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
+        let input = askField(in: app)
+        tapOnceSettled(input)
+        input.typeText("Custom sample question")
+        app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
+        XCTAssertTrue(app.textViews["Sample relay answer"].waitForExistence(timeout: 15))
+        tapOnceSettled(input)
+        input.typeText("Next question")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 6))
+    }
+
+    func testSampleApprovalRequiredAgainOnRetry() {
+        let app = launch(["-askConsented", "-tab", "ask", "-askServer", "http://127.0.0.1:1"])
+        let field = askField(in: app)
+        tapOnceSettled(field)
+        field.typeText("Which day?")
+        app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
+        let retry = app.buttons["askRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        retry.tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
     }
 
     func testAskConsentProviderLayouts() {

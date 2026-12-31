@@ -269,8 +269,8 @@ struct AskView: View {
                 }
             }
             .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
-                   onDismiss: resumeAcceptedQuestion) { _ in
-                AskConsentSheet {
+                   onDismiss: resumeAcceptedQuestion) { pending in
+                AskConsentSheet(sample: pending.sample) {
                     accepted = ask.acceptConsent()
                 } decline: {
                     ask.cancelWaiting()
@@ -560,15 +560,15 @@ struct AskView: View {
     }
 
     private func resumeAcceptedQuestion() {
-        guard !model.settings.demoMode, let pending = accepted else { return }
+        guard let pending = accepted else { return }
         accepted = nil
         guard ask.acceptsDestination(of: pending) else { return }
         switch pending.request {
         case .retry(let turn):
-            ask.retry(turn)
+            ask.retry(turn, sampleApproved: pending.sample)
             return
         case let .question(question, project, conversation, attachments, images, entry):
-            guard ask.ask(question, about: project, in: conversation, attachments: attachments, photos: images, from: entry, topic: pending.topic) != nil else { return }
+            guard ask.ask(question, about: project, in: conversation, attachments: attachments, photos: images, from: entry, topic: pending.topic, sampleApproved: pending.sample) != nil else { return }
         }
         text = ""
         photos.removeAll()
@@ -1210,8 +1210,9 @@ struct AskInput: View {
 
 }
 
-/// First send only. Declining leaves the draft in the composer.
+/// First live send or one custom sample question. Declining leaves the draft in the composer.
 private struct AskConsentSheet: View {
+    var sample: Bool
     var accept: () -> Void
     var decline: () -> Void
     @Environment(AskStore.self) private var ask
@@ -1227,8 +1228,10 @@ private struct AskConsentSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("允许向 AI 分享数据？").font(.title2.bold())
-                if let recipient = ownRecipient {
+                Text(sample ? "使用本期额度？" : "允许向 AI 分享数据？").font(.title2.bold())
+                if sample {
+                    Text("仅将本次问题和示例数据经 snuffle.ai 发给 OpenAI 或 Anthropic，使用本期额度，不扣加油包。")
+                } else if let recipient = ownRecipient {
                     Text("Snuffle 会把你的问题、相关数据和所选图片发给 \(recipient)。")
                 } else {
                     Text("问问使用 OpenAI 或 Anthropic 的模型。提问时，我们会将回答所需的内容（你的问题、相关数据和所选图片）发送给相应服务商。")
@@ -1237,13 +1240,13 @@ private struct AskConsentSheet: View {
                     HStack(spacing: 18) { links }
                     VStack(alignment: .leading) { links }
                 }
-                if details {
+                if details && !sample {
                     Text("AI 可能出错。").foregroundStyle(Palette.ink2)
                     Text(ask.ownModel == nil ? String(localized: "问题、附上的照片和回答所需的数据会经 snuffle.ai 发给 OpenAI 或 Anthropic。你连接的账号和密钥留在本机。") : String(localized: "问题、附上的照片和回答所需的数据会从这台 iPhone 直接发给你设置的模型。"))
                         .font(.subheadline)
                 }
                 Button(action: accept) {
-                    Text("允许").frame(maxWidth: .infinity, minHeight: 48)
+                    Text(sample ? "仅允许这一次" : "允许").frame(maxWidth: .infinity, minHeight: 48)
                         .background(Palette.ink, in: Capsule()).foregroundStyle(Palette.paper)
                 }
                 .buttonStyle(.plain)
@@ -1267,7 +1270,7 @@ private struct AskConsentSheet: View {
     }
 
     @ViewBuilder private var links: some View {
-        Button(details ? String(localized: "收起详情") : String(localized: "数据与服务商")) { details.toggle() }
+        if !sample { Button(details ? String(localized: "收起详情") : String(localized: "数据与服务商")) { details.toggle() } }
         Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
     }
 }

@@ -118,11 +118,11 @@ final class AskClientTests: XCTestCase {
         model.update { $0.demoMode = true }
         let ask = AskStore(model: model)
         let project = try XCTUnwrap(model.projects.first)
-        let first = try XCTUnwrap(ask.ask("First chart", about: project.id, from: .typed))
+        let first = try XCTUnwrap(ask.ask(SampleAnalysis.revenue.question, about: project.id, from: .typed))
         let chat = try XCTUnwrap(ask.openId)
         defer { ask.delete(chat) }
-        let second = try XCTUnwrap(ask.ask("Second chart", about: project.id, in: chat, from: .followUp))
-        let different = try XCTUnwrap(ask.ask("Other chat", about: project.id, from: .typed))
+        let second = try XCTUnwrap(ask.ask(SampleAnalysis.orders.question, about: project.id, in: chat, from: .followUp))
+        let different = try XCTUnwrap(ask.ask(SampleAnalysis.review.question, about: project.id, from: .typed))
         let otherChat = try XCTUnwrap(ask.openId)
         defer { ask.delete(otherChat) }
         ask.open(chat)

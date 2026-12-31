@@ -25,7 +25,7 @@ struct ReplyView: View {
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The reviewer's language, when the reply can be sent in it.
-    private var reviewerLanguage: Locale.Language? { translator.language(of: review) }
+    private var reviewerLanguage: Locale.Language? { model.settings.demoMode ? nil : translator.language(of: review) }
 
     private var needsTranslation: Bool { translates && reviewerLanguage != nil && !typed.isEmpty }
 
@@ -47,7 +47,7 @@ struct ReplyView: View {
                     if let error {
                         Text(error).font(.system(size: 14)).foregroundStyle(Palette.bad)
                     }
-                    Text(review.platform == .appStore ? "回复会公开显示在 App Store，Apple 审核后才会出现，通常需要一天。" : "回复会公开显示在 Google Play，评论者会收到通知。")
+                    Text(model.settings.demoMode ? "仅在示例中显示，不会公开发布。" : review.platform == .appStore ? "回复会公开显示在 App Store，Apple 审核后才会出现，通常需要一天。" : "回复会公开显示在 Google Play，评论者会收到通知。")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
                 }
@@ -60,7 +60,9 @@ struct ReplyView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(sending ? "发送中…" : "发布") { confirming = true }
+                    Button(sending ? "发送中…" : model.settings.demoMode ? "模拟发送" : "发布") {
+                        if model.settings.demoMode { Task { await send() } } else { confirming = true }
+                    }
                         .disabled(typed.isEmpty || outgoing == nil || sending)
                         .accessibilityIdentifier("publishReply")
                 }
@@ -211,7 +213,7 @@ struct ReplyView: View {
             try await model.reply(to: review, text: reply)
             model.feedback.success()
             Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: nil)
-            model.reviews.moment(.reply)
+            if !model.settings.demoMode { model.reviews.moment(.reply) }
             dismiss()
         } catch {
             model.feedback.error()

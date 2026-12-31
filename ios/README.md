@@ -291,8 +291,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   them. An all-project question can also manage all-project tasks and move a task between accessible projects. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
-  Demo questions, including follow-ups, retries and scheduled questions, get a fixed localized reply on the phone.
-  They use no model, search, or Ask credits and need no AI sharing consent. Switching modes stops the previous
+  Demo analysis and its suggested follow-ups use the local DemoWorld. Review replies only update the sample.
+  Scheduled questions and attachments stay local. A custom text question or retry needs permission for that
+  send only. It uses the official model with a clean sample snapshot, no prior thread, personal notes, keys,
+  actions or web search. It consumes the current cycle's credits only. Switching modes stops the previous
   mode's in-flight questions and returns to Ask's home. 问问 (`Ask/`) opens on a home with a neutral prompt over the input, which sits a little above the middle
   (`AskHome`, the same input as every conversation's, springing to the foot as one opens), a compact row of quick-action
   pills (@ charts/dashboards, project scope, and the morning brief until a task exists) right below it, and up to three
@@ -379,7 +381,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 - `SnuffleWidgets/` — home (`systemSmall`, `systemMedium`, `systemLarge`) and lock screen widgets with an in-widget
   refresh button. They also build `Snuffle/Design/CatGeometry.swift` and `CatFace.swift`, so the cat in their corner
   is the app's own.
-- In sample mode, questions stay local and never grant AI consent. The bolt on Ask home and in a sample
+- A one-time sample send never grants ongoing AI consent. The bolt on Ask home and in a sample
   conversation opens the real allowance and StoreKit purchases. Only this explicit billing flow may read
   the account without AI consent. A top-up is credited when the relay acknowledges its transaction ID.
 - `SnuffleUITests/` — end-to-end tests in demo mode.

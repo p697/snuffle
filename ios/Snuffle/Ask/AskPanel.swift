@@ -122,7 +122,7 @@ private struct AskPanelPage: View {
                 own(provider)
             } else {
                 if model.settings.demoMode {
-                    Text("示例问答不扣额度。购买会计入你的真实账户。")
+                    Text("示例分析免费，自由提问使用本期额度。购买会计入你的真实账户。")
                         .font(.system(size: 14)).foregroundStyle(Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -90,6 +90,8 @@ struct AskTranscript: View {
 
     var body: some View {
         let firstQuestion = conversation.turns.count == 1
+        // Local analyses can finish before the first measurement. Keep their explanation above the chart in view.
+        let sampleStart = firstQuestion && conversation.demo && last?.byRules == true && last?.fromTask != true
         let report = last?.status == .done && last?.answer?.summaryParagraphs != nil
         ScrollView {
             // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
@@ -148,7 +150,7 @@ struct AskTranscript: View {
         // Opens at the newest: its question at the top when its answer is short, the answer's end when it is long.
         // SwiftUI goes back to this anchor at every change of the content's size until the position is first set,
         // pulling the conversation down as an answer comes in: the first measure of the room it is seen in sets it.
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(sampleStart ? .top : .bottom, for: .initialOffset)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         // The input floats over the end of the content (its room is padding inside it), and scrolling to the bottom
@@ -188,10 +190,11 @@ struct AskTranscript: View {
         // going: an end that was in view stays in view, and one being scrolled to is still gone to. As the conversation
         // first opens, at its end, this sets the position.
         .onChange(of: visible) {
-            guard !isLanding, phase != .interacting, endInView || phase == .animating else { return }
+            guard !sampleStart, !isLanding, phase != .interacting, endInView || phase == .animating else { return }
             withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in
+            if sampleStart, phase == .idle { position.scrollTo(edge: .top) }
             if status == .running { arriving = last?.id }
         }
         .sensoryFeedback(trigger: last?.status) { old, new in
@@ -1474,7 +1477,10 @@ private struct AskAnswerView: View {
         let preview = folded ? turn.reportSummary : nil
         let text = preview ?? answer?.answer ?? shown ?? AskParagraphs.streamed(draft)
         VStack(alignment: .leading, spacing: 12) {
-            // Demo replies appear immediately and have no progress to show.
+            if model.marksDemo, turn.byRules == true, turn.fromTask != true {
+                Text("示例分析").font(.caption.bold()).foregroundStyle(Palette.ink2)
+                    .accessibilityIdentifier("sampleAnalysis")
+            }
             if turn.byRules != true || turn.seconds != nil {
                 AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
             }
@@ -1740,6 +1746,20 @@ private struct AskAnswerView: View {
                 sheets.openShare(.answer(turn, selections: page.selections), from: .answer)
             }
             .accessibilityIdentifier("askShare")
+            if model.marksDemo, ask.openId.flatMap({ ask.conversation($0) })?.turns.last?.id == turn.id {
+                Spacer(minLength: 8)
+                Button(model.workspace.projects.isEmpty ? "连接我的产品" : "退出示例模式") {
+                    model.update { $0.demoMode = false }
+                    if model.needsOnboarding {
+                        Analytics.addProjectOpened(.ask)
+                        sheets.connectSample = true
+                    }
+                }
+                .font(.subheadline.bold())
+                .foregroundStyle(Palette.ink)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("sampleConnect")
+            }
             if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))

@@ -355,6 +355,7 @@ private struct RootSheetHost: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var sheets = sheets
         content
+            .sheet(isPresented: $sheets.connectSample) { AddProjectFlow(model: model, offersDemo: true) }
             .sheet(isPresented: $keyFlow) { AddProjectFlow(model: model, opening: .connect(.appStore)) }
             .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
             .sheet(item: $sheets.sources) { request in
@@ -734,6 +735,7 @@ private struct AnswerLandedBar: View {
 @MainActor
 @Observable
 final class RootSheets {
+    var connectSample = false
     var paywall: PaywallReason?
     /// A project's sources, from its page or a number that stopped: 添加, kept to that project.
     var sources: SourcesRequest?

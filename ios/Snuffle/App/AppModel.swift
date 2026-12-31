@@ -101,6 +101,7 @@ final class AppModel {
     let pro: ProStore
 
     private var demo: DemoProvider?
+    private var firstSampleRefresh = false
     private var live: LiveProvider
 
     // MARK: Refresh choreography
@@ -646,7 +647,15 @@ final class AppModel {
     private func reveal(_ projects: [Project], run: RefreshRun) async {
         let refreshStarted = ContinuousClock.now
 
-        if let demo { await demo.advance() }
+        if let demo {
+            let scenario = await demo.current.scenario
+            guard self.demo === demo, !Task.isCancelled else { return }
+            let offerSale = firstSampleRefresh && scenario == .natural
+            firstSampleRefresh = false
+            if offerSale { await demo.setScenario(.sale) }
+            await demo.advance()
+            if offerSale { await demo.setScenario(.natural) }
+        }
         guard !Task.isCancelled else { return }
         let batch = read(projects)
         beginToDoReads(projects, batch: batch)
@@ -1305,9 +1314,11 @@ final class AppModel {
 
     func reply(to review: Review, text: String) async throws {
         guard let project = projects.first(where: { $0.id == review.projectId }) else { return }
+        let sample = demo
         try await provider.reply(to: review, text: text, in: project)
+        guard sample === demo else { return }
         if var list = cache.reviews[project.id], let index = list.firstIndex(where: { $0.id == review.id }) {
-            list[index].reply = ReviewReply(text: text, date: Date(), pending: review.platform == .appStore)
+            list[index].reply = ReviewReply(text: text, date: Date(), pending: sample == nil && review.platform == .appStore)
             cache.reviews[project.id] = list
             cache.recount(project.id, at: Date())
             saveCache()
@@ -2073,7 +2084,9 @@ final class AppModel {
         #else
         let latency: Duration = .milliseconds(350)
         #endif
-        let provider = DemoProvider(world: SharedContainer.demoWorld.load(), latency: latency, lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
+        let saved = SharedContainer.demoWorld.load()
+        firstSampleRefresh = saved == nil && !Self.storeShots
+        let provider = DemoProvider(world: saved, latency: latency, lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
         demo = provider
         Task { await seedDemoIfEmpty(provider) }
     }
@@ -2089,12 +2102,17 @@ final class AppModel {
         if empty {
             for result in await provider.seed() {
                 guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
+                guard demo === provider else { return }
                 cache.land(result, for: project)
-                cache.land(await provider.listings(for: project, previous: nil), for: project)
+                let listings = await provider.listings(for: project, previous: nil)
+                guard demo === provider else { return }
+                cache.land(listings, for: project)
             }
         }
         if unread {
-            cache.readings.land(await provider.read(NumberPlan(projects: [], personal: personal, store: ReadingStore(), now: Date())))
+            let reading = await provider.read(NumberPlan(projects: [], personal: personal, store: ReadingStore(), now: Date()))
+            guard demo === provider else { return }
+            cache.readings.land(reading)
         }
         saveCache()
     }
