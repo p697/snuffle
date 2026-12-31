@@ -62,6 +62,8 @@ private struct AskPanelPage: View {
         ScrollViewReader { reader in panel(reader) }
     }
 
+    private var showsAllowance: Bool { model.settings.demoMode || ask.consented }
+
     private func panel(_ reader: ScrollViewProxy) -> some View {
         let provider = ask.ownModel?.model.provider
         return ScrollView {
@@ -91,7 +93,11 @@ private struct AskPanelPage: View {
             Text("正在进行的提问会停止。再次允许前，定时提问也不会发送。已有对话和记忆会保留。")
         }
         .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
-        .task { if ask.consented { await ask.refreshAccount() } }
+        .task(id: model.pro.isPro) {
+            guard showsAllowance, provider == nil else { return }
+            if model.pro.product(ProStore.askPack) == nil { await model.pro.loadProducts() }
+            await ask.refreshAccount(force: ask.balance == nil, fromPanel: true)
+        }
     }
 
     private func summary(_ provider: AskOwnModel.Provider?) -> some View {
@@ -99,7 +105,7 @@ private struct AskPanelPage: View {
             HStack(spacing: 10) {
                 Text("问问").font(Typeface.title(28)).foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
-                if let account = ask.consented ? ask.balance : nil {
+                if let account = showsAllowance ? ask.balance : nil {
                     Text(verbatim: AskQuota.plan(account.plan))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Palette.ink2)
@@ -115,8 +121,13 @@ private struct AskPanelPage: View {
             if let provider {
                 own(provider)
             } else {
+                if model.settings.demoMode {
+                    Text("示例问答不扣额度。购买会计入你的真实账户。")
+                        .font(.system(size: 14)).foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 allowance
-                if ask.consented, let account = ask.balance { actions(account) }
+                if showsAllowance, let account = ask.balance { actions(account) }
             }
             rows(provider)
         }
@@ -126,7 +137,7 @@ private struct AskPanelPage: View {
 
     private var allowance: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !ask.consented {
+            if !showsAllowance {
                 Text("启用问问后可查看额度。").font(.system(size: 15)).foregroundStyle(Palette.ink2)
             } else if let account = ask.balance {
                 gauge(account)
@@ -135,7 +146,7 @@ private struct AskPanelPage: View {
                 Button("重试") {
                     retrying = true
                     Task {
-                        await ask.refreshAccount(force: true)
+                        await ask.refreshAccount(force: true, fromPanel: true)
                         retrying = false
                     }
                 }
@@ -224,7 +235,8 @@ private struct AskPanelPage: View {
             return
         }
         message = switch await ask.buyPack() {
-        case .purchased: String(localized: "已加上")
+        case .credited: String(localized: "已加上")
+        case .processing: String(localized: "已购买，额度正在到账，请勿重复购买。")
         case .pending: String(localized: "等待批准，批准后自动加上")
         case .cancelled: nil
         case .failed: String(localized: "没买成，稍后再试")

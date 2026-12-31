@@ -70012,6 +70012,118 @@
         }
       }
     },
+    "已购买，额度正在到账，请勿重复购买。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم الشراء. جارٍ إضافة الرصيد. يُرجى عدم الشراء مجددًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gekauft. Die Gutschrift wird verarbeitet. Bitte nicht erneut kaufen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purchased. Your top-up is processing. Please don’t buy again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra realizada. La recarga está en curso. No vuelvas a comprarla."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra realizada. La recarga está en proceso. No la vuelvas a comprar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achat effectué. Recharge en cours. Ne renouvelez pas l’achat."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "खरीदारी हो गई है। कोटा जोड़ा जा रहा है। कृपया दोबारा न खरीदें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquisto effettuato. Ricarica in corso. Non ripetere l’acquisto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "購入済みです。利用枠に反映されるまで再購入しないでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구매가 완료되었어요. 충전 처리 중이니 다시 구매하지 마세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra concluída. Recarga em andamento. Não compre de novo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra efetuada. Carregamento em curso. Não repita a compra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Покупка выполнена. Идёт зачисление. Не повторяйте покупку."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ซื้อแล้ว กำลังเพิ่มโควตา โปรดอย่าซื้อซ้ำ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satın alma tamamlandı. Yükleme sürüyor. Tekrar satın almayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Покупку здійснено. Триває зарахування. Не повторюйте покупку."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã mua. Đang cộng hạn mức. Vui lòng không mua lại."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已購買，額度正在入帳，請勿重複購買。"
+          }
+        }
+      }
+    },
     "已连 RevenueCat，一点开启统计" : {
       "localizations" : {
         "ar" : {
@@ -130039,6 +130151,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "範例資料，結束範例後顯示你自己的專案。"
+          }
+        }
+      }
+    },
+    "示例问答不扣额度。购买会计入你的真实账户。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تستهلك الأسئلة التجريبية رصيدك. تُضاف المشتريات إلى حسابك الحقيقي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispielfragen verbrauchen kein Guthaben. Käufe gelten für dein echtes Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample questions are free. Purchases apply to your real account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las preguntas de ejemplo no consumen saldo. Las compras se aplican a tu cuenta real."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las preguntas de ejemplo no consumen saldo. Las compras se aplican a tu cuenta real."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les questions d’exemple ne consomment pas de crédit. Les achats s’appliquent à votre compte réel."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "उदाहरण वाले सवाल आपका कोटा खर्च नहीं करते। खरीदारी आपके असली खाते पर लागू होती है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le domande di esempio non consumano credito. Gli acquisti valgono per il tuo account reale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプルの質問は利用枠を消費しません。購入は実際のアカウントに反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예시 질문은 한도를 소모하지 않아요. 구매는 실제 계정에 반영돼요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perguntas de exemplo não consomem saldo. As compras valem para sua conta real."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As perguntas de exemplo não gastam saldo. As compras aplicam-se à sua conta real."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Примеры вопросов не расходуют лимит. Покупки зачисляются на ваш реальный аккаунт."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คำถามตัวอย่างไม่ใช้โควตา การซื้อจะมีผลกับบัญชีจริงของคุณ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek sorular kotanızı tüketmez. Satın alımlar gerçek hesabınıza yansır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приклади запитань не витрачають ліміт. Покупки зараховуються на ваш справжній обліковий запис."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu hỏi mẫu không tốn hạn mức. Giao dịch mua áp dụng cho tài khoản thật của bạn."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "範例問答不扣額度。購買會計入你的實際帳戶。"
           }
         }
       }

@@ -157,18 +157,17 @@ final class ProStore {
 
     /// Buys a pack of questions. The transaction is left unfinished until 问问's server has credited it to the Apple
     /// Account.
-    func purchasePack() async throws -> Analytics.PurchaseOutcome {
-        guard let product = product(Self.askPack) else { return .failed }
+    func purchasePack() async throws -> (outcome: Analytics.PurchaseOutcome, id: UInt64?) {
+        guard let product = product(Self.askPack) else { return (.failed, nil) }
         switch try await product.purchase() {
-        case .success(let verification):
-            guard case .verified = verification else { return .failed }
-            return .purchased
+        case .success(.verified(let transaction)):
+            return (.purchased, transaction.id)
         case .pending:
-            return .pending
+            return (.pending, nil)
         case .userCancelled:
-            return .cancelled
-        @unknown default:
-            return .failed
+            return (.cancelled, nil)
+        default:
+            return (.failed, nil)
         }
     }
 
